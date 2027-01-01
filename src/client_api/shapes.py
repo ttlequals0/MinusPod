@@ -48,6 +48,23 @@ def current_device_json(device: dict) -> dict:
     return device_json(device, device['device_id'], device['paired_by_device_name'])
 
 
+def with_paired_flag(args) -> bool | None:
+    """The withPaired query flag, or None when it is neither true nor false."""
+    raw = args.get('withPaired', 'false').lower()
+    return None if raw not in ('true', 'false') else raw == 'true'
+
+
+def removal_json(result: dict, current_device_id: str | None = None) -> dict:
+    """The answer to a device removal."""
+    return {'removed': result['removed'],
+            'pairedDevices': [device_json(d, current_device_id) for d in result['paired_devices']]}
+
+
+def no_store(response):
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
 def server_json(db) -> dict:
     return {'serverId': server_id(db), 'name': db.get_setting('client_server_name') or DEFAULT_SERVER_NAME}
 
@@ -75,14 +92,16 @@ def configured_addresses(db) -> list[str]:
     return [a for a in configured if isinstance(a, str) and a] if isinstance(configured, list) else []
 
 
+def addresses_state(db) -> tuple[list[str], bool]:
+    """(addresses, True when none is stored and the list is the address this server is served at)."""
+    configured = configured_addresses(db)
+    if configured:
+        return configured, False
+    return [_client_port_address(served_base_url(db, allow_loopback=False))], True
+
+
 def addresses(db) -> list[str]:
-    """The configured address list, else the address this server is served at."""
-    return configured_addresses(db) or [_client_port_address(served_base_url(db, allow_loopback=False))]
-
-
-def addresses_are_default(db) -> bool:
-    """True when no address is stored, so addresses() is the server's own fallback."""
-    return not configured_addresses(db)
+    return addresses_state(db)[0]
 
 
 def pairing_code_json(db, profile: dict, code: dict) -> dict:

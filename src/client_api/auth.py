@@ -2,23 +2,17 @@
 from flask import g, request
 from flask_limiter.util import get_remote_address
 
-from api import error_response, get_database, json_response, lockout_retry_after, retry_after_response
+from api import coded_error_response, error_response, get_database, lockout_retry_after, retry_after_response
 from api.auth_state import active_lockout, bearer_lockout_key, bearer_value, record_attempt
 from client_api import client
 from database.device_tokens import TOKEN_PREFIX
 
-# The only endpoints that answer without a token.
 EXEMPT_ENDPOINTS = frozenset({'client.ping', 'client.pair_claim'})
 
 
 def client_error(message: str, status: int, code: str | None = None):
     """An error body in the contract's ClientError shape."""
-    response = error_response(message, status)
-    if code is not None:
-        body = response.get_json()
-        body['code'] = code
-        response = json_response(body, status)
-    return response
+    return error_response(message, status) if code is None else coded_error_response(message, status, code)
 
 
 def device_rate_key() -> str:

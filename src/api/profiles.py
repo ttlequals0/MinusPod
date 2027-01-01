@@ -6,8 +6,12 @@ from flask import Response, request
 
 from api import api, coded_error_response, error_response, get_database, json_response, limiter, log_request
 from api.auth_state import current_auth
+from api.settings.common import int_range_writes
 from client_api.addresses import normalize_addresses
-from client_api.shapes import addresses, addresses_are_default, configured_addresses, device_json, pairing_code_json, profile_json
+from client_api.shapes import (
+    addresses_state, device_json, no_store, pairing_code_json, profile_json, removal_json,
+    with_paired_flag,
+)
 from database.client_settings import (
     CLIENT_BOOL_SETTINGS, CLIENT_INT_SETTINGS, CLIENT_LIMITS, DEFAULT_SERVER_NAME,
     FEEDBACK_MODES, MAX_SERVER_NAME_LENGTH, client_limit,
@@ -29,12 +33,20 @@ def _profile_error(exc: ProfileError):
     return coded_error_response(str(exc), PROFILE_STATUS.get(exc.code, 400), exc.code)
 
 
+def _with_device_count(profile: dict, device_count: int) -> dict:
+    return {**profile_json(profile), 'deviceCount': device_count}
+
+
 def _admin_profile(db, profile_id: int) -> dict | None:
     """Profile JSON with its device count, or None when it does not exist."""
-    for profile in db.list_profiles():
-        if profile['id'] == profile_id:
-            return {**profile_json(profile), 'deviceCount': profile['device_count']}
-    return None
+    profile = db.get_profile(profile_id)
+    return None if profile is None else _with_device_count(profile, db.active_device_count(profile_id))
+
+
+def _require_profile(db, profile_id: int):
+    """(profile, None), or (None, the 404 answer)."""
+    profile = db.get_profile(profile_id)
+    return (profile, None) if profile else (None, error_response('Profile not found', 404))
 
 
 def _display_name_problem(body: dict) -> str | None:
@@ -48,7 +60,7 @@ def _display_name_problem(body: dict) -> str | None:
 @log_request
 def list_profiles():
     return json_response({'profiles': [
-        {**profile_json(p), 'deviceCount': p['device_count']} for p in get_database().list_profiles()]})
+        _with_device_count(p, p['device_count']) for p in get_database().list_profiles()]})
 
 
 @api.route('/profiles', methods=['POST'])
@@ -110,8 +122,9 @@ def delete_profile(profileId):
 @log_request
 def clear_profile_listening(profileId):
     db = get_database()
-    if db.get_profile(profileId) is None:
-        return error_response('Profile not found', 404)
+    _, missing = _require_profile(db, profileId)
+    if missing:
+        return missing
     cleared = db.listening_clear(now_ms(), profile_id=profileId)
     logger.info("Listening data of profile %d cleared (%d entries)", profileId, cleared)
     return Response(status=204)
@@ -121,8 +134,9 @@ def clear_profile_listening(profileId):
 @log_request
 def list_profile_devices(profileId):
     db = get_database()
-    if db.get_profile(profileId) is None:
-        return error_response('Profile not found', 404)
+    _, missing = _require_profile(db, profileId)
+    if missing:
+        return missing
     return json_response({'devices': [
         device_json(d, None, d['paired_by_device_name']) for d in db.list_devices(profileId)]})
 
@@ -132,8 +146,9 @@ def list_profile_devices(profileId):
 @log_request
 def remove_all_profile_devices(profileId):
     db = get_database()
-    if db.get_profile(profileId) is None:
-        return error_response('Profile not found', 404)
+    _, missing = _require_profile(db, profileId)
+    if missing:
+        return missing
     removed = db.revoke_all_devices(profileId)
     logger.info("All %d devices of profile %d removed", removed, profileId)
     return json_response({'removed': removed})
@@ -143,16 +158,13 @@ def remove_all_profile_devices(profileId):
 @limiter.limit('60 per hour')
 @log_request
 def remove_profile_device(profileId, deviceId):
-    raw = request.args.get('withPaired', 'false').lower()
-    if raw not in ('true', 'false'):
+    with_paired = with_paired_flag(request.args)
+    if with_paired is None:
         return error_response('withPaired must be true or false', 400)
-    result = get_database().revoke_device(profileId, deviceId, with_paired=raw == 'true')
+    result = get_database().revoke_device(profileId, deviceId, with_paired=with_paired)
     if result is None:
         return error_response('Device not found', 404)
-    return json_response({
-        'removed': result['removed'],
-        'pairedDevices': [device_json(d) for d in result['paired_devices']],
-    })
+    return json_response(removal_json(result))
 
 
 @api.route('/profiles/<int:profileId>/pairing', methods=['POST'])
@@ -161,12 +173,10 @@ def remove_profile_device(profileId, deviceId):
 def start_profile_pairing(profileId):
     """Create a pairing code for a profile. Session only: it mints a credential."""
     db = get_database()
-    profile = db.get_profile(profileId)
-    if profile is None:
-        return error_response('Profile not found', 404)
-    response = json_response(pairing_code_json(db, profile, db.create_pairing_code(profileId)), 201)
-    response.headers['Cache-Control'] = 'no-store'
-    return response
+    profile, missing = _require_profile(db, profileId)
+    if missing:
+        return missing
+    return no_store(json_response(pairing_code_json(db, profile, db.create_pairing_code(profileId)), 201))
 
 
 # ========== Client settings ==========
@@ -203,26 +213,26 @@ def _poke_tokens(db) -> dict[str, str]:
 
 
 def _settings_view(db) -> dict:
+    address_list, addresses_are_default = addresses_state(db)
     return {
         'serverName': db.get_setting('client_server_name') or DEFAULT_SERVER_NAME,
-        'addresses': addresses(db),
-        'addressesAreDefault': addresses_are_default(db),
+        'addresses': address_list,
+        'addressesAreDefault': addresses_are_default,
         'feedbackMode': registry_current_value(db, 'client_feedback_mode'),
         **{name: registry_current_value(db, key) == 'true' for name, (key, _d) in CLIENT_BOOL_SETTINGS.items()},
         **{name: registry_int(db, key) for name, (key, *_r) in CLIENT_INT_SETTINGS.items()},
-        'pokeAllowedHosts': [{'host': e['host']} for e in _poke_entries(db)],
+        'pokeAllowedHosts': _poke_entries(db),
         'pokePendingRequests': [],
         'limits': {name: client_limit(db, name) for name in CLIENT_LIMITS},
     }
 
 
-def _whole_number(value, low: int, high: int) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool) and low <= value <= high
+_INT_FIELDS = [(field, key, low, high) for field, (key, _default, low, high) in CLIENT_INT_SETTINGS.items()]
+_LIMIT_FIELDS = [(f'limits.{field}', key, low, high) for field, (key, _default, low, high) in CLIENT_LIMITS.items()]
 
 
-def _poke_hosts(db, value):
-    """(entries, tokens by host or None when the secret stays as is, None) or (None, None, message).
-    A host without accessToken keeps its token."""
+def _poke_hosts(db, stored_poke, value):
+    """(entries, tokens by host or None to leave the secret, None) or (None, None, message); a host without accessToken keeps its token."""
     if not isinstance(value, list):
         return None, None, 'pokeAllowedHosts must be an array'
     entries: list[dict] = []
@@ -232,8 +242,7 @@ def _poke_hosts(db, value):
             return None, None, 'pokeAllowedHosts: each entry needs a host name or address without a scheme or path'
         if not any(e['host'] == host for e in entries):
             entries.append({'host': host})
-    if [e['host'] for e in entries] == [e['host'] for e in _poke_entries(db)] \
-            and not any('accessToken' in item for item in value):
+    if entries == stored_poke and not any('accessToken' in item for item in value):
         return entries, None, None
     try:
         kept = _poke_tokens(db)
@@ -254,7 +263,7 @@ def _poke_hosts(db, value):
     return entries, tokens, None
 
 
-def _parse_settings(db, body: dict):
+def _parse_settings(db, body: dict, stored_poke: list[dict]):
     """(updates, addresses, poke entries, poke tokens, None) or (None, None, None, None, message)."""
     updates: dict[str, str] = {}
     name = body.get('serverName')
@@ -271,21 +280,17 @@ def _parse_settings(db, body: dict):
             if not isinstance(body[field], bool):
                 return None, None, None, None, f'{field} must be true or false'
             updates[key] = str(body[field]).lower()
-    for field, (key, _default, low, high) in CLIENT_INT_SETTINGS.items():
-        if field in body:
-            if not _whole_number(body[field], low, high):
-                return None, None, None, None, f'{field} must be a whole number from {low} to {high}'
-            updates[key] = str(body[field])
+    writes, problem = int_range_writes(body, _INT_FIELDS, strict=True)
+    if problem:
+        return None, None, None, None, problem[0]
+    updates.update((key, str(value)) for key, value in writes)
     limits = body.get('limits', {})
     if not isinstance(limits, dict):
         return None, None, None, None, 'limits must be an object'
-    for field, value in limits.items():
-        if field not in CLIENT_LIMITS:
-            continue
-        key, _default, low, high = CLIENT_LIMITS[field]
-        if not _whole_number(value, low, high):
-            return None, None, None, None, f'limits.{field} must be a whole number from {low} to {high}'
-        updates[key] = str(value)
+    writes, problem = int_range_writes({f'limits.{name}': value for name, value in limits.items()}, _LIMIT_FIELDS, strict=True)
+    if problem:
+        return None, None, None, None, problem[0]
+    updates.update((key, str(value)) for key, value in writes)
     new_addresses = None
     if 'addresses' in body:
         new_addresses, problem = normalize_addresses(body['addresses'])
@@ -294,7 +299,7 @@ def _parse_settings(db, body: dict):
         updates['client_addresses'] = json.dumps(new_addresses)
     new_poke = new_tokens = None
     if 'pokeAllowedHosts' in body:
-        new_poke, new_tokens, problem = _poke_hosts(db, body['pokeAllowedHosts'])
+        new_poke, new_tokens, problem = _poke_hosts(db, stored_poke, body['pokeAllowedHosts'])
         if problem:
             return None, None, None, None, problem
         updates['client_poke_allowed_hosts'] = json.dumps(new_poke)
@@ -315,19 +320,20 @@ def put_client_settings():
     if not isinstance(body, dict):
         return error_response('A JSON object is required', 400)
     db = get_database()
-    updates, new_addresses, new_poke, new_tokens, problem = _parse_settings(db, body)
+    stored_poke = _poke_entries(db)
+    updates, new_addresses, new_poke, new_tokens, problem = _parse_settings(db, body, stored_poke)
     if problem:
         return error_response(problem, 400)
-    stored = configured_addresses(db)
+    current_addresses, addresses_are_default = addresses_state(db)
+    stored = [] if addresses_are_default else current_addresses
     # Resending the fallback while none is stored keeps the default instead of storing it.
-    if new_addresses is not None and not stored and new_addresses == addresses(db):
+    if new_addresses is not None and not stored and new_addresses == current_addresses:
         updates['client_addresses'] = '[]'
         new_addresses = []
     if current_auth().token_id is not None:
         addresses_changed = new_addresses is not None and new_addresses != stored
         poke_changed = new_poke is not None and (
-            [e['host'] for e in new_poke] != [e['host'] for e in _poke_entries(db)]
-            or any('accessToken' in item for item in body['pokeAllowedHosts']))
+            new_poke != stored_poke or any('accessToken' in item for item in body['pokeAllowedHosts']))
         if addresses_changed or poke_changed:
             return error_response('Changing addresses or pokeAllowedHosts requires a signed-in session', 403)
     try:

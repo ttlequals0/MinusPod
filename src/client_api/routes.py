@@ -8,23 +8,20 @@ from api import get_database, json_response, limiter
 from client_api import client
 from client_api.auth import client_error
 from client_api.contract import CONTRACT_STABLE, CONTRACT_VERSION, valid_device_id
-from client_api.shapes import addresses, current_device_json, device_json, pairing_code_json, profile_json, server_json
+from client_api.shapes import (
+    addresses, current_device_json, device_json, no_store, pairing_code_json, profile_json, removal_json, server_json,
+    with_paired_flag,
+)
 from database.client_settings import DEFAULT_FEEDBACK_MODE, client_limit
 from database.device_tokens import DeviceTokenError
+from database.profiles import ProfileError, validate_username
 from database.settings import server_id
 from utils.app_version import APP_VERSION
 
-USERNAME_RE = re.compile(r'[a-z0-9._-]{5,32}')
 PIN_RE = re.compile(r'[0-9]{6}')
 QR_TOKEN_LENGTH = 43
-# Limits the contract lists in the capabilities answer.
 CAPABILITY_LIMITS = ('devicesPerProfile', 'sessionsPerProfile', 'itemsPerProfile', 'itemBytesPerProfile',
                      'statisticsRowsPerProfile', 'eventRetentionDays', 'latestPerRequest', 'requestsPerDay')
-
-
-def _no_store(response):
-    response.headers['Cache-Control'] = 'no-store'
-    return response
 
 
 @client.route('/ping', methods=['GET'])
@@ -58,11 +55,13 @@ def _claim_fields(body):
             return None, f'qrToken must be {QR_TOKEN_LENGTH} characters'
         fields['qr_token'] = qr_token
         return fields, None
-    if not isinstance(username, str) or not USERNAME_RE.fullmatch(username.strip().lower()):
-        return None, 'username must be 5 to 32 characters: a-z, 0-9, dot, underscore or hyphen'
+    try:
+        fields['username'] = validate_username(username)
+    except ProfileError as exc:
+        return None, str(exc)
     if not isinstance(pin, str) or not PIN_RE.fullmatch(pin):
         return None, 'pin must be 6 digits'
-    fields['username'], fields['pin'] = username.strip().lower(), pin
+    fields['pin'] = pin
     return fields, None
 
 
@@ -93,7 +92,7 @@ def pair_claim():
         return client_error(CLAIM_FAILURES[status], 403, status)
     profile = db.get_profile(issued['profile_id'])
     device = current_device_json(issued)
-    return _no_store(json_response({
+    return no_store(json_response({
         'deviceToken': issued['token'],
         'feedKey': issued['feed_key'],
         'profile': profile_json(profile),
@@ -124,17 +123,13 @@ def list_my_devices():
 
 @client.route('/me/devices/<device_id>', methods=['DELETE'])
 def remove_my_device(device_id):
-    raw = request.args.get('withPaired', 'false').lower()
-    if raw not in ('true', 'false'):
+    with_paired = with_paired_flag(request.args)
+    if with_paired is None:
         return client_error('withPaired must be true or false', 400)
-    db = get_database()
-    result = db.revoke_device(g.client_profile['id'], device_id, with_paired=raw == 'true')
+    result = get_database().revoke_device(g.client_profile['id'], device_id, with_paired=with_paired)
     if result is None:
         return client_error('Device not found', 404)
-    return json_response({
-        'removed': result['removed'],
-        'pairedDevices': [device_json(d, g.client_device['device_id']) for d in result['paired_devices']],
-    })
+    return json_response(removal_json(result, g.client_device['device_id']))
 
 
 @client.route('/me/pairing', methods=['POST'])
@@ -145,7 +140,7 @@ def start_pairing():
         code = db.create_pairing_code(profile['id'], created_by_device_id=g.client_device['device_id'])
     except DeviceTokenError:
         return client_error('A valid device token is required', 401, 'invalid_token')
-    return _no_store(json_response(pairing_code_json(db, profile, code), 201))
+    return no_store(json_response(pairing_code_json(db, profile, code), 201))
 
 
 @client.route('/capabilities', methods=['GET'])
