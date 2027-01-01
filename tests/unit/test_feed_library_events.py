@@ -192,9 +192,12 @@ class TestFeedAdded:
 
     def test_recents_feed_is_silent(self, app_client, fired):
         _authed(app_client)
-        app_client.post('/api/v1/feeds', json={'feedType': 'recents', 'title': 'Recents'},
-                        headers=_csrf(app_client))
-        assert not _calls(fired, EVENT_FEED_ADDED)
+        try:
+            app_client.post('/api/v1/feeds', json={'feedType': 'recents', 'title': 'Recents'},
+                            headers=_csrf(app_client))
+            assert not _calls(fired, EVENT_FEED_ADDED)
+        finally:
+            get_database().delete_podcast('recents')
 
     def _import_opml(self, client, n):
         outlines = ''.join(
