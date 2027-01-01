@@ -12,7 +12,7 @@ PUBLIC_ENDPOINTS = frozenset({
 
 TOKEN_ALLOWED = frozenset({
     'api.list_profiles', 'api.create_profile', 'api.update_profile', 'api.delete_profile',
-    'api.list_profile_devices', 'api.remove_all_profile_devices', 'api.remove_profile_device',
+    'api.list_profile_devices', 'api.clear_profile_listening', 'api.remove_all_profile_devices', 'api.remove_profile_device',
     'api.get_client_settings', 'api.put_client_settings',
     'api.account_affected_runs',
     'api.add_feed',
@@ -183,10 +183,6 @@ TOKEN_ALLOWED = frozenset({
     'api.list_feed_subscriber_keys',
     'api.list_feeds',
     'api.list_held_episodes',
-    'api.sync_listening',
-    'api.get_episode_listening',
-    'api.get_listening_up_next',
-    'api.clear_listening',
     'api.list_networks',
     'api.list_platforms',
     'api.list_normalizations',

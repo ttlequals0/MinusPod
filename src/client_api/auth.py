@@ -1,5 +1,6 @@
 """The one rule of the client path: an active device token in the Authorization header."""
 from flask import g, request
+from flask_limiter.util import get_remote_address
 
 from api import error_response, get_database, json_response, lockout_retry_after, retry_after_response
 from api.auth_state import active_lockout, bearer_lockout_key, bearer_value, record_attempt
@@ -18,6 +19,12 @@ def client_error(message: str, status: int, code: str | None = None):
         body['code'] = code
         response = json_response(body, status)
     return response
+
+
+def device_rate_key() -> str:
+    """Rate-limit key: the device of the token when the hook has set one, else the remote address."""
+    device = g.get('client_device')
+    return f"device:{device['id']}" if device else get_remote_address()
 
 
 @client.before_request

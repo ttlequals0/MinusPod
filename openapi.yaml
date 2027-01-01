@@ -57,8 +57,6 @@ tags:
     description: Processing queue management
   - name: Patterns
     description: Cross-episode ad pattern management
-  - name: Listening
-    description: Listening progress and the Up next list that playback clients sync.
   - name: Sponsors
     description: Sponsor name normalization
   - name: Settings
@@ -12508,145 +12506,6 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
 
-  /listening/sync:
-    post:
-      tags:
-        - Listening
-      summary: Sync listening progress and Up next
-      description: >-
-        Sends one device's progress changes and optionally its whole Up next list, and returns what
-        other devices changed since the cursor. For each episode the change with the newest corrected
-        changedAt wins, and a tie goes to the higher deviceId. A losing change is ignored without error.
-        The server stores and returns; it never acts on this data. Every changedAt is corrected by
-        the offset between server time and clientTime, and a corrected time in the future is clamped
-        to server time. An unknown feed or episode is reported in skipped, not as an error. The whole
-        request is applied in one transaction. More than 500 due entries are returned in pages: call
-        again with the returned cursor while hasMore is true. With pull set to false the changes are
-        applied and only cursor, serverTime, skipped and libraryId come back. Optional statistics
-        and items blocks each carry their own cursor, independent of since, and are answered only
-        when the request included them. Statistics keep, per device, day and feed, the larger of each
-        stored and sent counter and never decrease. Items are a store the server does not interpret:
-        the newest corrected changedAt wins, a null value is a tombstone, and a tie goes to the
-        higher deviceId. libraryId changes when DELETE /listening clears the library or the
-        database is replaced, so a client can tell the server no longer has what it sent. An item
-        value nests at most 64 levels deep and cannot hold NaN or Infinity. The server stores at most
-        50000 live items, 64 MiB of item values, 200000 item rows counting tombstones and 1000000
-        statistics days. Tombstones are kept and count toward the row total, and DELETE /listening
-        without a slug empties both stores. A request that would go past one of these limits is refused
-        whole with 413 and applies nothing; updates, deletions of stored keys and smaller values
-        still succeed. A single request body is limited to 10 MiB.
-      operationId: syncListening
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/ListeningSyncRequest' }
-            example:
-              deviceId: phone-1
-              clientTime: 1800000000000
-              since: 0
-              progress:
-                - slug: example-podcast
-                  episodeId: a1b2c3d4e5f6
-                  positionSeconds: 123.5
-                  durationSeconds: 1800
-                  played: false
-                  processedVersion: 1
-                  changedAt: 1799999990000
-      responses:
-        '200':
-          description: Changes made by other devices since the cursor
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/ListeningSyncResponse' }
-        '400':
-          description: >-
-            The body is malformed, a field has the wrong type, a position is negative, a list has more than 500
-            entries, a statistics day or counter is invalid, or an item has a bad kind or id, a value over 512 KiB (524288 bytes),
-            a value nested more than 64 levels deep, or a value holding NaN or Infinity
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Error' }
-        '413':
-          description: The shared item store or the statistics store is full, and nothing in the request was applied
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Error' }
-        '429':
-          $ref: '#/components/responses/RateLimited'
-  /feeds/{slug}/episodes/{episode_id}/listening:
-    get:
-      tags:
-        - Listening
-      summary: Stored listening progress for an episode
-      description: Returns the progress stored for the episode, in the same shape as a sync entry. 404 when none is stored or the episode does not exist.
-      operationId: getEpisodeListening
-      parameters:
-        - $ref: '#/components/parameters/slug'
-        - $ref: '#/components/parameters/episode_id'
-      responses:
-        '200':
-          description: Stored progress
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/ListeningProgress' }
-        '404':
-          description: No progress is stored for this episode
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Error' }
-  /listening/up-next:
-    get:
-      tags:
-        - Listening
-      summary: The stored Up next list
-      description: The ordered list with episode and podcast titles resolved, and the time of the last change.
-      operationId: getListeningUpNext
-      responses:
-        '200':
-          description: The Up next list
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/ListeningUpNext' }
-  /listening:
-    delete:
-      tags:
-        - Listening
-      summary: Clear stored listening progress
-      description: >-
-        Clears stored progress for one feed with slug, or for every feed and the Up next list without it.
-        Cleared entries become tombstones so other devices learn of it on their next sync. Without slug
-        it also deletes all statistics and shared items and replaces libraryId, because the server no
-        longer holds what clients sent. With slug, statistics and shared items stay.
-      operationId: clearListening
-      parameters:
-        - in: query
-          name: slug
-          required: false
-          schema: { type: string }
-          description: Clear only this feed's progress and leave Up next alone.
-      responses:
-        '200':
-          description: Number of progress entries cleared
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [cleared]
-                properties:
-                  cleared: { type: integer }
-        '400':
-          description: Empty slug query parameter
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Error' }
-        '404':
-          description: Unknown feed
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Error' }
-        '429':
-          $ref: '#/components/responses/RateLimited'
   /system/jobs:
     get:
       tags: [System]
@@ -18166,6 +18025,91 @@ paths:
               schema: { $ref: '#/components/schemas/ClientCapabilities' }
         '401': { $ref: '#/components/responses/ClientUnauthorized' }
 
+  /client/listening/sync:
+    post:
+      tags: [Client]
+      operationId: clientListeningSync
+      summary: Sync listening data for this profile
+      description: >-
+        Sends one device's progress changes and optionally its whole Up next list, and returns what
+        other devices changed since the cursor. For each episode the change with the newest corrected
+        changedAt wins, and a tie goes to the higher deviceId. A losing change is ignored without error.
+        The server stores and returns; it never acts on this data. Every changedAt is corrected by
+        the offset between server time and clientTime, and a corrected time in the future is clamped
+        to server time. An unknown feed or episode is reported in skipped, not as an error. The whole
+        request is applied in one transaction. More than 500 due entries are returned in pages: call
+        again with the returned cursor while hasMore is true. With pull set to false the changes are
+        applied and only cursor, serverTime, skipped and libraryId come back. Optional statistics
+        and items blocks each carry their own cursor, independent of since, and are answered only
+        when the request included them. Statistics keep, per device, day and feed, the larger of each
+        stored and sent counter and never decrease. Items are a store the server does not interpret:
+        the newest corrected changedAt wins, a null value is a tombstone, and a tie goes to the
+        higher deviceId. libraryId changes when DELETE /profiles/{profileId}/listening clears the profile's data or the
+        database is replaced, so a client can tell the server no longer has what it sent. An item
+        value nests at most 64 levels deep and cannot hold NaN or Infinity. Each profile stores at most
+        50000 live items, 64 MiB of item values, 200000 item rows counting tombstones and 1000000
+        statistics days. Tombstones are kept and count toward the row total, and DELETE /profiles/{profileId}/listening
+        empties both stores. A request that would go past one of these limits is refused
+        whole with 413 and applies nothing; updates, deletions of stored keys and smaller values
+        still succeed. A single request body is limited to 10 MiB.
+        Every block applies to the profile of the device token. deviceId must equal the device ID of
+        the token, or the response is 400 with code device_mismatch.
+      security: [{ deviceToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ListeningSyncRequest' }
+            example:
+              deviceId: phone-1
+              clientTime: 1800000000000
+              since: 0
+              progress:
+                - slug: example-podcast
+                  episodeId: a1b2c3d4e5f6
+                  positionSeconds: 123.5
+                  durationSeconds: 1800
+                  played: false
+                  processedVersion: 1
+                  changedAt: 1799999990000
+      responses:
+        '200':
+          description: Changes made by other devices since the cursor
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ListeningSyncResponse' }
+        '400':
+          description: >-
+            The body is malformed, a field has the wrong type, a position is negative, a list has more than 500
+            entries, a statistics day or counter is invalid, an item has a bad kind or id, a value over 512 KiB
+            (524288 bytes), a value nested more than 64 levels deep, or a value holding NaN or Infinity; or deviceId
+            is not the device of the token (code device_mismatch)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientError' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '413':
+          description: The profile is at a storage limit and nothing in the request was applied. code is limit_reached.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /client/listening/up-next:
+    get:
+      tags: [Client]
+      operationId: clientUpNext
+      summary: The profile's Up Next list
+      description: The ordered list with episode and podcast titles resolved, and the time of the last change.
+      security: [{ deviceToken: [] }]
+      responses:
+        '200':
+          description: The Up Next list
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ListeningUpNext' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+
   /profiles:
     get:
       tags: [Client admin]
@@ -18240,6 +18184,20 @@ paths:
         '204': { description: 'Deleted.' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { description: 'The last profile cannot be deleted.' }
+
+  /profiles/{profileId}/listening:
+    delete:
+      tags: [Client admin]
+      operationId: clearProfileListening
+      summary: Clear one profile's listening data
+      description: >-
+        Clears the profile's progress and Up Next as tombstones, so its devices learn of it on their next sync,
+        and deletes its statistics and shared items. The profile's libraryId is replaced. Other profiles are unchanged.
+      parameters: [{ $ref: '#/components/parameters/profileId' }]
+      responses:
+        '204': { description: 'Cleared.' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
 
   /profiles/{profileId}/devices:
     get:
@@ -18666,7 +18624,7 @@ components:
       type: object
       required: [cursor, serverTime, skipped, libraryId]
       properties:
-        libraryId: { type: string, description: Random id created once per database and replaced by DELETE /listening. A client that sees it change knows the server no longer has what it sent. }
+        libraryId: { type: string, description: Random id created once per database and replaced when a profile's listening data is cleared. A client that sees it change knows the server no longer has what it sent. }
         statistics:
           type: object
           description: Present only when the request included statistics, and never when pull is false. Days of other devices, and this device's older rows, past the cursor.
@@ -21959,11 +21917,6 @@ components:
                 upstream (the publisher's transcript) or youtube_captions (YouTube
                 captions used in place of transcribing); null when there is none.
                 Episodes saved before youtube_captions existed report whisper.
-            listening:
-              oneOf:
-                - $ref: '#/components/schemas/ListeningProgress'
-                - type: 'null'
-              description: The listening progress stored for this episode, or null when none is stored.
             chaptersRegenerating:
               type: boolean
               description: A chapter regeneration started by regenerate-chapters is still running

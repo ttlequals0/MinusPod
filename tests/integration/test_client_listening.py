@@ -1,0 +1,427 @@
+"""Client listening routes: device-token auth, sync round trip, limits, per-profile isolation and clearing."""
+import time
+from types import SimpleNamespace
+
+import pytest
+from werkzeug.security import generate_password_hash
+
+from tests.app_bootstrap import bootstrap
+from tests.integration.openapi_conformance import assert_response_conforms
+
+bootstrap('listening_routes_', secret_key='listening-routes-secret', passphrase='listening-routes-passphrase')
+
+import database
+import listening_sync
+from api import limiter
+from main_app import app
+
+PW = 'correct-password-123456'
+NOW = int(time.time() * 1000)
+SLUG = 'listening-example'
+EPISODE = 'a1b2c3d4e5f6'
+SYNC = '/api/v1/client/listening/sync'
+UP_NEXT = '/api/v1/client/listening/up-next'
+
+
+@pytest.fixture
+def db():
+    d = database.Database()
+    conn = d.get_connection()
+    conn.execute("DELETE FROM api_tokens")
+    conn.execute("DELETE FROM device_tokens")
+    conn.execute("DELETE FROM auth_failures")
+    conn.execute("DELETE FROM profiles WHERE username != 'owner'")
+    conn.commit()
+    d.set_setting('app_password', generate_password_hash(PW, method='scrypt'))
+    if not d.get_podcast_by_slug(SLUG):
+        d.create_podcast(SLUG, 'https://example.com/listening.xml', 'Listening Example')
+        d.upsert_episode(SLUG, EPISODE, title='First episode')
+    app.config['TESTING'] = True
+    limiter.enabled = False
+    d.listening_clear(NOW, profile_id=d.first_profile_id())
+    conn.execute('DELETE FROM listening_progress')
+    conn.commit()
+    yield d
+    conn.execute('DELETE FROM listening_statistics')
+    conn.execute('DELETE FROM listening_items')
+    conn.execute("DELETE FROM settings WHERE key IN ('client_items_per_profile', "
+                 "'client_item_bytes_per_profile', 'client_statistics_rows_per_profile')")
+    conn.commit()
+    limiter.enabled = True
+    d.set_setting('app_password', '')
+    conn.execute("DELETE FROM api_tokens")
+    conn.execute("DELETE FROM device_tokens")
+    conn.execute("DELETE FROM auth_failures")
+    conn.execute("DELETE FROM profiles WHERE username != 'owner'")
+    conn.commit()
+    d.delete_podcast(SLUG)
+
+
+@pytest.fixture
+def session(db):
+    client = app.test_client()
+    assert client.post('/api/v1/auth/login', json={'password': PW}).status_code == 200
+    return client, {'X-CSRF-Token': client.get_cookie('minuspod_csrf').value}
+
+
+@pytest.fixture
+def device(db):
+    """Headers of a device token for (device id, profile id); one token per pair."""
+    issued = {}
+
+    def headers(device_id='phone', profile_id=None):
+        profile_id = profile_id or db.first_profile_id()
+        if (device_id, profile_id) not in issued:
+            token = db.issue_device_token(profile_id, device_id, f'Device {device_id}', 'app.example.player',
+                                          paired_via='web')['token']
+            issued[(device_id, profile_id)] = {'Authorization': f'Bearer {token}'}
+        return issued[(device_id, profile_id)]
+
+    return headers
+
+
+@pytest.fixture
+def client():
+    return app.test_client()
+
+
+def post(client, device, payload, profile_id=None, **kwargs):
+    """Sync as the device named in the payload."""
+    return client.post(SYNC, json=payload, headers=device(payload.get('deviceId', 'phone'), profile_id), **kwargs)
+
+
+def body(**extra):
+    entry = {'slug': SLUG, 'episodeId': EPISODE, 'positionSeconds': 12.5, 'played': False,
+             'changedAt': NOW}
+    return {'deviceId': 'phone', 'clientTime': NOW, 'progress': [entry], **extra}
+
+
+def stored(db, profile_id=None):
+    return db.get_listening_progress(SLUG, EPISODE, profile_id=profile_id or db.first_profile_id())
+
+
+def count(db, table, profile_id=None):
+    return db.get_connection().execute(
+        f'SELECT COUNT(*) FROM {table} WHERE profile_id = ?',  # noqa: S608
+        (profile_id or db.first_profile_id(),)).fetchone()[0]
+
+
+def test_both_routes_need_a_device_token(client):
+    assert client.post(SYNC, json=body()).status_code == 401
+    assert client.get(UP_NEXT).status_code == 401
+
+
+def test_a_session_cookie_without_a_token_is_401(session):
+    client, csrf = session
+    assert client.post(SYNC, json=body(), headers=csrf).status_code == 401
+    assert client.get(UP_NEXT).status_code == 401
+
+
+def test_an_api_token_is_401_on_the_client_path(session, client):
+    admin, csrf = session
+    token = admin.post('/api/v1/auth/tokens', json={'name': 'player'}, headers=csrf).get_json()['token']
+    assert client.post(SYNC, json=body(), headers={'Authorization': f'Bearer {token}'}).status_code == 401
+
+
+@pytest.mark.parametrize('method,path', [
+    ('post', '/api/v1/listening/sync'), ('get', '/api/v1/listening/up-next'), ('delete', '/api/v1/listening'),
+    ('get', f'/api/v1/feeds/{SLUG}/episodes/{EPISODE}/listening'),
+])
+def test_the_2x_paths_are_gone(session, method, path):
+    client, csrf = session
+    assert getattr(client, method)(path, headers=csrf).status_code == 404
+
+
+def test_sync_then_read_back_round_trip(db, client, device):
+    reply = post(client, device, body())
+    assert_response_conforms('post', '/client/listening/sync', reply)
+    reply = reply.get_json()
+    assert reply['skipped'] == [] and reply['progress'] == [] and reply['hasMore'] is False
+    entry = stored(db)
+    assert entry['positionSeconds'] == 12.5 and entry['played'] is False and entry['stale'] is False
+    other = post(client, device, body(deviceId='tablet', progress=[])).get_json()
+    assert [e['episodeId'] for e in other['progress']] == [EPISODE]
+
+
+def test_a_device_id_other_than_the_tokens_is_400_and_applies_nothing(db, client, device):
+    resp = client.post(SYNC, json=body(deviceId='tablet'), headers=device('phone'))
+    assert resp.status_code == 400 and resp.get_json()['code'] == 'device_mismatch'
+    assert stored(db) is None
+
+
+@pytest.mark.parametrize('payload', [
+    {'clientTime': NOW}, {'deviceId': 'phone'}, {'deviceId': 'phone', 'clientTime': NOW, 'progress': 'x'},
+])
+def test_invalid_bodies_are_400_with_the_standard_error(client, device, payload):
+    resp = client.post(SYNC, json=payload, headers=device())
+    assert resp.status_code == 400 and resp.get_json()['status'] == 400 and resp.get_json()['error']
+
+
+def test_more_than_500_progress_items_is_400(client, device):
+    items = [body()['progress'][0]] * 501
+    assert post(client, device, body(progress=items)).status_code == 400
+
+
+def test_up_next_listing_resolves_titles(client, device):
+    ref = {'slug': SLUG, 'episodeId': EPISODE}
+    post(client, device, body(upNext={'changedAt': NOW, 'items': [ref]}))
+    resp = client.get(UP_NEXT, headers=device())
+    assert_response_conforms('get', '/client/listening/up-next', resp)
+    listing = resp.get_json()
+    assert listing['items'] == [{**ref, 'title': 'First episode', 'podcastTitle': 'Listening Example'}]
+    assert listing['changedAt'] >= NOW
+
+
+def test_episode_detail_has_no_listening_field(session, client, device):
+    admin, csrf = session
+    detail = f'/api/v1/feeds/{SLUG}/episodes/{EPISODE}'
+    assert 'listening' not in admin.get(detail).get_json()
+    post(client, device, body())
+    assert 'listening' not in admin.get(detail).get_json()
+
+
+def test_sync_with_pull_false_returns_only_the_cursor_and_skips(client, device):
+    reply = post(client, device, body(pull=False)).get_json()
+    assert set(reply) == {'cursor', 'serverTime', 'skipped', 'libraryId'}
+    assert post(client, device, body(pull='no')).status_code == 400
+
+
+def stat_day(**counters):
+    return {'deviceId': '5be0', 'day': '2026-12-25', 'slug': SLUG, **counters}
+
+
+def table_top(db, table, profile_id=None):
+    return db.get_connection().execute(
+        f'SELECT MAX(seq) FROM {table} WHERE profile_id = ?',  # noqa: S608
+        (profile_id or db.first_profile_id(),)).fetchone()[0]
+
+
+def test_statistics_and_items_round_trip_with_the_library_id(db, client, device):
+    sent = body(progress=[], statistics={'cursor': 0, 'days': [stat_day(deviceId='phone', listened=1840, savedBySpeed=368)]},
+                items={'cursor': 0, 'items': [
+                    {'kind': 'star', 'id': f'{SLUG}/{EPISODE}', 'value': {}, 'changedAt': NOW}]})
+    first = post(client, device, sent).get_json()
+    assert first['statistics'] == {'cursor': table_top(db, 'listening_statistics'), 'days': [], 'hasMore': False}
+    assert first['items'] == {'cursor': table_top(db, 'listening_items'), 'items': [], 'hasMore': False}
+    other = post(client, device, {
+        'deviceId': 'tablet', 'clientTime': NOW, 'statistics': {'cursor': 0}, 'items': {'cursor': 0}}).get_json()
+    assert other['libraryId'] == first['libraryId']
+    assert other['statistics']['days'] == [stat_day(deviceId='phone', listened=1840, savedBySpeed=368, savedByTrimming=0,
+                                                    skipped=0, savedByAdCuts=0)]
+    assert [{k: v for k, v in i.items() if k != 'changedAt'} for i in other['items']['items']] == [
+        {'kind': 'star', 'id': f'{SLUG}/{EPISODE}', 'value': {}, 'deviceId': 'phone'}]
+
+
+def post_raw(client, device, items):
+    sent = '{"deviceId": "phone", "clientTime": %d, "items": {"items": %s}}' % (NOW, items)
+    return client.post(SYNC, data=sent, headers={**device(), 'Content-Type': 'application/json'})
+
+
+def test_a_body_nested_too_deeply_to_parse_is_400_and_writes_nothing(db, client, device):
+    nested = '[' * 100_000 + ']' * 100_000
+    resp = post_raw(client, device, '[{"kind": "star", "id": "x", "value": %s, "changedAt": %d}]' % (nested, NOW))
+    assert resp.status_code == 400
+    assert count(db, 'listening_items') == 0
+
+
+def test_an_item_value_that_cannot_be_encoded_is_400_and_writes_nothing(db, client, device, monkeypatch):
+    def refuse(*_args, **_kwargs):
+        raise RecursionError
+
+    monkeypatch.setattr(listening_sync, 'json', SimpleNamespace(dumps=refuse))
+    resp = post_raw(client, device, '[{"kind": "star", "id": "x", "value": [1], "changedAt": %d}]' % NOW)
+    assert resp.status_code == 400
+    assert count(db, 'listening_items') == 0
+
+
+def test_a_request_without_the_new_blocks_only_gains_the_library_id(client, device):
+    reply = post(client, device, body()).get_json()
+    assert set(reply) == {'cursor', 'serverTime', 'hasMore', 'skipped', 'progress', 'libraryId'}
+
+
+def test_sync_progress_entries_carry_titles(db, client, device):
+    post(client, device, body())
+    other = post(client, device, body(deviceId='tablet', progress=[])).get_json()
+    assert other['progress'][0]['title'] == 'First episode'
+    assert other['progress'][0]['podcastTitle'] == 'Listening Example'
+    assert 'title' not in stored(db)
+
+
+def test_clearing_a_profile_clears_statistics_and_items_and_replaces_the_library_id(db, session, client, device):
+    admin, csrf = session
+    owner = db.first_profile_id()
+    sent = body(statistics={'cursor': 0, 'days': [stat_day(listened=5)]},
+                items={'cursor': 0, 'items': [{'kind': 'star', 'id': 'x', 'value': 1, 'changedAt': NOW}]})
+    before = post(client, device, sent).get_json()['libraryId']
+    assert admin.delete(f'/api/v1/profiles/{owner}/listening', headers=csrf).status_code == 204
+    after = post(client, device, body(deviceId='tablet', progress=[], statistics={}, items={})).get_json()
+    assert after['libraryId'] != before and after['statistics']['days'] == [] and after['items']['items'] == []
+    assert stored(db) is None
+
+
+def test_statistics_survive_deleting_the_feed_through_the_database(db, client, device):
+    post(client, device, body(statistics={'days': [stat_day(listened=5)]}))
+    db.delete_podcast(SLUG)
+    assert count(db, 'listening_statistics') == 1
+
+
+@pytest.mark.parametrize('extra', [
+    {'statistics': {'days': [stat_day(day='2026-1-1')]}},
+    {'statistics': {'days': [stat_day(listened=-1)]}},
+    {'statistics': {'days': [stat_day()] * 501}},
+    {'statistics': {'days': [stat_day(slug='x' * 256)]}},
+    {'items': {'items': [{'kind': 'Bad', 'id': 'x', 'value': 1, 'changedAt': NOW}]}},
+    {'items': {'items': [{'kind': 'star', 'id': 'x', 'value': 'x' * 524_287, 'changedAt': NOW}]}},
+    {'items': {'items': [{'kind': 'star', 'id': 'x', 'changedAt': NOW}]}},
+    {'items': 'x'},
+])
+def test_invalid_statistics_and_items_are_400_with_the_standard_error(client, device, extra):
+    resp = post(client, device, body(**extra))
+    assert resp.status_code == 400 and resp.get_json()['status'] == 400
+
+
+def test_a_value_at_the_limit_is_accepted_through_the_route(client, device):
+    value = 'x' * (524_288 - 2)
+    sent = body(items={'items': [{'kind': 'star', 'id': 'big', 'value': value, 'changedAt': NOW}]})
+    assert post(client, device, sent).status_code == 200
+
+
+def item_entry(value_text, ident='x'):
+    return '[{"kind": "star", "id": "%s", "value": %s, "changedAt": %d}]' % (ident, value_text, NOW)
+
+
+@pytest.mark.parametrize('token', ['NaN', 'Infinity', '-Infinity', '1e999'])
+def test_a_non_finite_number_in_an_item_value_is_400_and_stores_nothing(db, client, device, token):
+    for value in (token, f'[{token}]', f'{{"a": [1, {{"b": {token}}}]}}'):
+        assert post_raw(client, device, item_entry(value)).status_code == 400
+    assert count(db, 'listening_items') == 0
+
+
+def test_item_values_deeper_than_64_levels_are_400_and_64_is_returned_intact(db, client, device):
+    assert post_raw(client, device, item_entry('[' * 64 + ']' * 64)).status_code == 200
+    value = db.get_connection().execute('SELECT value FROM listening_items').fetchone()[0]
+    assert value == '[' * 64 + ']' * 64
+    start = time.monotonic()
+    for levels in (65, 5000):
+        assert post_raw(client, device, item_entry('[' * levels + ']' * levels, ident='y')).status_code == 400
+    assert time.monotonic() - start < 5
+    assert count(db, 'listening_items') == 1
+
+
+def test_a_full_item_store_is_413_with_nothing_applied_and_deleting_still_works(db, client, device, monkeypatch):
+    monkeypatch.setattr(listening_sync, 'MAX_ITEM_ROWS', 1)
+    assert post_raw(client, device, item_entry('1', ident='a')).status_code == 200
+    sent = body(items={'items': [{'kind': 'star', 'id': 'b', 'value': 2, 'changedAt': NOW}]})
+    full = post(client, device, sent)
+    assert full.status_code == 413 and 'full' in full.get_json()['error'] and full.get_json()['code'] == 'limit_reached'
+    assert_response_conforms('post', '/client/listening/sync', full, 413)
+    assert count(db, 'listening_progress') == 0
+    assert post_raw(client, device, '[{"kind": "star", "id": "a", "value": null, "changedAt": %d}]' % (NOW + 1)
+                    ).status_code == 200
+
+
+def test_a_full_statistics_store_is_413(db, client, device):
+    db.set_setting('client_statistics_rows_per_profile', '1')
+    ok = post(client, device, body(progress=[], statistics={'days': [stat_day(listened=1)]}))
+    assert ok.status_code == 200
+    more = post(client, device, body(statistics={'days': [stat_day(day='2026-12-24')]}))
+    assert more.status_code == 413 and 'full' in more.get_json()['error']
+
+
+def test_the_quota_413_names_the_store_and_is_not_the_body_size_error(db, client, device):
+    db.set_setting('client_items_per_profile', '1')
+    assert post_raw(client, device, item_entry('1', ident='a')).status_code == 200
+    full = post_raw(client, device, item_entry('1', ident='b'))
+    assert full.status_code == 413
+    assert full.get_json()['error'] == 'The shared item store is full'
+    assert post_raw(client, device, '[{"kind": "star", "id": "a", "value": null, "changedAt": %d}]' % (NOW + 1)
+                    ).status_code == 200
+
+
+@pytest.mark.parametrize('value', ['"\\ud800"', '["a", {"b": "\\udfff"}]'])
+def test_an_item_value_with_a_lone_surrogate_is_400_and_stores_nothing(db, client, device, value):
+    resp = post_raw(client, device, item_entry(value))
+    assert resp.status_code == 400 and 'cannot be encoded' in resp.get_json()['error']
+    assert count(db, 'listening_items') == 0
+
+
+def second_profile(db):
+    return db.create_profile('second-listener', 'Second')['id']
+
+
+def test_two_profiles_sync_the_same_episode_and_each_reads_only_its_own(db, client, device):
+    second = second_profile(db)
+    owner = db.first_profile_id()
+    ref = {'slug': SLUG, 'episodeId': EPISODE}
+    one = body(upNext={'changedAt': NOW, 'items': [ref]},
+               statistics={'days': [stat_day(listened=10)]},
+               items={'items': [{'kind': 'star', 'id': 'mine', 'value': 1, 'changedAt': NOW}]})
+    two = body(progress=[{**body()['progress'][0], 'positionSeconds': 99.0}], statistics={'days': [stat_day(listened=77)]},
+               items={'items': [{'kind': 'star', 'id': 'theirs', 'value': 2, 'changedAt': NOW}]})
+    assert post(client, device, one, owner).status_code == 200
+    assert post(client, device, two, second).status_code == 200
+    assert stored(db, owner)['positionSeconds'] == 12.5
+    assert stored(db, second)['positionSeconds'] == 99.0
+    assert client.get(UP_NEXT, headers=device('phone', owner)).get_json()['items'] != []
+    assert client.get(UP_NEXT, headers=device('phone', second)).get_json()['items'] == []
+    read = {'deviceId': 'tablet', 'clientTime': NOW, 'statistics': {'cursor': 0}, 'items': {'cursor': 0}}
+    for profile, listened, item in ((owner, 10, 'mine'), (second, 77, 'theirs')):
+        reply = post(client, device, read, profile).get_json()
+        assert [d['listened'] for d in reply['statistics']['days']] == [listened]
+        assert [i['id'] for i in reply['items']['items']] == [item]
+        assert [e['positionSeconds'] for e in reply['progress']] == [12.5 if profile == owner else 99.0]
+    assert post(client, device, read, owner).get_json()['libraryId'] != post(client, device, read, second).get_json()['libraryId']
+
+
+def test_a_profile_at_its_item_limit_is_413_and_another_profile_still_syncs(db, client, device):
+    second = second_profile(db)
+    db.set_setting('client_items_per_profile', '1')
+    assert post_raw(client, device, item_entry('1', ident='a')).status_code == 200
+    assert post_raw(client, device, item_entry('1', ident='b')).status_code == 413
+    sent = body(items={'items': [{'kind': 'star', 'id': 'b', 'value': 2, 'changedAt': NOW}]})
+    assert post(client, device, sent, second).status_code == 200
+
+
+def test_clearing_one_profile_leaves_the_other_unchanged(db, session, client, device):
+    admin, csrf = session
+    second = second_profile(db)
+    owner = db.first_profile_id()
+    sent = body(upNext={'changedAt': NOW, 'items': [{'slug': SLUG, 'episodeId': EPISODE}]},
+                statistics={'days': [stat_day(listened=5)]},
+                items={'items': [{'kind': 'star', 'id': 'x', 'value': 1, 'changedAt': NOW}]})
+    post(client, device, sent, owner)
+    post(client, device, sent, second)
+    resp = admin.delete(f'/api/v1/profiles/{owner}/listening', headers=csrf)
+    assert resp.status_code == 204
+    assert stored(db, owner) is None
+    assert count(db, 'listening_statistics', owner) == 0 and count(db, 'listening_items', owner) == 0
+    assert client.get(UP_NEXT, headers=device('phone', owner)).get_json()['items'] == []
+    assert stored(db, second)['positionSeconds'] == 12.5
+    assert count(db, 'listening_statistics', second) == 1 and count(db, 'listening_items', second) == 1
+    assert len(client.get(UP_NEXT, headers=device('phone', second)).get_json()['items']) == 1
+
+
+def test_clearing_an_unknown_profile_is_404_and_a_device_token_is_rejected(db, session, client, device):
+    admin, csrf = session
+    assert admin.delete('/api/v1/profiles/9999/listening', headers=csrf).status_code == 404
+    owner = db.first_profile_id()
+    post(client, device, body())
+    assert client.delete(f'/api/v1/profiles/{owner}/listening', headers=device()).status_code == 401
+    assert stored(db) is not None
+
+
+def test_two_devices_behind_one_address_have_their_own_rate_allowance_and_a_429_is_not_a_failed_attempt(
+        db, client, device):
+    limiter.enabled = True
+    limiter.reset()
+    environ = {'REMOTE_ADDR': '8.8.4.4'}
+    try:
+        phone = [post(client, device, body(progress=[]), environ_base=environ).status_code for _ in range(121)]
+        assert phone[:120] == [200] * 120 and phone[120] == 429
+        limited = post(client, device, body(progress=[]), environ_base=environ)
+        assert limited.status_code == 429 and limited.headers['Retry-After'].isdigit()
+        assert post(client, device, body(deviceId='tablet', progress=[]), environ_base=environ).status_code == 200
+        assert db.get_connection().execute("SELECT COUNT(*) FROM auth_failures").fetchone()[0] == 0
+    finally:
+        limiter.reset()
+        limiter.enabled = False

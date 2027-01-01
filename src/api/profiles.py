@@ -15,6 +15,7 @@ from database.client_settings import (
 from database.profiles import MAX_DISPLAY_NAME_LENGTH, ProfileError
 from database.settings import registry_current_value, registry_int
 from secrets_crypto import CryptoUnavailableError, NoPassphraseError
+from utils.time import now_ms
 from utils.url import normalize_host
 
 logger = logging.getLogger('podcast.api')
@@ -101,6 +102,18 @@ def delete_profile(profileId):
     if not deleted:
         return error_response('Profile not found', 404)
     logger.info("Profile %d deleted", profileId)
+    return Response(status=204)
+
+
+@api.route('/profiles/<int:profileId>/listening', methods=['DELETE'])
+@limiter.limit('6 per minute')
+@log_request
+def clear_profile_listening(profileId):
+    db = get_database()
+    if db.get_profile(profileId) is None:
+        return error_response('Profile not found', 404)
+    cleared = db.listening_clear(now_ms(), profile_id=profileId)
+    logger.info("Listening data of profile %d cleared (%d entries)", profileId, cleared)
     return Response(status=204)
 
 
