@@ -25,6 +25,7 @@ import NotificationsSection from './settings/NotificationsSection';
 import AuthenticatedFeedsSection from './settings/AuthenticatedFeedsSection';
 import CulvertSection from './settings/CulvertSection';
 import SecuritySection from './settings/SecuritySection';
+import DeviceManagementSection from './settings/DeviceManagementSection';
 import ConfirmResetButton from './settings/ConfirmResetButton';
 import AppearanceSection from './settings/AppearanceSection';
 import DateTimeSection from './settings/DateTimeSection';
@@ -2249,6 +2250,8 @@ function Settings() {
         cryptoReady={providersState?.cryptoReady ?? false}
         plaintextSecretsCount={status?.security?.plaintextSecretsCount ?? 0}
       />
+
+      <DeviceManagementSection />
       </SettingsCategoryPanel>
         </div>
       </div>
