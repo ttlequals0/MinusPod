@@ -262,6 +262,13 @@ def _track_sensitive(call, names):
     return wrapped
 
 
+def _origin(url: str) -> tuple:
+    """(scheme, host, port) with default ports filled in."""
+    parsed = urlparse(url)
+    scheme = (parsed.scheme or '').lower()
+    return scheme, (parsed.hostname or '').lower(), parsed.port or {'http': 80, 'https': 443}.get(scheme)
+
+
 class _RevalidatingSession(requests.Session):
     """Revalidates every redirect hop against the trust tier and blocks HTTPS -> HTTP downgrades."""
 
@@ -283,7 +290,7 @@ class _RevalidatingSession(requests.Session):
             self.mount('https://', adapter)
 
     def rebuild_auth(self, prepared_request, response):
-        original_host = urlparse(response.request.url).hostname if response.request else None
+        original_origin = _origin(response.request.url) if response.request else None
         super().rebuild_auth(prepared_request, response)
         location = response.headers.get('location')
         if isinstance(location, str):
@@ -291,10 +298,9 @@ class _RevalidatingSession(requests.Session):
         target = prepared_request.url
         _reject_https_downgrade(response.url, target)
         _validate_for_tier(target, self._trust, self._private_hosts)
-        # requests' rebuild_auth strips Authorization on a cross-host redirect
-        # but not provider-specific auth headers; drop those too so a 3xx to an
-        # attacker-controlled host cannot exfiltrate an API key (creds-5).
-        if original_host and urlparse(target).hostname != original_host:
+        # requests' rebuild_auth strips Authorization only on some origin changes and not provider-specific
+        # auth headers; drop those whenever scheme, host, or port changes so a 3xx cannot exfiltrate a key.
+        if original_origin and _origin(target) != original_origin:
             for header in ('x-api-key', 'api-key', 'x-goog-api-key', 'x-instance-id',
                            *_sensitive_headers.get()):
                 prepared_request.headers.pop(header, None)

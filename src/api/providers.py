@@ -45,7 +45,7 @@ from provider_probe import (
 )
 from rate_limit_hold import clear_holds_for_provider_change
 from request_headers import (
-    HeaderValidationError, apply_header_updates, header_names, request_headers_for,
+    HeaderValidationError, apply_header_updates, header_names, header_setting_for, request_headers_for,
     write_request_headers,
 )
 from secrets_crypto import is_available as crypto_available
@@ -247,6 +247,7 @@ def clear_provider(provider):
     with db.settings_transaction():
         previous_model_identities = _model_identity_snapshot(db)
         db.clear_secret(cfg['secret'])
+        db.clear_secret(header_setting_for(cfg['secret']))
         if cfg['base_url']:
             db.set_setting(cfg['base_url'], '')
         changed_stages = _clear_models_for_identity_changes(

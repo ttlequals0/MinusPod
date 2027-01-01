@@ -701,7 +701,7 @@ Key endpoints:
   - Each run includes `runId`, `slug`, `episodeId`, `title`, `podcastTitle`, `state`, `slot`, `provider`, and `phases`.
   - `PUT` and `DELETE /api/v1/settings/providers/{provider}` take the same `affectedRunsAction` and `affectedRunsCancelIds` and return `accountChanged` and `affectedRuns` when the write moved an account.
 - `GET /api/v1/settings/providers` - Encryption readiness (`cryptoReady`) and the status of each provider (configured, source, and base URL or model where they apply, plus `headerNames`). Key values and header values are never returned.
-- `PUT /api/v1/settings/providers/{provider}` - Optional `headers` sets custom request headers for that provider's key set: a string sets or replaces a header (for example, `CF-Access-Client-Id`), `null` removes it, names not listed stay unchanged, and `{}` changes nothing. Names match without regard to case. A key set is limited to 10 headers. A name is 1 to 64 HTTP token characters and cannot be `Host`, `Content-Length`, `Transfer-Encoding`, or `Connection`. A value is 1 to 4096 characters with no line breaks, null characters, or surrounding spaces. Invalid input returns 400. Values are write-only and encrypted. Clearing the API key keeps the headers. The response includes `headerNames`, sorted.
+- `PUT /api/v1/settings/providers/{provider}` - Optional `headers` sets custom request headers for that provider's key set: a string sets or replaces a header (for example, `CF-Access-Client-Id`), `null` removes it, names not listed stay unchanged, and `{}` changes nothing. Names match without regard to case. A key set is limited to 10 headers. A name is 1 to 64 HTTP token characters and cannot be `Host`, `Content-Length`, `Transfer-Encoding`, or `Connection`. A value is 1 to 4096 characters with no line breaks, null characters, or surrounding spaces. Invalid input returns 400. Values are write-only and encrypted. Clearing the API key with `apiKey: null` keeps the headers, and `DELETE` on the provider removes them. The response includes `headerNames`, sorted.
 - `POST /api/v1/settings/providers/rotate-passphrase` - Always refuses with 409: rotating the master passphrase online is not safe with several workers. Stop every worker, run `python scripts/rotate_master_passphrase.py`, update the deployment environment, and restart all workers together. An API token receives 403.
 - `POST /api/v1/settings/providers/{provider}/test` - Check a provider connection. Native System One providers check model discovery without a stage model, so a pass confirms the catalog connection, not inference.
 - `POST /api/v1/settings/providers/{provider}/test-connection` - Probe a provider with a configurable endpoint. Optional body `baseUrl` (a key present in the body takes precedence even when empty), `model`, and, for `whisper`, `skipFlacCompression`; unsaved values can be tested before saving. `whisper` uploads a one-second generated sample the way a real transcription would. The saved API key and saved headers are sent only when the tested URL has the same scheme, host, and port as the saved base URL. An optional `headers` object (same shape as on `PUT`) tries unsaved headers for that request only; they are never stored. `anthropic` and `openrouter` probe their fixed public endpoints with the saved key and ignore the body. A pass confirms model discovery, not inference.
@@ -896,9 +896,10 @@ Webhooks fire an HTTP POST to configured URLs. A custom Jinja2 payload template 
 | `Rate Limit Structural` | A single detection-window request exceeds the provider's per-minute token cap (rate-limited to one per 5 minutes). Retrying will not help; the operator needs to shrink the detection window or move to a higher tier. |
 | `Feed Refresh Failed` | A feed's upstream RSS fetch fails 3 times in a row. One alert per feed per 5 minutes, with a shared burst cap so an outage that breaks every feed at once sends one alert rather than one per feed. |
 | `Feed Refresh Recovered` | A feed that had raised `Feed Refresh Failed` refreshes successfully again. One per recovery. |
-| `Feed Added` | A feed is added through the API, the UI, an OPML import, or a configuration import. Each added feed sends its own event. The built-in recents and one-offs feeds never fire it. Email is off by default, and imports send webhooks only. |
+| `Feed Added` | A feed is added individually through the API or the UI. Imports fire `Feeds Imported` instead. The built-in recents and one-offs feeds never fire it. Email is off by default. |
 | `Feed Updated` | A feed's title, description, or source URL changes through a feed edit. A settings-only edit and refresh bookkeeping do not fire it. `changed` lists what changed. Email is off by default. |
 | `Feed Removed` | A feed is deleted. The event fires after the delete completes, not while the delete waits for uploads to finish. Email is off by default. |
+| `Feeds Imported` | An OPML import or a configuration import creates at least one feed. One event per import, sent after the import commits. Feeds that a configuration import only updated are not listed. Email is off by default. |
 | `Update Available` | The daily update check finds a newer release on the selected channel (`stable` or `edge`); fires once per version |
 | `Cue Template Quiet` | An enabled audio cue template on a `cue_only` feed has matched before but has zero above-threshold matches across the feed's last 5 telemetry-recorded episodes. Rate-limited to one alert per template per 5 minutes. |
 | `Queue Held` | A provider 429 with a reset time, or five consecutive 429s with no reset time, paused the queue (Queue Control > Rate-limit hold). One alert per pause; a later 429 that extends the pause is silent. |
@@ -923,7 +924,7 @@ Custom payload templates are Jinja2 strings rendered against these variables. Fo
 
 | Variable | Type | Description |
 |---|---|---|
-| `event` | string | `Episode Processed`, `Episode Awaiting Approval`, `Episode Pending Review`, `Episode Failed`, `Auth Failure`, `Limit Exceeded`, `Rate Limit Structural`, `Feed Refresh Failed`, `Feed Refresh Recovered`, `Feed Added`, `Feed Updated`, `Feed Removed`, `Update Available`, `Cue Template Quiet`, `Queue Held`, `Queue Resumed`, `Service Offline`, `Service Reachable`, `Failover Triggered`, or `Failover Cancelled` |
+| `event` | string | `Episode Processed`, `Episode Awaiting Approval`, `Episode Pending Review`, `Episode Failed`, `Auth Failure`, `Limit Exceeded`, `Rate Limit Structural`, `Feed Refresh Failed`, `Feed Refresh Recovered`, `Feed Added`, `Feed Updated`, `Feed Removed`, `Feeds Imported`, `Update Available`, `Cue Template Quiet`, `Queue Held`, `Queue Resumed`, `Service Offline`, `Service Reachable`, `Failover Triggered`, or `Failover Cancelled` |
 | `timestamp` | string | ISO 8601 UTC timestamp |
 | `timestamp_local` | string | ISO 8601 local timestamp with UTC offset, per the notification_timezone setting |
 | `podcast.name` | string | Podcast title (falls back to slug if unavailable) |
@@ -1009,6 +1010,18 @@ Custom payload templates are Jinja2 strings rendered against these variables. Fo
 | `feed_url` | string | Upstream source scheme and host only; path, query, and credentials are dropped. Empty for local feeds |
 | `changed` | array | `Feed Updated` only. Any of `title`, `description`, and `source_url` |
 | `previous_name` | string | `Feed Updated` only, and only when `title` changed. The name before the change |
+
+**Feeds Imported events use a different payload:**
+
+| Variable | Type | Description |
+|---|---|---|
+| `event` | string | `Feeds Imported` |
+| `timestamp` | string | ISO 8601 UTC timestamp |
+| `timestamp_local` | string | ISO 8601 local timestamp with UTC offset, per the notification_timezone setting |
+| `source` | string | `opml` or `config` |
+| `count` | int | Number of feeds the import created. Always the real total |
+| `feeds` | array | Up to 500 objects with `slug`, `podcast_name`, `feed_type`, and `feed_url`. `feed_url` is the upstream scheme and host only, and is empty for local feeds |
+| `truncated` | bool | `true` only when `feeds` was truncated at 500 entries |
 
 **Update Available events use a different payload:**
 
@@ -1244,6 +1257,22 @@ When no custom template is configured, MinusPod sends these JSON payloads.
   "feed_url": "https://example.com",
   "changed": ["title"],
   "previous_name": "Old Example Podcast"
+}
+```
+
+**Feeds Imported:**
+
+```json
+{
+  "event": "Feeds Imported",
+  "timestamp": "2026-04-12T00:15:42Z",
+  "timestamp_local": "2026-04-12T00:15:42+00:00",
+  "source": "opml",
+  "count": 2,
+  "feeds": [
+    {"slug": "example-podcast", "podcast_name": "Example Podcast", "feed_type": "subscribed", "feed_url": "https://example.com"},
+    {"slug": "other-podcast", "podcast_name": "Other Podcast", "feed_type": "subscribed", "feed_url": "https://example.com"}
+  ]
 }
 ```
 

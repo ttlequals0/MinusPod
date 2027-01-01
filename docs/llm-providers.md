@@ -428,7 +428,7 @@ A provider behind a gateway, such as Cloudflare Access, can need extra HTTP head
 - A configured header replaces a header MinusPod would send under the same name. `Host`, `Content-Length`, `Transfer-Encoding`, and `Connection` cannot be set.
 - A redirect to a different host drops the custom headers. A key set is limited to 10 headers.
 - A connection test sends the saved headers only when the tested URL is the saved server. Headers typed into the form are used for that test only.
-- Clearing the API key keeps the headers, because a gateway can be the only authentication. Remove a header by sending its name with a null value.
+- Clearing only the API key keeps the headers, because a gateway can be the only authentication. Deleting the provider removes its headers, and resetting the ad detection settings removes the headers of each key that the reset clears. Remove a single header by sending its name with a null value.
 - Configuration export includes the headers, and an import that moves the endpoint without new headers removes the saved ones.
 
 ## Running without an LLM

@@ -71,7 +71,7 @@ from utils.community_tags import DEFAULT_SERVER_URL
 from utils.culvert_defaults import CULVERT_DEFAULT_SERVER_URL
 from secrets_crypto import (
     CryptoUnavailableError, decrypt, encrypt, is_ciphertext,
-    SECRET_SETTING_KEYS,
+    REQUEST_HEADER_SETTINGS, SECRET_SETTING_KEYS,
 )
 from utils.time import is_valid_timezone, utc_now_iso
 from youtube import settings as yt_settings
@@ -1412,10 +1412,12 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
 
 # Secrets: reset clears the row so env-var fallback takes over. Only the
 # two provider-adjacent keys participate in the bulk ad-detection reset.
+# A header set resets with its key.
+_HEADER_KEY_OF = {header: key for key, header in REQUEST_HEADER_SETTINGS.items()}
 for _key in sorted(SECRET_SETTING_KEYS):
     SETTINGS_REGISTRY[_key] = SettingSpec(
         secret=True, constraint=SETTING_CONSTRAINTS.get(_key),
-        in_ad_reset=_key in ('openrouter_api_key', 'whisper_api_key'))
+        in_ad_reset=_HEADER_KEY_OF.get(_key, _key) in ('openrouter_api_key', 'whisper_api_key'))
 
 # Stage tunables: reset clears the row (DB > env > default at read time) and all
 # join the bulk reset. Defaults stay in config.STAGE_TUNABLE_DEFAULTS, exposed via

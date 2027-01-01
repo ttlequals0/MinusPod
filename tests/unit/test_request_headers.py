@@ -117,10 +117,20 @@ class TestWriteSemantics:
         assert r.get_json()['headerNames'] == ['CF-Access-Client-Secret']
         assert rh.request_headers_for('openai_api_key') == {'CF-Access-Client-Secret': CF['CF-Access-Client-Secret']}
 
-    def test_delete_provider_keeps_headers(self, client):
+    def test_key_clear_keeps_headers_and_delete_removes_them(self, client):
         _put(client, 'openai', {'apiKey': 'sk-placeholder', 'headers': CF})
-        client.delete(f'{PROVIDERS}/openai')
+        _put(client, 'openai', {'apiKey': None})
         assert rh.request_headers_for('openai_api_key') == CF
+        assert client.delete(f'{PROVIDERS}/openai').status_code == 200
+        assert rh.request_headers_for('openai_api_key') == {}
+
+    def test_ad_reset_clears_headers_of_the_keys_it_clears(self, client):
+        for key in REQUEST_HEADER_SETTINGS:
+            _set(key, {'X-Test': 'test-value'})
+        assert client.post('/api/v1/settings/ad-detection/reset').status_code == 200
+        for key in REQUEST_HEADER_SETTINGS:
+            expected = {} if key in ('openrouter_api_key', 'whisper_api_key') else {'X-Test': 'test-value'}
+            assert rh.request_headers_for(key) == expected, key
 
     @pytest.mark.parametrize('headers', [
         {'Host': 'example.com'}, {'X-Test': ''}, {'bad name': 'v'}, ['x'], 'x',
@@ -381,6 +391,21 @@ class TestRedirects:
 
     def test_same_host_keeps_custom_headers(self):
         assert self._rebuild('https://api.provider.example/v2', ['X-Gw']).headers['X-Gw'] == 'gw-value'
+
+    @pytest.mark.parametrize('target', [
+        'https://api.provider.example:8443/v1', 'http://api.provider.example/v1'])
+    def test_same_host_other_origin_drops_headers(self, target):
+        # An https to http hop is refused outright before headers matter.
+        with patch.object(safe_http, '_reject_https_downgrade'):
+            r = self._rebuild(target, ['X-GW'])
+        assert 'X-Gw' not in r.headers
+
+    def test_https_to_http_downgrade_is_refused(self):
+        with pytest.raises(safe_http.SSRFError):
+            self._rebuild('http://api.provider.example/v1', ['X-GW'])
+
+    def test_explicit_default_port_is_the_same_origin(self):
+        assert self._rebuild('https://api.provider.example:443/v2', ['X-GW']).headers['X-Gw'] == 'gw-value'
 
     def test_safe_get_scopes_names_per_request(self):
         seen = []
