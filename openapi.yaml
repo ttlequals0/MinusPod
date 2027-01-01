@@ -18059,7 +18059,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/ListeningSyncRequest' }
+            schema: { $ref: '#/components/schemas/ClientSyncRequest' }
             example:
               deviceId: phone-1
               clientTime: 1800000000000
@@ -18077,7 +18077,7 @@ paths:
           description: Changes made by other devices since the cursor
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/ListeningSyncResponse' }
+              schema: { $ref: '#/components/schemas/ClientSyncResponse' }
         '400':
           description: >-
             The body is malformed, a field has the wrong type, a position is negative, a list has more than 500
@@ -18533,7 +18533,6 @@ components:
         upNext:
           type: object
           description: The whole Up next list; the newest whole-list change wins.
-          required: [changedAt, items]
           properties:
             changedAt: { type: integer, minimum: 0 }
             items:
@@ -18671,6 +18670,88 @@ components:
             items:
               type: array
               items: { $ref: '#/components/schemas/ListeningUpNextItem' }
+    ClientProgressChange:
+      allOf:
+        - { $ref: '#/components/schemas/ListeningProgressChange' }
+        - type: object
+          properties:
+            showKey: { type: string, format: uuid, description: 'May replace slug. An entry for an episode that the server does not know is stored by this key.' }
+            originalPositionSeconds: { type: [number, 'null'], minimum: 0, description: 'The same point on the original audio.' }
+            audio: { type: string, enum: [clean, publisher], default: clean, description: 'publisher for a position on the publisher''s audio.' }
+            chapterOriginalStartSeconds: { type: [number, 'null'], minimum: 0, description: 'The start, on the original audio, of the chapter that the listener was in. Sent with publisher audio.' }
+    UpNextEdit:
+      type: object
+      required: [action, changedAt]
+      properties:
+        action: { type: string, enum: [add, remove, move, clear] }
+        changedAt: { type: integer, minimum: 0 }
+        episode: { $ref: '#/components/schemas/ListeningEpisodeRef' }
+        place: { type: string, enum: [next, last, after], description: 'For add and move.' }
+        after: { $ref: '#/components/schemas/ListeningEpisodeRef' }
+    Session:
+      type: object
+      required: [sessionId, slug, episodeId, startedAt, utcOffsetMinutes, wallSeconds, fromPositionSeconds, toPositionSeconds, endReason]
+      properties:
+        sessionId: { type: string, format: uuid, description: 'Created by the device. A repeated upload is ignored.' }
+        slug: { type: string }
+        showKey: { type: string, format: uuid }
+        episodeId: { type: string }
+        mediaVersion: { type: [integer, 'null'], minimum: 0 }
+        audio: { type: string, enum: [clean, publisher, server_original], default: clean }
+        startedAt: { type: integer, minimum: 0 }
+        utcOffsetMinutes: { type: integer, minimum: -840, maximum: 840 }
+        wallSeconds: { type: number, minimum: 0 }
+        fromPositionSeconds: { type: number, minimum: 0 }
+        toPositionSeconds: { type: number, minimum: 0 }
+        originalFromPositionSeconds: { type: [number, 'null'], minimum: 0 }
+        originalToPositionSeconds: { type: [number, 'null'], minimum: 0 }
+        speed: { type: number, exclusiveMinimum: 0, default: 1 }
+        trimSavedSeconds: { type: number, minimum: 0, default: 0 }
+        endReason: { type: string, enum: [paused, finished, skipped, switched] }
+    StoredSession:
+      allOf:
+        - { $ref: '#/components/schemas/Session' }
+        - type: object
+          required: [deviceId, adSecondsSaved]
+          properties:
+            deviceId: { type: string }
+            adSecondsSaved: { type: number, minimum: 0, description: 'The length of the original range minus the length of the cut range.' }
+            title: { type: [string, 'null'] }
+            showTitle: { type: [string, 'null'] }
+    ClientSyncRequest:
+      allOf:
+        - { $ref: '#/components/schemas/ListeningSyncRequest' }
+        - type: object
+          properties:
+            progress:
+              type: array
+              maxItems: 500
+              items: { $ref: '#/components/schemas/ClientProgressChange' }
+            upNext:
+              type: object
+              description: items replaces the entire list. edits changes the stored list. A request has one of the two.
+              properties:
+                changedAt: { type: integer, minimum: 0 }
+                items: { type: array, maxItems: 500, items: { $ref: '#/components/schemas/ListeningEpisodeRef' } }
+                edits: { type: array, maxItems: 500, items: { $ref: '#/components/schemas/UpNextEdit' } }
+            sessions:
+              type: object
+              properties:
+                cursor: { type: integer, minimum: 0 }
+                sessions: { type: array, maxItems: 500, items: { $ref: '#/components/schemas/Session' } }
+    ClientSyncResponse:
+      allOf:
+        - { $ref: '#/components/schemas/ListeningSyncResponse' }
+        - type: object
+          properties:
+            resync: { type: boolean, description: 'True when a cursor is older than the retention period. The client replaces its local copy and does not send back items that the server does not have.' }
+            sessions:
+              type: object
+              required: [cursor, sessions, hasMore]
+              properties:
+                cursor: { type: integer, minimum: 0 }
+                sessions: { type: array, items: { $ref: '#/components/schemas/StoredSession' } }
+                hasMore: { type: boolean }
     UiPreferencesResponse:
       type: object
       required: [preferences]
