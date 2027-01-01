@@ -1,5 +1,6 @@
-import { describe, it, expect, vi } from 'vitest';
-import { act, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryRouter, RouterProvider, useLocation } from 'react-router';
 import { sponsorsRedirectLoader, SetupGate } from './App';
 import { AuthProvider } from './context/AuthContext';
@@ -12,6 +13,7 @@ vi.mock('./api/auth', async (importOriginal) => ({
 }));
 vi.mock('./components/SetupStepsGate', () => ({ default: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock('./pages/FirstRunSetup', () => ({ default: () => <div>first run screen</div> }));
+vi.mock('./pages/Dashboard', () => ({ default: () => <div>feeds page</div> }));
 
 function Where() {
   const { pathname, search } = useLocation();
@@ -81,5 +83,63 @@ describe('SetupGate', () => {
     renderGate();
     expect(await screen.findByText('app pages')).toBeTruthy();
     expect(screen.queryByText('first run screen')).toBeNull();
+  });
+});
+
+describe('status bar', () => {
+  const job = {
+    slug: 'show', episodeId: '1', title: 'Running episode', podcastName: 'Show',
+    stage: 'transcribing', progress: 40, startedAt: 0, elapsed: 5,
+  };
+  const status = { currentJob: job, jobs: [job], queueLength: 0, queuedEpisodes: [], feedRefreshes: [], lastUpdated: 0 };
+  let signedIn = false;
+
+  const reply = (body: unknown, code = 200) => new Response(JSON.stringify(body), {
+    status: code, headers: { 'Content-Type': 'application/json' },
+  });
+
+  // The router reads the address when App loads, so each test loads App again at its own address. The sign-in page is a
+  // lazy route, loaded here so that waiting for its form does not include the import.
+  const openApp = async (path: string) => {
+    window.history.replaceState(null, '', path);
+    vi.resetModules();
+    const { default: App } = await import('./App');
+    await import('./pages/Login');
+    render(<QueryClientProvider client={new QueryClient()}><App /></QueryClientProvider>);
+  };
+
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url === '/api/v1/auth/login') {
+        signedIn = true;
+        return reply({ authenticated: true });
+      }
+      if (!signedIn) return reply({ error: 'Authentication required' }, 401);
+      return reply(url === '/api/v1/status' ? status : {});
+    }));
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('shows a running episode after signing in, without a reload', async () => {
+    signedIn = false;
+    statusCall = async () => ({ passwordSet: true, authenticated: signedIn, setupRequired: false, setupAccess: null });
+    await openApp('/ui/login');
+    fireEvent.change(await screen.findByLabelText('Password'), { target: { value: 'a password' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByText('Running episode')).toBeTruthy();
+  });
+
+  // A page loaded during a server restart counts as signed out until the next reload, although the session is still valid.
+  it('shows a running episode when the auth check failed but the session is valid', async () => {
+    signedIn = true;
+    statusCall = async () => { throw new Error('backend down'); };
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await openApp('/ui/');
+    expect(await screen.findByText('Running episode')).toBeTruthy();
   });
 });
