@@ -1,10 +1,13 @@
 """JSON shapes shared by the client routes and the admin routes."""
 import json
+import os
+from urllib.parse import urlsplit
 
 from base_url import served_base_url
 from client_api.contract import QR_FORMAT_VERSION
 from database.client_settings import DEFAULT_SERVER_NAME
 from database.settings import server_id
+from utils.feed_port import configured_client_port
 from utils.time import parse_iso_utc
 
 PAIRED_BY_SOURCE = {'web': 'web_ui', 'device': 'device'}
@@ -52,6 +55,20 @@ def server_json(db) -> dict:
     return {'serverId': server_id(db), 'name': db.get_setting('client_server_name') or DEFAULT_SERVER_NAME}
 
 
+def _client_port_address(base: str) -> str:
+    """The base URL on the client port, only when it names the main port; a proxy's port mapping is unknown."""
+    try:
+        client_port = configured_client_port()
+        main_port = int(os.environ.get('MINUSPOD_PORT', '8000'))
+        parts = urlsplit(base if '//' in base else '//' + base)
+        if client_port is None or parts.port != main_port or not parts.hostname:
+            return base
+    except ValueError:
+        return base
+    host = f'[{parts.hostname}]' if ':' in parts.hostname else parts.hostname
+    return parts._replace(netloc=f'{host}:{client_port}').geturl() if '//' in base else f'{host}:{client_port}{parts.path}'
+
+
 def addresses(db) -> list[str]:
     """The configured address list, else the address this server is served at."""
     try:
@@ -59,7 +76,7 @@ def addresses(db) -> list[str]:
     except ValueError:
         configured = []
     listed = [a for a in configured if isinstance(a, str) and a] if isinstance(configured, list) else []
-    return listed or [served_base_url(db, allow_loopback=False)]
+    return listed or [_client_port_address(served_base_url(db, allow_loopback=False))]
 
 
 def pairing_code_json(db, profile: dict, code: dict) -> dict:
