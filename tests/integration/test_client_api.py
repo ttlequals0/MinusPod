@@ -309,7 +309,7 @@ def test_a_device_id_with_a_period_and_hyphen_is_removable_by_the_device_and_the
         admin.csrf = {'X-CSRF-Token': admin.get_cookie('minuspod_csrf').value}
     else:
         admin.csrf = {}
-    assert admin.delete(f'/api/v1/profiles/{owner["id"]}/devices/tab-2.b', headers=admin.csrf).status_code in (200, 204)
+    assert admin.delete(f'/api/v1/profiles/{owner["id"]}/devices/tab-2.b', headers=admin.csrf).status_code == 200
     assert anon.get(f'{BASE}/me', headers=_bearer(other)).status_code == 401
 
 
