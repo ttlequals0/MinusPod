@@ -7,6 +7,15 @@ interface RuntimeConfigFeed {
   settings: Record<string, unknown>;
 }
 
+export interface RuntimeConfigListening {
+  progress?: unknown[];
+  upNext?: { items?: unknown[] } | null;
+  statistics?: unknown[];
+  items?: unknown[];
+  libraryId?: string | null;
+  omitted?: string[];
+}
+
 export interface RuntimeConfigDocument {
   format: 'minuspod-runtime-config';
   formatVersion: number;
@@ -15,14 +24,8 @@ export interface RuntimeConfigDocument {
   containsSecrets: boolean;
   settings: Record<string, unknown>;
   feeds: RuntimeConfigFeed[];
-  listening?: {
-    progress?: unknown[];
-    upNext?: { items?: unknown[] } | null;
-    statistics?: unknown[];
-    items?: unknown[];
-    libraryId?: string | null;
-    omitted?: string[];
-  };
+  // A 3.0 file holds `profiles` keyed by username; a 2.x file holds one profile's fields directly.
+  listening?: RuntimeConfigListening & { profiles?: Record<string, RuntimeConfigListening> };
 }
 
 export interface ConfigImportPreview {

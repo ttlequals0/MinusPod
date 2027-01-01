@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import EpisodePlayer from './EpisodePlayer';
+import { clearSavedListening, rememberSaved } from '../hooks/useListeningProgress';
 vi.mock('../api/preferences', () => ({ putUiPreferences: () => Promise.resolve({ preferences: {} }) }));
 import { getUiPrefs, reloadUiPrefsFromStorage, setUiPref } from '../utils/uiPrefs';
 
@@ -43,6 +44,7 @@ function ready(container: HTMLElement, at = 0) {
 
 beforeEach(() => {
   paused = true;
+  clearSavedListening();
   localStorage.clear();
   reloadUiPrefsFromStorage();
   play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(function (this: HTMLMediaElement) {
@@ -320,26 +322,11 @@ describe('EpisodePlayer', () => {
   });
 
   it('shows listening resume status with Start over and stale cut notice', async () => {
+    rememberSaved('example-podcast/ep-1', { positionSeconds: 120, durationSeconds: 300, played: false, cut: 'cut-1', savedAt: 100 });
     const { container } = render(
       <EpisodePlayer
         src="/a.mp3"
-        listening={{
-          slug: 'example-podcast',
-          episodeId: 'ep-1',
-          stored: {
-            slug: 'example-podcast',
-            episodeId: 'ep-1',
-            positionSeconds: 120,
-            durationSeconds: 300,
-            played: false,
-            processedVersion: 1,
-            currentProcessedVersion: 2,
-            stale: true,
-            changedAt: 100,
-            deviceId: 'other',
-            deleted: false,
-          },
-        }}
+        listening={{ slug: 'example-podcast', episodeId: 'ep-1', cut: 'cut-2' }}
       />,
     );
     const audio = ready(container, 0);
@@ -351,27 +338,12 @@ describe('EpisodePlayer', () => {
     expect(screen.queryByText(/Resumed at/)).toBeNull();
   });
 
-  it('shows a quiet Played badge when synced listening marks the episode played', async () => {
+  it('shows a quiet Played badge when the saved position is marked played', async () => {
+    rememberSaved('example-podcast/ep-2', { positionSeconds: 300, durationSeconds: 300, played: true, cut: 'cut-1', savedAt: 100 });
     const { container } = render(
       <EpisodePlayer
         src="/a.mp3"
-        listening={{
-          slug: 'example-podcast',
-          episodeId: 'ep-2',
-          stored: {
-            slug: 'example-podcast',
-            episodeId: 'ep-2',
-            positionSeconds: 300,
-            durationSeconds: 300,
-            played: true,
-            processedVersion: 1,
-            currentProcessedVersion: 1,
-            stale: false,
-            changedAt: 100,
-            deviceId: 'other',
-            deleted: false,
-          },
-        }}
+        listening={{ slug: 'example-podcast', episodeId: 'ep-2', cut: 'cut-1' }}
       />,
     );
     const audio = ready(container, 0);

@@ -4,12 +4,13 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import DataManagementSection from './DataManagementSection';
-import { rememberSaved, savedHere } from '../../hooks/useListeningProgress';
+import { LISTENING_STORAGE_KEY, rememberSaved, readSaved } from '../../hooks/useListeningProgress';
 
 const mockDownloadBackup = vi.fn();
 const mockExportOpml = vi.fn();
 const mockGetCulvert = vi.fn();
 const mockClearListening = vi.fn();
+const mockListProfiles = vi.fn();
 
 vi.mock('../../api/settings', () => ({
   getSystemStatus: () => Promise.resolve({ settings: {} }),
@@ -17,8 +18,10 @@ vi.mock('../../api/settings', () => ({
   exportOpml: (...args: unknown[]) => mockExportOpml(...args),
 }));
 
-vi.mock('../../api/listening', () => ({
-  clearListening: (...args: unknown[]) => mockClearListening(...args),
+vi.mock('../../api/clientAdmin', () => ({
+  PROFILES_QUERY_KEY: ['client-profiles'],
+  listProfiles: (...args: unknown[]) => mockListProfiles(...args),
+  clearProfileListening: (...args: unknown[]) => mockClearListening(...args),
 }));
 
 vi.mock('../../api/culvert', async (orig) => ({
@@ -139,23 +142,64 @@ describe('DataManagementSection OPML address', () => {
   });
 });
 
-describe('DataManagementSection listening progress reset', () => {
+const OWNER = { id: 1, username: 'owner', displayName: 'Owner', createdAt: 1, deviceCount: 1 };
+const ALEX = { id: 2, username: 'alex-k', displayName: 'Alex', createdAt: 2, deviceCount: 0 };
+
+describe('DataManagementSection listening data reset', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
     localStorage.setItem('settings-section-data-management', 'true');
     mockGetCulvert.mockResolvedValue({ enabled: false, active: false, status: { state: 'disabled', rotation: null } });
-    mockClearListening.mockResolvedValue({ cleared: 4 });
+    mockClearListening.mockResolvedValue(undefined);
   });
 
-  it('confirms before clearing listening progress and reports the cleared count', async () => {
-    rememberSaved('example-podcast/ep-1', { positionSeconds: 42, durationSeconds: 300, played: false, changedAt: 10 });
+  it('requires a profile when there are several and clears only that profile', async () => {
+    mockListProfiles.mockResolvedValue([OWNER, ALEX]);
+    rememberSaved('example-podcast/ep-1', { positionSeconds: 42, durationSeconds: 300, played: false, cut: null, savedAt: 10 });
     renderSection();
-    await userEvent.click(screen.getByRole('button', { name: 'Clear listening progress' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Clear profile listening data' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog.textContent).toContain('Paired apps lose them at their next sync.');
+    const confirm = within(dialog).getByRole('button', { name: 'Clear listening data' });
+    await within(dialog).findByRole('option', { name: 'Alex (alex-k)' });
+    expect((confirm as HTMLButtonElement).disabled).toBe(true);
+    await userEvent.selectOptions(within(dialog).getByLabelText('Profile'), 'Alex (alex-k)');
+    await userEvent.click(confirm);
+    await waitFor(() => expect(mockClearListening).toHaveBeenCalledWith(2));
+    expect((await screen.findByRole('status')).textContent).toContain('Cleared listening data for Alex.');
+    expect(readSaved('example-podcast/ep-1')?.positionSeconds).toBe(42);
+  });
+
+  it('preselects the only profile', async () => {
+    mockListProfiles.mockResolvedValue([OWNER]);
+    renderSection();
+    await userEvent.click(screen.getByRole('button', { name: 'Clear profile listening data' }));
+    const dialog = await screen.findByRole('dialog');
+    const confirm = within(dialog).getByRole('button', { name: 'Clear listening data' });
+    await waitFor(() => expect((confirm as HTMLButtonElement).disabled).toBe(false));
+    await userEvent.click(confirm);
+    await waitFor(() => expect(mockClearListening).toHaveBeenCalledWith(1));
+  });
+
+  it('shows the server error and keeps the dialog open', async () => {
+    mockListProfiles.mockResolvedValue([OWNER]);
+    mockClearListening.mockRejectedValue(new Error('Profile not found'));
+    renderSection();
+    await userEvent.click(screen.getByRole('button', { name: 'Clear profile listening data' }));
+    const dialog = await screen.findByRole('dialog');
+    const confirm = within(dialog).getByRole('button', { name: 'Clear listening data' });
+    await waitFor(() => expect((confirm as HTMLButtonElement).disabled).toBe(false));
+    await userEvent.click(confirm);
+    expect((await within(dialog).findByRole('alert')).textContent).toContain('Profile not found');
+  });
+
+  it('clears the positions saved in this browser without calling the server', async () => {
+    rememberSaved('example-podcast/ep-1', { positionSeconds: 42, durationSeconds: 300, played: false, cut: null, savedAt: 10 });
+    renderSection();
+    await userEvent.click(screen.getByRole('button', { name: 'Clear web player positions' }));
+    expect(localStorage.getItem(LISTENING_STORAGE_KEY)).toBeNull();
     expect(mockClearListening).not.toHaveBeenCalled();
-    const dialog = screen.getByRole('dialog');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Clear listening progress' }));
-    await waitFor(() => expect(mockClearListening).toHaveBeenCalledOnce());
-    expect(savedHere.size).toBe(0);
-    expect((await screen.findByRole('status')).textContent).toContain('Cleared 4 listening entries.');
+    expect((await screen.findByRole('status')).textContent).toContain('Cleared the positions saved in this browser.');
   });
 });

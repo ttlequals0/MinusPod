@@ -1,17 +1,22 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import { syncListening } from '../api/listening';
-import type { ListeningProgress } from '../api/types';
 import { IS_DEMO } from '../demo/flag';
 
-type Resumable = Pick<ListeningProgress, 'positionSeconds' | 'durationSeconds' | 'played' | 'changedAt'> & {
-  stale?: boolean;
-};
+export interface SavedListening {
+  positionSeconds: number;
+  durationSeconds: number | null;
+  played: boolean;
+  // The processed cut the position was saved on; null if it was not known.
+  cut: string | null;
+  savedAt: number;
+}
+
+type Resumable = Pick<SavedListening, 'positionSeconds' | 'durationSeconds' | 'played'>;
 
 export interface ListeningTarget {
   slug: string;
   episodeId: string;
-  // The server's stored entry from the episode detail payload.
-  stored?: ListeningProgress | null;
+  // Identifies the current processed cut, such as the audio path without its query.
+  cut?: string | null;
 }
 
 export interface ListeningProgressState {
@@ -21,40 +26,47 @@ export interface ListeningProgressState {
   resetPosition: () => void;
 }
 
-export const DEVICE_ID_KEY = 'minuspod.deviceId';
+export const LISTENING_STORAGE_KEY = 'minuspod.webPlayerPositions';
 export const SAVE_INTERVAL_MS = 30_000;
 export const NEAR_END_SECONDS = 30;
+export const SAVED_LIMIT = 50;
 const MOVED_SECONDS = 1;
 
-let memoryDeviceId: string | null = null;
-const SAVED_HERE_LIMIT = 50;
-// What this device last saved per episode, stamped with server time so it compares with the stored entry's changedAt.
-export const savedHere = new Map<string, Resumable>();
+// Kept when storage is blocked, so a position still survives within the page session.
+let memory: Record<string, SavedListening> = {};
 
-export function rememberSaved(key: string, entry: Resumable): void {
-  const prev = savedHere.get(key);
-  if (prev && entry.changedAt < prev.changedAt) return;
-  savedHere.delete(key);
-  savedHere.set(key, entry);
-  if (savedHere.size > SAVED_HERE_LIMIT) savedHere.delete(savedHere.keys().next().value as string);
+function loadAll(): Record<string, SavedListening> {
+  try {
+    const raw = localStorage.getItem(LISTENING_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, SavedListening> : {};
+  } catch {
+    return memory;
+  }
+}
+
+export function readSaved(key: string): SavedListening | null {
+  const entry = loadAll()[key];
+  return entry && typeof entry.positionSeconds === 'number' ? entry : null;
+}
+
+export function rememberSaved(key: string, entry: SavedListening): void {
+  const all = loadAll();
+  delete all[key];
+  all[key] = entry;
+  const keys = Object.keys(all);
+  for (const old of keys.slice(0, Math.max(0, keys.length - SAVED_LIMIT))) delete all[old];
+  memory = all;
+  try { localStorage.setItem(LISTENING_STORAGE_KEY, JSON.stringify(all)); } catch { /* memory only */ }
 }
 
 export function clearSavedListening(): void {
-  savedHere.clear();
+  memory = {};
+  try { localStorage.removeItem(LISTENING_STORAGE_KEY); } catch { /* nothing stored */ }
 }
 
-// randomUUID needs a secure context, so plain HTTP installs fall back to a random hex id.
-export function getDeviceId(): string {
-  try {
-    const stored = localStorage.getItem(DEVICE_ID_KEY);
-    if (stored) return stored;
-  } catch { /* storage blocked: keep the id in memory */ }
-  memoryDeviceId ??= crypto.randomUUID?.() ?? Math.random().toString(16).slice(2, 18).padEnd(16, '0');
-  try { localStorage.setItem(DEVICE_ID_KEY, memoryDeviceId); } catch { /* memory only */ }
-  return memoryDeviceId;
-}
-
-// Where to resume: 0 for a played episode or one stored within 30 s of its end.
+// Where to resume: 0 for a played episode or one saved within 30 s of its end.
 export function resumePosition(entry: Resumable | null | undefined, duration: number): number {
   if (!entry || entry.played) return 0;
   const length = duration > 0 ? duration : (entry.durationSeconds ?? 0);
@@ -62,10 +74,11 @@ export function resumePosition(entry: Resumable | null | undefined, duration: nu
   return entry.positionSeconds;
 }
 
-function pickEntry(key: string, stored: ListeningProgress | null | undefined): Resumable | null | undefined {
-  const local = savedHere.get(key);
-  return local && (!stored || local.changedAt >= stored.changedAt) ? local : stored;
-}
+// The processed audio path without its query identifies the cut: the file name carries the processed version.
+export const cutOf = (url: string | null | undefined): string | null => (url ? url.split('?')[0] : null);
+
+const isStale = (entry: SavedListening | null, cut: string | null | undefined) =>
+  Boolean(entry && entry.cut != null && cut != null && entry.cut !== cut);
 
 export function useListeningProgress(
   audioRef: RefObject<HTMLAudioElement | null>,
@@ -73,112 +86,53 @@ export function useListeningProgress(
 ): ListeningProgressState {
   const slug = target?.slug;
   const episodeId = target?.episodeId;
-  const stored = target?.stored;
-  const storedRef = useRef(stored);
+  const cut = target?.cut ?? null;
+  const cutRef = useRef(cut);
+  useEffect(() => { cutRef.current = cut; }, [cut]);
   const startedRef = useRef(false);
-  const appliedAtRef = useRef<number | null>(null);
-  const appliedTimeRef = useRef<{ key: string; at: number } | null>(null);
   const lastSavedRef = useRef<{ position: number; played: boolean } | null>(null);
-  const saveSeqRef = useRef(0);
   const key = slug && episodeId ? `${slug}/${episodeId}` : null;
-  const initialEntry = !IS_DEMO && key ? pickEntry(key, stored) : null;
   const [state, setState] = useState<{ key: string | null; resumedAt: number; stale: boolean; played: boolean }>(() => ({
     key,
     resumedAt: 0,
     stale: false,
-    played: Boolean(initialEntry?.played),
+    played: Boolean(!IS_DEMO && key && readSaved(key)?.played),
   }));
-
-  useEffect(() => {
-    storedRef.current = stored;
-    if (IS_DEMO || !key) return;
-    const audio = audioRef.current;
-    const entry = pickEntry(key, stored);
-    // Sync late-arriving progress from another device before the user starts listening.
-    if (audio && audio.readyState >= 1 && !startedRef.current) {
-      const currentChangedAt = entry?.changedAt ?? null;
-      if (currentChangedAt !== appliedAtRef.current) {
-        appliedAtRef.current = currentChangedAt;
-        const at = resumePosition(entry, Number.isFinite(audio.duration) ? audio.duration : 0);
-        if (at > 0 && audio.currentTime <= MOVED_SECONDS) {
-          audio.currentTime = at;
-          appliedTimeRef.current = { key, at };
-          setState({ key, resumedAt: at, stale: Boolean(entry?.stale), played: false });
-          return;
-        }
-        // A playhead this hook placed is not a user scrub.
-        const untouched = audio.currentTime <= MOVED_SECONDS
-          || (appliedTimeRef.current?.key === key && Math.abs(audio.currentTime - appliedTimeRef.current.at) < 0.5);
-        if ((entry?.played || at === 0) && untouched) {
-          audio.currentTime = 0;
-          appliedTimeRef.current = null;
-          setState({ key, resumedAt: 0, stale: false, played: Boolean(entry?.played) });
-          return;
-        }
-      }
-    }
-    setState((prev) => {
-      const played = Boolean(entry?.played);
-      const at = resumePosition(entry, audio && Number.isFinite(audio.duration) ? audio.duration : 0);
-      const clearResume = !startedRef.current && (played || at === 0);
-      const nextResumedAt = prev.key === key && !clearResume ? prev.resumedAt : 0;
-      const nextStale = prev.key === key && !clearResume ? prev.stale : false;
-      if (prev.key === key && prev.played === played && prev.resumedAt === nextResumedAt && prev.stale === nextStale) return prev;
-      return { key, resumedAt: nextResumedAt, stale: nextStale, played };
-    });
-  }, [audioRef, key, stored]);
 
   useEffect(() => {
     const audio = audioRef.current;
     startedRef.current = false;
-    appliedAtRef.current = null;
     lastSavedRef.current = null;
-    saveSeqRef.current += 1;
-    if (IS_DEMO || !audio || !slug || !episodeId || !key) return;
+    if (IS_DEMO || !audio || !key) return;
     let resumed = false;
     let timer: ReturnType<typeof setInterval> | undefined;
 
     const resume = () => {
       if (resumed || audio.readyState < 1) return;
       resumed = true;
-      const entry = pickEntry(key, storedRef.current);
-      appliedAtRef.current = entry?.changedAt ?? null;
+      const entry = readSaved(key);
       if (audio.currentTime > MOVED_SECONDS) return;
       const at = resumePosition(entry, Number.isFinite(audio.duration) ? audio.duration : 0);
       if (at > 0) {
         audio.currentTime = at;
-        appliedTimeRef.current = { key, at };
-        setState({ key, resumedAt: at, stale: Boolean(entry?.stale), played: false });
+        setState({ key, resumedAt: at, stale: isStale(entry, cutRef.current), played: false });
       } else {
         setState({ key, resumedAt: 0, stale: false, played: Boolean(entry?.played) });
       }
     };
 
-    const save = (keepalive: boolean, played = audio.ended) => {
+    const save = (played = audio.ended) => {
       if (!startedRef.current) return;
       const position = audio.currentTime;
       const finalPlayed = played || Boolean(lastSavedRef.current?.played && audio.ended);
       if (lastSavedRef.current && lastSavedRef.current.position === position && lastSavedRef.current.played === finalPlayed) return;
       lastSavedRef.current = { position, played: finalPlayed };
-      const seq = ++saveSeqRef.current;
-      const now = Date.now();
-      const duration = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : undefined;
-      syncListening({
-        deviceId: getDeviceId(),
-        clientTime: now,
-        since: 0,
-        pull: false,
-        progress: [{ slug, episodeId, positionSeconds: position, durationSeconds: duration, played: finalPlayed, changedAt: now }],
-      }, keepalive).then((response) => {
-        rememberSaved(key, {
-          positionSeconds: position,
-          durationSeconds: duration ?? null,
-          played: finalPlayed,
-          stale: false,
-          changedAt: response.serverTime,
-        });
-      }).catch(() => {
-        if (saveSeqRef.current === seq) lastSavedRef.current = null;
+      rememberSaved(key, {
+        positionSeconds: position,
+        durationSeconds: Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : null,
+        played: finalPlayed,
+        cut: cutRef.current,
+        savedAt: Date.now(),
       });
     };
 
@@ -187,17 +141,17 @@ export function useListeningProgress(
       startedRef.current = true;
       setState((prev) => (prev.key === key && prev.played ? { ...prev, played: false } : prev));
       stopTimer();
-      timer = setInterval(() => save(false, false), SAVE_INTERVAL_MS);
+      timer = setInterval(() => save(false), SAVE_INTERVAL_MS);
     };
     // Playback ending fires pause before ended; ended saves the played mark.
-    const onPause = () => { stopTimer(); if (!audio.ended) save(false, false); };
+    const onPause = () => { stopTimer(); if (!audio.ended) save(false); };
     const onEnded = () => {
       stopTimer();
       setState({ key, resumedAt: 0, stale: false, played: true });
-      save(false, true);
+      save(true);
     };
-    const onHide = () => { if (document.visibilityState === 'hidden') save(true); };
-    const onPageHide = () => save(true);
+    const onHide = () => { if (document.visibilityState === 'hidden') save(); };
+    const onPageHide = () => save();
 
     audio.addEventListener('loadedmetadata', resume);
     audio.addEventListener('play', onPlay);
@@ -209,7 +163,7 @@ export function useListeningProgress(
 
     return () => {
       stopTimer();
-      save(true);
+      save();
       audio.removeEventListener('loadedmetadata', resume);
       audio.removeEventListener('play', onPlay);
       audio.removeEventListener('pause', onPause);
@@ -217,35 +171,22 @@ export function useListeningProgress(
       document.removeEventListener('visibilitychange', onHide);
       window.removeEventListener('pagehide', onPageHide);
     };
-  }, [audioRef, slug, episodeId, key]);
+  }, [audioRef, key]);
 
   const resetPosition = useCallback(() => {
     const audio = audioRef.current;
     if (audio) audio.currentTime = 0;
     setState({ key, resumedAt: 0, stale: false, played: false });
-    if (IS_DEMO || !slug || !episodeId || !key) return;
+    if (IS_DEMO || !key) return;
     lastSavedRef.current = { position: 0, played: false };
-    const seq = ++saveSeqRef.current;
-    const now = Date.now();
-    const duration = audio && Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : undefined;
-    syncListening({
-      deviceId: getDeviceId(),
-      clientTime: now,
-      since: 0,
-      pull: false,
-      progress: [{ slug, episodeId, positionSeconds: 0, durationSeconds: duration, played: false, changedAt: now }],
-    }, false).then((response) => {
-      rememberSaved(key, {
-        positionSeconds: 0,
-        durationSeconds: duration ?? null,
-        played: false,
-        stale: false,
-        changedAt: response.serverTime,
-      });
-    }).catch(() => {
-      if (saveSeqRef.current === seq) lastSavedRef.current = null;
+    rememberSaved(key, {
+      positionSeconds: 0,
+      durationSeconds: audio && Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : null,
+      played: false,
+      cut: cutRef.current,
+      savedAt: Date.now(),
     });
-  }, [audioRef, slug, episodeId, key]);
+  }, [audioRef, key]);
 
   const active = !IS_DEMO && state.key === key;
   return {

@@ -191,13 +191,14 @@ interface ConfirmModalProps {
   busyLabel?: string;
   destructive?: boolean;
   pending?: boolean;
+  confirmDisabled?: boolean;
   onCancel: () => void;
   onConfirm: () => void;
 }
 
 export function ConfirmModal({
   title, children, confirmLabel = 'Delete', busyLabel = 'Deleting...',
-  destructive = true, pending = false, onCancel, onConfirm,
+  destructive = true, pending = false, confirmDisabled = false, onCancel, onConfirm,
 }: ConfirmModalProps) {
   const titleId = useId();
   return (
@@ -219,7 +220,7 @@ export function ConfirmModal({
           <button
             type="button"
             onClick={onConfirm}
-            disabled={pending}
+            disabled={pending || confirmDisabled}
             className={`${dialogFooterBtn} ${destructive ? btnDestructive : btnPrimary}`}
           >
             {pending ? busyLabel : confirmLabel}

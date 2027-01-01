@@ -60,6 +60,10 @@ export async function deleteProfile(id: number) {
   return apiRequest<void>(`/profiles/${id}`, { method: 'DELETE' });
 }
 
+export async function clearProfileListening(profileId: number) {
+  return apiRequest<void>(`/profiles/${profileId}/listening`, { method: 'DELETE' });
+}
+
 export async function listDevices(profileId: number): Promise<ClientDevice[]> {
   return (await apiRequest<{ devices: ClientDevice[] }>(`/profiles/${profileId}/devices`)).devices;
 }
