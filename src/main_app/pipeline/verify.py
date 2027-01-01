@@ -9,8 +9,8 @@ from ad_detector.cue_boundary_snap import (
 
 from audio_processor import get_replacement_duration
 from ad_validator import user_trimmed_keep_ranges
-from utils.markers import (false_positive_barriers, EDGE_TOLERANCE, auto_confirm_releases, covering_confirm,
-                           dai_core_spans, finite_number, fold_marker_pair, foldable_twin,
+from utils.markers import (EDGE_TOLERANCE, auto_confirm_releases, covering_confirm,
+                           dai_core_spans, false_positive_barriers, finite_number, fold_marker_pair, foldable_twin,
                            locked_gap_bridgeable, merge_dai_core_spans, merge_runs,
                            overlaps_any_span, reviewer_edge_locked,
                            reviewer_reject_stands, speech_units)
@@ -873,8 +873,9 @@ class Protection:
 def build_protection(kept, category_kept, user_trims, fp_corrections, holds,
                      pass1_cuts, reviewer_rejects=()):
     """Build the pass-2 Protection from its original-coordinate sources."""
+    fp_barriers = false_positive_barriers(fp_corrections)
     hard = [*(kept or []), *(category_kept or []), *(user_trims or []),
-            *false_positive_barriers(fp_corrections), *(reviewer_rejects or [])]
+            *fp_barriers, *(reviewer_rejects or [])]
     hard_orig = [{'start': start, 'end': end}
                  for start, end, *_ in merge_cut_spans(hard)]
     return Protection(
@@ -884,8 +885,8 @@ def build_protection(kept, category_kept, user_trims, fp_corrections, holds,
         pass1_cuts=pass1_cuts or [],
         hard_labelled=review._labelled_protected_spans(
             [*(kept or []), *(category_kept or [])],
-            [*(user_trims or []), *false_positive_barriers(fp_corrections)]),
-        hard_sources=[*labelled_spans(false_positive_barriers(fp_corrections), 'rejected:fp_correction'),
+            [*(user_trims or []), *fp_barriers]),
+        hard_sources=[*labelled_spans(fp_barriers, 'rejected:fp_correction'),
                       *labelled_spans(kept, 'kept:pass1_keep'),
                       *labelled_spans(category_kept, 'kept:category_keep'),
                       *labelled_spans(user_trims, 'kept:user_trim'),

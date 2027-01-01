@@ -67,6 +67,7 @@ from utils.time import now_ms, utc_now_iso
 from utils.validation import is_dangerous_slug, is_http_url, is_valid_slug
 from utils.community_tags import server_origin
 from utils.feed_guid import compute_feed_guid
+from utils.opml import podcast_title
 
 GPODDER_PASSWORD_REMOVED = (
     'The gPodder server or username changed without a password, so the saved password was removed. '
@@ -2076,12 +2077,8 @@ def _fire_feeds_imported(db, slugs):
     for slug in slugs:
         row = db.get_podcast_row(slug) if slug != ONEOFFS_SLUG else None
         if row:
-            created.append({
-                'slug': slug,
-                'podcast_name': row.get('title_override') or row.get('title') or slug,
-                'feed_type': row.get('feed_type') or 'subscribed',
-                'source_url': row.get('source_url'),
-            })
+            created.append(webhook_service.imported_feed_entry(
+                slug, podcast_title(row), row.get('feed_type') or 'subscribed', row.get('source_url')))
     webhook_service.fire_feeds_imported_event('config', created)
 
 

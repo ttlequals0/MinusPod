@@ -356,6 +356,14 @@ def _local_backend_selectable(db, backend, setting_key='whisper_backend'):
     return db is not None and backend == (db.get_setting(setting_key) or registry_default(setting_key))
 
 
+_HEADER_PAYLOAD_KEYS = {
+    'secondaryProviderHeaders': 'secondary_provider_api_key',
+    'failoverLlmHeaders': 'failover_llm_api_key',
+    'failoverWhisperHeaders': 'failover_whisper_api_key',
+    'whisperHeaders': 'whisper_api_key',
+}
+
+
 def _validate_failover_settings_payload(data, db=None):
     for key in ('failoverLlmEnabled', 'failoverWhisperEnabled'):
         if key in data and not isinstance(data[key], bool):
@@ -470,23 +478,17 @@ def _validate_failover_settings_payload(data, db=None):
     return None
 
 
-_HEADER_PAYLOAD_KEYS = {
-    'secondaryProviderHeaders': 'secondary_provider_api_key',
-    'failoverLlmHeaders': 'failover_llm_api_key',
-    'failoverWhisperHeaders': 'failover_whisper_api_key',
-    'whisperHeaders': 'whisper_api_key',
-}
-
-
 def _write_headers(db, data, payload_key):
-    """Apply a custom request header write for one key set; returns an error response or None."""
+    """Write one key set's custom headers if present; returns (wrote, error response or None)."""
+    if payload_key not in data:
+        return False, None
     try:
         write_request_headers(db, _HEADER_PAYLOAD_KEYS[payload_key], data[payload_key])
     except HeaderValidationError as exc:
-        return error_response(str(exc), 400)
+        return False, error_response(str(exc), 400)
     except SecretWriteRejected:
-        return error_response('provider_crypto_unavailable', 409)
-    return None
+        return False, error_response('provider_crypto_unavailable', 409)
+    return True, None
 
 
 def _apply_provider_fields(db, data):
@@ -609,11 +611,10 @@ def _apply_secondary_provider_fields(db, data):
         logger.info("Updated secondary provider API key")
         changed = True
 
-    if 'secondaryProviderHeaders' in data:
-        err = _write_headers(db, data, 'secondaryProviderHeaders')
-        if err is not None:
-            return err
-        changed = True
+    wrote, err = _write_headers(db, data, 'secondaryProviderHeaders')
+    if err is not None:
+        return err
+    changed = changed or wrote
 
     if changed:
         common.after_commit(invalidate_provider_cache)
@@ -724,11 +725,10 @@ def _apply_failover_llm_fields(db, data):
         except SecretWriteRejected:
             return error_response('provider_crypto_unavailable', 409)
         changed = True
-    if 'failoverLlmHeaders' in data:
-        err = _write_headers(db, data, 'failoverLlmHeaders')
-        if err is not None:
-            return err
-        changed = True
+    wrote, err = _write_headers(db, data, 'failoverLlmHeaders')
+    if err is not None:
+        return err
+    changed = changed or wrote
     if changed:
         common.after_commit(invalidate_provider_cache)
     return None
@@ -794,11 +794,10 @@ def _apply_failover_whisper_fields(db, data):
         except SecretWriteRejected:
             return error_response('provider_crypto_unavailable', 409)
         changed = True
-    if 'failoverWhisperHeaders' in data:
-        err = _write_headers(db, data, 'failoverWhisperHeaders')
-        if err is not None:
-            return err
-        changed = True
+    wrote, err = _write_headers(db, data, 'failoverWhisperHeaders')
+    if err is not None:
+        return err
+    changed = changed or wrote
     if changed:
         common.after_commit(_refresh_whisper_pool)
     return None
@@ -843,10 +842,9 @@ def _apply_whisper_fields(db, data):
             return error_response('provider_crypto_unavailable', 409)
         logger.info("Updated whisper API key")
 
-    if 'whisperHeaders' in data:
-        err = _write_headers(db, data, 'whisperHeaders')
-        if err is not None:
-            return err
+    _, err = _write_headers(db, data, 'whisperHeaders')
+    if err is not None:
+        return err
 
     if 'whisperApiModel' in data:
         model_val = str(data['whisperApiModel']).strip()

@@ -57,20 +57,31 @@ def redact_feed_credentials(value: str) -> str:
 # Configured custom header values, replaced verbatim in log text; shorter ones would mangle unrelated text.
 _MIN_SECRET_VALUE_CHARS = 6
 _secret_values: frozenset[str] = frozenset()
+# Longest first, rebuilt on registration so redaction does not sort per log record.
+_secret_values_sorted: tuple[str, ...] = ()
 _secret_values_lock = threading.Lock()
 
 
 def register_secret_values(values) -> None:
     """Add exact secret values that log redaction must remove."""
     fresh = {v for v in values if isinstance(v, str) and len(v) >= _MIN_SECRET_VALUE_CHARS}
-    global _secret_values
+    global _secret_values, _secret_values_sorted
     with _secret_values_lock:
         if not fresh <= _secret_values:
             _secret_values = _secret_values | fresh
+            _secret_values_sorted = tuple(sorted(_secret_values, key=len, reverse=True))
+
+
+def merge_headers(client_headers: dict | None, custom: dict | None) -> dict | None:
+    """Client headers with custom ones applied last; a custom header replaces a same-named client header."""
+    if not custom:
+        return client_headers
+    replaced = {name.lower() for name in custom}
+    return {**{n: v for n, v in (client_headers or {}).items() if n.lower() not in replaced}, **custom}
 
 
 def redact_api_tokens(value: str) -> str:
-    for secret in sorted(_secret_values, key=len, reverse=True):
+    for secret in _secret_values_sorted:
         value = value.replace(secret, '[redacted-header-value]')
     return _BEARER_RE.sub('Bearer [redacted-token]', _API_TOKEN_RE.sub('[redacted-token]', value))
 

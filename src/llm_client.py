@@ -1037,8 +1037,8 @@ class SystemOneClient(LLMClient):
             response = safe_get(
                 _systemone_models_url(self.base_url), trust=URLTrust.OPERATOR_CONFIGURED,
                 timeout=HTTP_TIMEOUT_API, max_redirects=HTTP_MAX_REDIRECTS_API,
-                headers=merge_request_headers(headers, self.request_headers),
-                sensitive_headers=self.request_headers,
+                headers=headers,
+                custom_headers=self.request_headers,
             )
             response.raise_for_status()
             body = response.json()
@@ -1945,8 +1945,8 @@ class OpenAICompatibleClient(LLMClient):
                 trust=URLTrust.OPERATOR_CONFIGURED,
                 timeout=HTTP_TIMEOUT_API,
                 max_redirects=HTTP_MAX_REDIRECTS_API,
-                headers=merge_request_headers({'User-Agent': app_user_agent()}, self.request_headers),
-                sensitive_headers=self.request_headers,
+                headers={'User-Agent': app_user_agent()},
+                custom_headers=self.request_headers,
             )
             resp.raise_for_status()
             data = resp.json()
@@ -2097,9 +2097,9 @@ class OllamaNativeClient(OpenAICompatibleClient):
             trust=URLTrust.OPERATOR_CONFIGURED,
             timeout=timeout,
             json=body,
-            headers=merge_request_headers(headers, self.request_headers),
+            headers=headers,
             max_redirects=HTTP_MAX_REDIRECTS_API,
-            sensitive_headers=self.request_headers,
+            custom_headers=self.request_headers,
         )
         if not resp.ok:
             raise self._ollama_native_status_error(resp)
@@ -2203,7 +2203,8 @@ def get_llm_max_retries(provider_key: str | None = None, credential_slot: str = 
 # =============================================================================
 
 _client_lock = threading.Lock()
-_UNSET_API_KEY = object()
+_UNSET = object()
+_UNSET_API_KEY = _UNSET
 
 # Cache of built clients keyed by (provider_key, normalized_base, credential_slot). Multiple providers can be
 # active concurrently (per-phase routing), so each triple has its own entry and rebuilds independently.
@@ -2437,9 +2438,9 @@ def _systemone_models_url(base_url: str) -> str:
 def _build_client(provider: str, base_url: str | None = None,
                    credential_slot: str = 'primary',
                    api_key_override=_UNSET_API_KEY,
-                   request_headers_override=_UNSET_API_KEY) -> LLMClient | None:
+                   request_headers_override=_UNSET) -> LLMClient | None:
     """Build an uncached client; secondary and standby credentials never fall back to primary."""
-    headers = (request_headers_override if request_headers_override is not _UNSET_API_KEY
+    headers = (request_headers_override if request_headers_override is not _UNSET
                else request_headers_for(key_setting_for(provider, credential_slot)))
 
     def slot_key(primary_getter):
@@ -2507,7 +2508,7 @@ def _build_client(provider: str, base_url: str | None = None,
 
 def create_client_for_provider(
     provider: str, credential_slot: str = 'primary', base_url: str | None = None,
-    api_key_override=_UNSET_API_KEY, request_headers_override=_UNSET_API_KEY,
+    api_key_override=_UNSET_API_KEY, request_headers_override=_UNSET,
 ) -> LLMClient | None:
     """Create a non-cached LLM client for a specific provider.
 

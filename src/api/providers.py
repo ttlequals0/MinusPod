@@ -331,7 +331,7 @@ def test_provider(provider):
         return json_response(result, 200)
 
     if provider in _FIXED_PROVIDER_PROBES:
-        url, probe_headers = _fixed_probe_request(provider, api_key, headers)
+        url, probe_headers = _fixed_probe_request(provider, api_key)
     else:
         base = db.get_customized_setting(cfg['base_url']) or os.environ.get(cfg['base_env'], '')
         if not base:
@@ -344,7 +344,7 @@ def test_provider(provider):
             # The real client appends /v1 for Ollama; without it a base URL
             # that works for episodes 404s here.
             base = _normalize_base_url_for_provider(PROVIDER_OLLAMA, base)
-        url, probe_headers = _models_request(base, api_key, headers)
+        url, probe_headers = _models_request(base, api_key)
 
     try:
         r = safe_get(
@@ -353,7 +353,7 @@ def test_provider(provider):
             timeout=HTTP_TIMEOUT_PROBE,
             max_redirects=HTTP_MAX_REDIRECTS_API,
             headers=probe_headers,
-            sensitive_headers=headers,
+            custom_headers=headers,
         )
     except SSRFError:
         return json_response({'ok': False, 'error': 'base URL failed SSRF validation'}, 200)

@@ -17,7 +17,6 @@ from utils.errors import (
     ServiceUnavailableError, LocalTranscriptionUnavailableError, ModelLoadError,
     TranscriptionRejectedError,
 )
-from request_headers import merge_request_headers
 from utils.http import safe_url_for_log
 from utils.connection_probe import run_probe, parse_probe_json, rejected_detail
 from utils.rate_limit import parse_retry_after
@@ -203,7 +202,7 @@ def _probe_whisper_health(cache_key: str, samples: int, timeout: float,
                           request_headers: dict | None = None) -> dict:
     """probe_whisper_health's body, run with this backend marked in flight."""
     url = f"{cache_key}/health"
-    headers = _bearer_headers(api_key, request_headers)
+    headers = _bearer_headers(api_key)
     give_up_at = time.monotonic() + budget
 
     bodies: dict[str, dict] = {}
@@ -215,7 +214,7 @@ def _probe_whisper_health(cache_key: str, samples: int, timeout: float,
         try:
             response = safe_get(url, trust=URLTrust.OPERATOR_CONFIGURED,
                                 timeout=timeout, headers=headers,
-                                sensitive_headers=request_headers or ())
+                                custom_headers=request_headers)
             if response.status_code != 200:
                 continue
             body = response.json()
@@ -274,13 +273,13 @@ def _transcription_url(base_url: str) -> str:
     return f"{base_url.rstrip('/')}/audio/transcriptions"
 
 
-def _bearer_headers(api_key: str, request_headers: dict | None = None) -> dict[str, str]:
-    """Auth, User-Agent and custom headers for the whisper API. Shared by the real upload path and
+def _bearer_headers(api_key: str) -> dict[str, str]:
+    """Auth and User-Agent headers for the whisper API. Shared by the real upload path and
     the connection probe."""
     headers = {'User-Agent': app_user_agent()}
     if api_key:
         headers['Authorization'] = f'Bearer {api_key}'
-    return merge_request_headers(headers, request_headers)
+    return headers
 
 
 def _probe_upload(skip_flac_compression: bool) -> tuple[str, bytes]:
@@ -329,7 +328,7 @@ def probe_transcription_endpoint(base_url: str, api_key: str = '',
     (HTTP code if any), detail (user-facing message).
     """
     url = _transcription_url(base_url)
-    headers = _bearer_headers(api_key, request_headers)
+    headers = _bearer_headers(api_key)
     form_data = {
         'model': model,
         'response_format': 'verbose_json',
@@ -350,7 +349,7 @@ def probe_transcription_endpoint(base_url: str, api_key: str = '',
             data=form_data,
             headers=headers,
             stream=True,
-            sensitive_headers=request_headers or (),
+            custom_headers=request_headers,
         ),
         probe_timeout,
         log_context=safe_url_for_log(url),
@@ -460,7 +459,7 @@ def _post_once(url, headers, transcribe_path, form_data, whisper_settings, max_a
                         files={'file': (os.path.basename(transcribe_path), audio_file)},
                         data=form_data,
                         headers=headers,
-                        sensitive_headers=whisper_settings.get('request_headers') or (),
+                        custom_headers=whisper_settings.get('request_headers'),
                     )
         except requests.RequestException as exc:
             logger.warning(

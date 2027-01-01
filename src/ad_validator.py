@@ -43,9 +43,9 @@ from utils.markers import (
     COVERAGE_GAP_TOLERANCE,
     covering_confirm,
     confirm_audio_changed,
-    fresh_confirms,
     false_positive_barriers,
     false_positive_dismisses,
+    fresh_confirms,
     other_added_spans,
     user_confirms,
     EDGE_TOLERANCE,
@@ -764,10 +764,12 @@ class AdValidator:
         result.ads = kept
 
     def _overlaps_corrections(self, corrections: list[dict], start: float, end: float,
-                               overlap_threshold: float = CORRECTION_MATCH_MIN_COVERAGE) -> bool:
+                               overlap_threshold: float = CORRECTION_MATCH_MIN_COVERAGE,
+                               matches=None) -> bool:
         """Check if a time range (seconds) overlaps any correction ({'start','end'} dicts).
 
         overlap_threshold is the minimum overlap ratio (0.0-1.0) to count as a match.
+        matches(corr, start, end, threshold) replaces the default ratio test.
         """
         if not corrections:
             return False
@@ -777,22 +779,19 @@ class AdValidator:
             logger.warning(f"Skipping overlap check for near-zero duration segment: {segment_duration}")
             return False
 
-        for corr in corrections:
+        if matches is None:
             # Ratio is (segment AND correction) / segment_duration
             # i.e. fraction of the segment covered by the correction.
-            ratio = overlap_ratio(corr['start'], corr['end'], start, end)
-            if ratio >= overlap_threshold:
-                return True
+            def matches(corr, lo, hi, threshold):
+                return overlap_ratio(corr['start'], corr['end'], lo, hi) >= threshold
 
-        return False
+        return any(matches(corr, start, end, overlap_threshold) for corr in corrections)
 
     def _overlaps_false_positive(self, start: float, end: float,
                                   overlap_threshold: float = CORRECTION_MATCH_MIN_COVERAGE) -> bool:
         """Check if a time range overlaps with any user-marked false positive."""
-        if not self.false_positive_corrections or end - start < 0.001:
-            return False
-        return any(false_positive_dismisses(fp, start, end, overlap_threshold)
-                   for fp in self.false_positive_corrections)
+        return self._overlaps_corrections(
+            self.false_positive_corrections, start, end, overlap_threshold, false_positive_dismisses)
 
     def _matching_confirmed(self, start: float, end: float,
                             skip_auto_filed: bool = False) -> dict | None:

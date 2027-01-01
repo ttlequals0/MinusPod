@@ -68,7 +68,7 @@ from utils.feed_guid import compute_feed_guid
 from utils.http import log_ssrf_failure, safe_url_for_log
 from utils.language import LANGUAGE_CODE_RE
 from culvert_urls import remote_address, remote_feed_url_for
-from utils.opml import build_opml_xml, modified_feed_url
+from utils.opml import build_opml_xml, modified_feed_url, podcast_title
 from utils.paths import RECENTS_ARTWORK_PATH
 from utils.text import truncate
 from api.episodes.core import _episode_base_json
@@ -1884,8 +1884,7 @@ def import_opml():
             db.create_podcast(slug, source_url, title or None, backfill_pending=True)
             imported.append({'url': source_url, 'slug': slug})
             logger.info(f"OPML import: Created feed {slug}")
-            created.append({'slug': slug, 'podcast_name': title or slug,
-                            'feed_type': 'subscribed', 'source_url': source_url})
+            created.append(webhook_service.imported_feed_entry(slug, title or slug, 'subscribed', source_url))
         except Exception as e:
             failed.append({'url': source_url, 'error': 'import failed'})
             logger.error(f"OPML import failed for {safe_url_for_log(source_url)}: {e}")
@@ -2687,8 +2686,8 @@ def _fire_feed_updated(before, after):
     ) if any(before.get(c) != after.get(c) for c in cols)]
     if not changed:
         return
-    name = after.get('title_override') or after.get('title') or after['slug']
-    previous = before.get('title_override') or before.get('title') or before['slug']
+    name = podcast_title(after)
+    previous = podcast_title(before)
     webhook_service.fire_feed_library_event(
         webhook_service.EVENT_FEED_UPDATED, after['slug'], name,
         after.get('feed_type') or 'subscribed', after.get('source_url'), changed=changed,
@@ -2832,7 +2831,7 @@ def delete_feed(slug):
         conn.commit()
         webhook_service.fire_feed_library_event(
             webhook_service.EVENT_FEED_REMOVED, slug,
-            podcast.get('title_override') or podcast.get('title') or slug,
+            podcast_title(podcast),
             podcast.get('feed_type') or 'subscribed', podcast.get('source_url'))
 
         # Clear the live status display for any run cancelled above: its

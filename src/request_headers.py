@@ -9,7 +9,7 @@ import re
 
 import database
 from secrets_crypto import REQUEST_HEADER_SETTINGS
-from utils.http import register_secret_values
+from utils.http import merge_headers, register_secret_values
 from utils.secret_writes import set_or_clear_secret
 
 logger = logging.getLogger(__name__)
@@ -78,19 +78,24 @@ def validate_stored_headers(text: str) -> dict:
     return apply_header_updates({}, parsed)
 
 
+def parse_header_set(raw: str) -> dict:
+    """Parse a stored header set, keeping string names with non-empty string values; raises ValueError on bad JSON."""
+    parsed = json.loads(raw)
+    if not isinstance(parsed, dict):
+        return {}
+    return {name: value for name, value in parsed.items()
+            if isinstance(name, str) and isinstance(value, str) and value}
+
+
 def _read(db, key_setting: str) -> dict:
     raw = db.get_secret(header_setting_for(key_setting))
     if not raw:
         return {}
     try:
-        parsed = json.loads(raw)
+        return parse_header_set(raw)
     except ValueError:
         logger.warning("Stored request headers for a key set are unreadable; ignoring them")
         return {}
-    if not isinstance(parsed, dict):
-        return {}
-    return {name: value for name, value in parsed.items()
-            if isinstance(name, str) and isinstance(value, str) and value}
 
 
 def request_headers_for(key_setting: str, db=None) -> dict[str, str]:
@@ -116,7 +121,4 @@ def write_request_headers(db, key_setting: str, updates) -> None:
 
 def merge_request_headers(client_headers: dict, custom: dict | None) -> dict:
     """Client headers with custom ones applied last; a custom header replaces a same-named client header."""
-    if not custom:
-        return client_headers
-    replaced = {name.lower() for name in custom}
-    return {**{n: v for n, v in client_headers.items() if n.lower() not in replaced}, **custom}
+    return merge_headers(client_headers, custom)

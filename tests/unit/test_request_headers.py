@@ -242,11 +242,10 @@ class TestClientsSendOwnHeaders:
         with patch('utils.safe_http.safe_post', return_value=response) as post:
             c._send_ollama_native_request({}, 5)
         sent = post.call_args.kwargs
-        assert sent['headers']['X-Ollama'] == 'ollama-value' and 'X-Openai' not in sent['headers']
-        assert list(sent['sensitive_headers']) == ['X-Ollama']
+        assert sent['custom_headers'] == {'X-Ollama': 'ollama-value'}
         with patch('utils.safe_http.safe_get', return_value=response) as get:
             c._try_ollama_native_list()
-        assert get.call_args.kwargs['headers']['X-Ollama'] == 'ollama-value'
+        assert get.call_args.kwargs['custom_headers'] == {'X-Ollama': 'ollama-value'}
 
     def test_secondary_and_failover_slots_use_only_their_own_sets(self):
         _set('openai_api_key', {'X-Primary': 'primary-value'})
@@ -290,9 +289,6 @@ class TestClientsSendOwnHeaders:
         _set('failover_whisper_api_key', {'X-Fw': 'fw-value'})
         assert transcriber_settings._get_whisper_settings()['request_headers'] == {'X-W': 'w-value'}
         assert transcriber_settings._get_failover_whisper_settings()['request_headers'] == {'X-Fw': 'fw-value'}
-        assert remote._bearer_headers('k', {'X-W': 'w-value'})['X-W'] == 'w-value'
-        assert remote._bearer_headers('k', {'authorization': 'gw'}) == {
-            'User-Agent': remote._bearer_headers('k')['User-Agent'], 'authorization': 'gw'}
 
     def test_whisper_probe_and_upload_send_headers(self):
         ok = MagicMock(status_code=200)
@@ -300,14 +296,13 @@ class TestClientsSendOwnHeaders:
         with patch('transcriber.remote.safe_post', return_value=ok) as post:
             remote.probe_transcription_endpoint(
                 'http://transcriber:8001/v3', api_key='k', request_headers={'X-W': 'w-value'})
-        assert post.call_args.kwargs['headers']['X-W'] == 'w-value'
-        assert list(post.call_args.kwargs['sensitive_headers']) == ['X-W']
+        assert post.call_args.kwargs['custom_headers'] == {'X-W': 'w-value'}
         health = MagicMock(status_code=200)
         health.json.return_value = {'instance': 'a'}
         with patch('transcriber.remote.safe_get', return_value=health) as get:
             remote.probe_whisper_health('http://transcriber:8001/v3', samples=1, refresh=True,
                                         api_key='k', request_headers={'X-W': 'w-value'})
-        assert get.call_args.kwargs['headers']['X-W'] == 'w-value'
+        assert get.call_args.kwargs['custom_headers'] == {'X-W': 'w-value'}
 
 
 class TestProbesAndUnsavedServers:
@@ -340,12 +335,18 @@ class TestProbesAndUnsavedServers:
             client.post(f'{PROVIDERS}/whisper/test-connection', json={'baseUrl': 'http://elsewhere:8001/v3'})
             assert probe.call_args.kwargs['request_headers'] == {}
 
-    def test_probe_requests_merge_headers_last(self):
-        import provider_probe
-        _, headers = provider_probe.models_request('https://llm.example/v1', 'k', {'authorization': 'Bearer gw', 'X-A': 'a'})
-        assert headers['authorization'] == 'Bearer gw' and 'Authorization' not in headers and headers['X-A'] == 'a'
-        _, fixed = provider_probe.fixed_probe_request('anthropic', 'k', {'X-A': 'a'})
-        assert fixed['X-A'] == 'a' and fixed['x-api-key'] == 'k'
+    def test_safe_http_merges_custom_headers_last(self):
+        sent = {}
+
+        def fake_get(self, url, **kw):
+            sent.update(kw['headers'])
+            return MagicMock()
+
+        with patch.object(safe_http, '_validate_for_tier'), patch.object(requests.Session, 'get', fake_get):
+            safe_http.safe_get('https://llm.example/v1', safe_http.URLTrust.OPERATOR_CONFIGURED,
+                               headers={'Authorization': 'Bearer k', 'X-B': 'b'},
+                               custom_headers={'authorization': 'Bearer gw', 'X-A': 'a'})
+        assert sent == {'X-B': 'b', 'authorization': 'Bearer gw', 'X-A': 'a'}
 
     def test_failover_probe_config_uses_its_own_set(self):
         _set('failover_llm_api_key', {'X-Fail': 'fail-value'})
@@ -416,7 +417,7 @@ class TestRedirects:
 
         with patch.object(safe_http, '_validate_for_tier'), patch.object(requests.Session, 'get', fake_get):
             safe_http.safe_get('https://api.provider.example/v1', safe_http.URLTrust.OPERATOR_CONFIGURED,
-                               sensitive_headers=['X-Gw'])
+                               custom_headers={'X-Gw': 'gw-value'})
             safe_http.safe_get('https://api.provider.example/v1', safe_http.URLTrust.OPERATOR_CONFIGURED)
         assert seen == [frozenset({'x-gw'}), frozenset()]
         assert safe_http._sensitive_headers.get() == frozenset()
@@ -434,6 +435,7 @@ class TestLogRedaction:
         _set('openai_api_key', {'X-Gw': 'another-secret-value-1'})
         import utils.http as uh
         uh._secret_values = frozenset()
+        uh._secret_values_sorted = ()
         rh.request_headers_for('openai_api_key')
         assert 'another-secret-value-1' not in redact_log_text('boom another-secret-value-1')
 

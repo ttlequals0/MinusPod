@@ -5,7 +5,6 @@ import time
 import llm_client
 from config import HTTP_MAX_REDIRECTS_API, HTTP_TIMEOUT_PROBE
 from config import PROVIDER_TYPESAFE, TYPESAFE_BASE_URL
-from request_headers import merge_request_headers
 from provider_budget import manual_rate_limit_caps, request_token_estimate
 from utils.connection_probe import parse_probe_json, rejected_detail, run_probe
 from utils.app_version import app_user_agent
@@ -77,14 +76,14 @@ def same_server(url_a: str, url_b: str) -> bool:
 MODELS_PROBE_CAP_BYTES = 4 * 1024 * 1024
 
 
-def models_request(base_url: str, api_key: str, request_headers: dict | None = None):
+def models_request(base_url: str, api_key: str):
     """URL + auth headers for an OpenAI-compatible /models request. Shared
     by /test and /test-connection so the discovery contract lives once."""
     url = base_url.rstrip('/') + '/models'
     headers = {'Authorization': f'Bearer {api_key}'} if api_key else {}
     headers['User-Agent'] = app_user_agent()
     headers.update(llm_client._opencode_headers(base_url))
-    return url, merge_request_headers(headers, request_headers)
+    return url, headers
 
 
 def check_openrouter_key(base_url: str, api_key: str, result: dict,
@@ -111,7 +110,7 @@ def probe_models_endpoint(base_url: str, api_key: str, request_headers: dict | N
 
 
 def _probe_models_request(base_url: str, api_key: str, request_headers: dict | None = None) -> dict:
-    url, headers = models_request(base_url, api_key, request_headers)
+    url, headers = models_request(base_url, api_key)
     error, status, body_bytes = run_probe(
         lambda: safe_get(
             url,
@@ -120,7 +119,7 @@ def _probe_models_request(base_url: str, api_key: str, request_headers: dict | N
             max_redirects=HTTP_MAX_REDIRECTS_API,
             headers=headers,
             stream=True,
-            sensitive_headers=request_headers or (),
+            custom_headers=request_headers,
         ),
         HTTP_TIMEOUT_PROBE,
         log_context=safe_url_for_log(url),
@@ -179,13 +178,13 @@ def _probe_systemone_catalog(provider: str, base_url: str | None, api_key: str,
         base_url = TYPESAFE_BASE_URL
     elif not isinstance(base_url, str) or not base_url.strip():
         return {**result, 'detail': 'Enter a base URL first.'}
-    _, headers = models_request(base_url, api_key, request_headers)
+    _, headers = models_request(base_url, api_key)
     url = llm_client._systemone_models_url(base_url)
     error, status, body_bytes = run_probe(
         lambda: safe_get(
             url, trust=URLTrust.OPERATOR_CONFIGURED,
             timeout=HTTP_TIMEOUT_PROBE, max_redirects=HTTP_MAX_REDIRECTS_API,
-            headers=headers, stream=True, sensitive_headers=request_headers or (),
+            headers=headers, stream=True, custom_headers=request_headers,
         ), HTTP_TIMEOUT_PROBE, log_context=safe_url_for_log(url),
         cap_bytes=MODELS_PROBE_CAP_BYTES,
     )
@@ -289,15 +288,15 @@ def probe_systemone_endpoint(provider: str, base_url: str | None, api_key: str,
         client.close()
 
 
-def fixed_probe_request(provider: str, api_key: str, request_headers: dict | None = None) -> tuple[str, dict]:
+def fixed_probe_request(provider: str, api_key: str) -> tuple[str, dict]:
     """(url, headers) for a fixed provider's canonical endpoint."""
     url, header_fn = FIXED_PROVIDER_PROBES[provider]
-    return url, merge_request_headers({**header_fn(api_key), 'User-Agent': app_user_agent()}, request_headers)
+    return url, {**header_fn(api_key), 'User-Agent': app_user_agent()}
 
 
 def probe_fixed_endpoint(provider: str, api_key: str, request_headers: dict | None = None) -> dict:
     """Probe a provider's canonical endpoint without sending its key elsewhere."""
-    url, headers = fixed_probe_request(provider, api_key, request_headers)
+    url, headers = fixed_probe_request(provider, api_key)
     error, status, body_bytes = run_probe(
         lambda: safe_get(
             url,
@@ -306,7 +305,7 @@ def probe_fixed_endpoint(provider: str, api_key: str, request_headers: dict | No
             max_redirects=HTTP_MAX_REDIRECTS_API,
             headers=headers,
             stream=True,
-            sensitive_headers=request_headers or (),
+            custom_headers=request_headers,
         ),
         HTTP_TIMEOUT_PROBE,
         log_context=safe_url_for_log(url),

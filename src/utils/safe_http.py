@@ -37,7 +37,7 @@ import requests
 from urllib3.exceptions import DecodeError, ProtocolError, ReadTimeoutError, SSLError as Urllib3SSLError
 
 from config import HTTP_MAX_REDIRECTS_API, HTTP_MAX_REDIRECTS_FEED, HTTP_TIMEOUT_API, HTTP_TIMEOUT_FETCH
-from utils.http import safe_url_for_log
+from utils.http import merge_headers, safe_url_for_log
 from utils.pinned_transport import PinnedHTTPAdapter
 from utils.url import SSRFError, get_private_feed_hosts, validate_base_url, validate_url
 
@@ -421,11 +421,11 @@ def safe_get(
     headers: dict | None = None,
     proxies: dict | None = None,
     deadline: float | None = None,
-    sensitive_headers=(),
+    custom_headers: dict | None = None,
 ) -> requests.Response:
     """GET ``url`` via a session that revalidates every redirect hop.
 
-    ``sensitive_headers`` names headers to drop if a redirect leaves the original host.
+    ``custom_headers`` are applied over ``headers`` and dropped if a redirect leaves the original host.
 
     ``proxies`` is an operator-supplied requests proxy mapping; the origin URL is still validated.
     ``deadline`` (time.monotonic()) bounds connect and headers, raising ``ResponseDeadlineError``;
@@ -438,9 +438,10 @@ def safe_get(
     # Pre-flight verdict only; PinnedHTTPAdapter re-validates at connect time.
     _validate_for_tier(url, trust)
     session = _RevalidatingSession(trust, max_redirects)
+    headers = merge_headers(headers, custom_headers)
     return _send(session, True, stream, timeout, deadline,
                  _track_sensitive(lambda t: session.get(
-                     url, timeout=t, stream=stream, headers=headers, proxies=proxies), sensitive_headers), url)
+                     url, timeout=t, stream=stream, headers=headers, proxies=proxies), custom_headers or ()), url)
 
 
 def get_feed_content_with_agents(url: str, agents: list[str], accept: str, *,
@@ -523,7 +524,7 @@ def safe_request(
     stream: bool = False,
     session: requests.Session | None = None,
     deadline: float | None = None,
-    sensitive_headers=(),
+    custom_headers: dict | None = None,
 ) -> requests.Response:
     """Send ``method`` to ``url`` with per-hop revalidation as in ``safe_get``; raises ``SSRFError`` on rejected URLs.
 
@@ -535,19 +536,20 @@ def safe_request(
         raise ValueError("deadline cannot be combined with a caller-supplied session")
     if owned:
         session = _RevalidatingSession(trust, max_redirects)
+    headers = merge_headers(headers, custom_headers)
     return _send(session, owned, stream, timeout, deadline, _track_sensitive(lambda t: session.request(
         method, url, timeout=t, data=data, json=json, files=files, headers=headers, stream=stream),
-        sensitive_headers), url)
+        custom_headers or ()), url)
 
 
 def safe_post(url: str, trust: URLTrust, *, max_redirects: int = HTTP_MAX_REDIRECTS_API,
               timeout: float = HTTP_TIMEOUT_FETCH, data=None, json=None, files=None, headers: dict | None = None,
               stream: bool = False, session: requests.Session | None = None,
-              deadline: float | None = None, sensitive_headers=()) -> requests.Response:
+              deadline: float | None = None, custom_headers: dict | None = None) -> requests.Response:
     """POST via ``safe_request``."""
     return safe_request('POST', url, trust, max_redirects=max_redirects, timeout=timeout, data=data, json=json,
                         files=files, headers=headers, stream=stream, session=session, deadline=deadline,
-                        sensitive_headers=sensitive_headers)
+                        custom_headers=custom_headers)
 
 
 def safe_patch(url: str, trust: URLTrust, *, max_redirects: int = HTTP_MAX_REDIRECTS_API,

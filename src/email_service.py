@@ -259,10 +259,16 @@ def _feed_library_rows(ctx):
     ]
 
 
-def _fmt_feed_added(ctx):
-    subject = f"[MinusPod] Feed Added: {ctx.get('podcast_name', 'unknown')}"
-    rows = _feed_library_rows(ctx) + [('Timestamp', _display_timestamp(ctx))]
-    return subject, rows, None
+def _fmt_feed_added_or_removed(event):
+    def fmt(ctx):
+        subject = f"[MinusPod] {event}: {ctx.get('podcast_name', 'unknown')}"
+        rows = _feed_library_rows(ctx) + [('Timestamp', _display_timestamp(ctx))]
+        return subject, rows, None
+    return fmt
+
+
+_fmt_feed_added = _fmt_feed_added_or_removed('Feed Added')
+_fmt_feed_removed = _fmt_feed_added_or_removed('Feed Removed')
 
 
 def _fmt_feed_updated(ctx):
@@ -272,12 +278,6 @@ def _fmt_feed_updated(ctx):
     if ctx.get('previous_name'):
         rows.append(('Previous name', _value(ctx.get('previous_name'))))
     rows.append(('Timestamp', _display_timestamp(ctx)))
-    return subject, rows, None
-
-
-def _fmt_feed_removed(ctx):
-    subject = f"[MinusPod] Feed Removed: {ctx.get('podcast_name', 'unknown')}"
-    rows = _feed_library_rows(ctx) + [('Timestamp', _display_timestamp(ctx))]
     return subject, rows, None
 
 

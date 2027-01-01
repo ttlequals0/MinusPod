@@ -22,6 +22,7 @@ from config import (
     DEFAULT_OPENAI_BASE_URL, coerce_bool_setting, get_env_backed_int, resolve_whisper_device,
     PROVIDER_TYPESAFE, PROVIDER_SYSTEMONE_COMPATIBLE, TYPESAFE_SYSTEMONE_URL,
 )
+from request_headers import parse_header_set
 from secrets_crypto import REQUEST_HEADER_SETTINGS
 from utils.http import redact_exc, redact_log_text, register_secret_values
 from utils.time import parse_iso_utc, utc_now_iso
@@ -481,11 +482,9 @@ def _probe_headers(db, settings: dict, key_setting: str) -> dict:
     """Decrypted custom headers of a key set from a settings snapshot."""
     raw = _probe_secret(db, settings.get(REQUEST_HEADER_SETTINGS[key_setting]))
     try:
-        parsed = json.loads(raw) if raw else {}
+        headers = parse_header_set(raw) if raw else {}
     except ValueError:
         return {}
-    headers = {n: v for n, v in parsed.items() if isinstance(n, str) and isinstance(v, str)} \
-        if isinstance(parsed, dict) else {}
     register_secret_values(headers.values())
     return headers
 
@@ -517,12 +516,12 @@ def _probe_request_config(db, target: str, settings: dict[str, str],
                 key = _probe_secret(db, settings.get(key_name)) or environment.get(env_name)
                 configured_base = (_configured_setting(settings, default_keys, 'systemone_base_url')
                                    or environment.get('SYSTEMONE_BASE_URL') or '')
+                has_endpoint = provider == PROVIDER_TYPESAFE or bool(configured_base)
                 return {
                     'provider': provider,
                     'base_url': TYPESAFE_SYSTEMONE_URL if provider == PROVIDER_TYPESAFE else configured_base,
-                    'api_key': (key or '') if (provider == PROVIDER_TYPESAFE or configured_base) else '',
-                    'request_headers': _probe_headers(db, settings, key_name)
-                                       if (provider == PROVIDER_TYPESAFE or configured_base) else {},
+                    'api_key': (key or '') if has_endpoint else '',
+                    'request_headers': _probe_headers(db, settings, key_name) if has_endpoint else {},
                     'model': llm_route.systemone_probe_model(
                         {**settings, 'llm_provider': provider}, provider, slot),
                 }
@@ -568,13 +567,13 @@ def _probe_request_config(db, target: str, settings: dict[str, str],
         provider = settings.get('failover_llm_provider') or ''
         configured_base = _configured_setting(settings, default_keys, 'failover_llm_base_url')
         raw_key = _probe_secret(db, settings.get('failover_llm_api_key')) or ''
-        api_key = raw_key if (provider in provider_probe.FIXED_PROVIDER_PROBES or configured_base) else ''
+        has_endpoint = provider in provider_probe.FIXED_PROVIDER_PROBES or bool(configured_base)
+        api_key = raw_key if has_endpoint else ''
         return {
             'provider': provider,
             'base_url': configured_base or DEFAULT_OPENAI_BASE_URL,
             'api_key': api_key,
-            'request_headers': _probe_headers(db, settings, 'failover_llm_api_key')
-                               if (provider in provider_probe.FIXED_PROVIDER_PROBES or configured_base) else {},
+            'request_headers': _probe_headers(db, settings, 'failover_llm_api_key') if has_endpoint else {},
         }
     if target == 'whisper:active':
         active_backend = (settings.get('whisper_backend') or

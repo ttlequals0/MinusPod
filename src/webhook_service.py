@@ -70,6 +70,7 @@ VALID_EVENTS = {
 }
 _EPISODE_EVENTS = frozenset((
     EVENT_EPISODE_PROCESSED, EVENT_EPISODE_AWAITING_APPROVAL, EVENT_EPISODE_PENDING_REVIEW))
+FEEDS_IMPORTED_MAX_LISTED = 500
 
 # Maps the API-facing failover target names to webhook/email payload values,
 # kept local to avoid importing failover (which imports this module).
@@ -575,7 +576,6 @@ _alert_lock = threading.Lock()
 _last_alert_time = {}
 _ALERT_DEDUP_SECS = 300  # 5 minutes
 _ALERT_BURST_SECS = 60   # Cross-key cap when dedup_key is used
-FEEDS_IMPORTED_MAX_LISTED = 500
 _REDACTED_ALERT_FIELDS = ('error_message', 'reason', 'feed_url')
 
 
@@ -693,6 +693,11 @@ def fire_feed_library_event(event, slug, podcast_name, feed_type, source_url,
     except Exception:
         logger.exception("Failed to fire %s event for %s", event, slug)
         return False
+
+
+def imported_feed_entry(slug, podcast_name, feed_type, source_url):
+    """One feed of a Feeds Imported event."""
+    return {'slug': slug, 'podcast_name': podcast_name, 'feed_type': feed_type, 'source_url': source_url}
 
 
 def fire_feeds_imported_event(source, feeds):

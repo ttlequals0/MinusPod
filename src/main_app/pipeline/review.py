@@ -12,8 +12,8 @@ import run_context
 from audio_processor import get_replacement_duration
 from database.settings import registry_default
 from llm_route import review_route_is_systemone
-from utils.markers import (false_positive_barriers, EDGE_TOLERANCE, PATTERN_OPEN_EDGE, UNPROTECTED_MEMBER_STAGES, carve_fragment,
-                           clip_merge_spans, hard_member_spans, held_window_blockers,
+from utils.markers import (EDGE_TOLERANCE, PATTERN_OPEN_EDGE, UNPROTECTED_MEMBER_STAGES, carve_fragment,
+                           clip_merge_spans, false_positive_barriers, hard_member_spans, held_window_blockers,
                            invalidate_tail_provenance, merge_runs, set_reviewer_locks,
                            spans_match, subtract_spans, usable_reviewer_proposal)
 
