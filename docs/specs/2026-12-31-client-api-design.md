@@ -264,6 +264,10 @@ Every migration in 3.0.0 is automatic and loses no data.
 - The rebuild of the listening tables runs in one transaction. If it fails,
   the previous tables are unchanged, and the server reports the failure at
   startup.
+- The schema migration takes the snapshot, because no backup existed before
+  schema migrations ran.
+- If the totals differ after the copy, the server logs the mismatch and
+  retains the recomputed totals.
 - A database migrated by 3.0.0 cannot be opened by 2.x. Returning to 2.x
   requires the backup.
 
@@ -281,6 +285,7 @@ Every migration in 3.0.0 is automatic and loses no data.
 - Every block of a sync request applies to the profile of the device token.
 - The request retains its `deviceId` field. If it differs from the device ID
   of the token, the server returns 400.
+- The rate limit on the sync route is counted per device.
 - `DELETE /profiles/{id}/listening` is on the admin API. In the UI, Settings >
   Data Management prompts for the profile and for a confirmation.
 - A listener erases their own data with `DELETE /client/me/data`, which a
@@ -337,6 +342,10 @@ edit has a timestamp and one of four actions.
 - A request with `items` still replaces the entire list, as it does today. It
   is the correct call for "replace my queue with this playlist", and a client
   that sends only `items` requires no change.
+- The resulting list is capped at 500 entries. An `add` that would exceed the
+  cap returns 413, and nothing in the request is applied.
+- A request with both `items` and `edits` returns 400.
+- An edit applies even if its timestamp is older than the stored list's.
 - No table changes.
 
 ## Decision: Deletion markers
@@ -352,6 +361,8 @@ removes these markers today, and they count toward the limit on stored rows.
 - A device that was away for longer sends a cursor that the server no longer
   has and receives `resync: true`. It then replaces its local copy with the
   server's, which has no deleted items.
+- The server records, per profile, the highest sequence number of a removed
+  marker. A cursor below it receives `resync: true` with the full state.
 - After `resync: true`, an app must not send back an item that it has locally
   and that the server does not have. That item was deleted on another device.
   The test values include this case.
