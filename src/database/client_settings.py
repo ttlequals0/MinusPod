@@ -15,6 +15,12 @@ CLIENT_LIMITS = {
     'requestsPerDay': ('client_requests_per_day', 50, 1, 1000),
 }
 
+def client_limit(db, name: str) -> int:
+    """The stored value of a client limit, or its default when missing or not a number."""
+    key, default, *_ = CLIENT_LIMITS[name]
+    return db.get_setting_int(key, default)
+
+
 # ClientSettings top-level name -> (setting key, default, minimum, maximum) for the whole-number settings
 CLIENT_INT_SETTINGS = {
     'retentionProtectDays': ('client_retention_protect_days', 30, 1, 365),

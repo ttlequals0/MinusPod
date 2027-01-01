@@ -9,9 +9,9 @@ from client_api import client
 from client_api.auth import client_error
 from client_api.contract import CONTRACT_STABLE, CONTRACT_VERSION, valid_device_id
 from client_api.shapes import addresses, current_device_json, device_json, pairing_code_json, profile_json, server_json
-from database.client_settings import CLIENT_LIMITS, DEFAULT_FEEDBACK_MODE
+from database.client_settings import DEFAULT_FEEDBACK_MODE, client_limit
 from database.device_tokens import DeviceTokenError
-from database.settings import registry_int, server_id
+from database.settings import server_id
 from utils.app_version import APP_VERSION
 
 USERNAME_RE = re.compile(r'[a-z0-9._-]{5,32}')
@@ -165,7 +165,7 @@ def capabilities():
         },
         'limits': {
             'syncItemsPerRequest': listening_sync.MAX_ITEMS,
-            **{name: registry_int(db, CLIENT_LIMITS[name][0]) for name in CAPABILITY_LIMITS},
+            **{name: client_limit(db, name) for name in CAPABILITY_LIMITS},
         },
         'relayMarkers': [],
     })

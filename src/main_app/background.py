@@ -25,7 +25,7 @@ from config import (
     resolve_episode_log_retention_days, resolve_processing_mode, resolve_refresh_floor_seconds,
     resolve_skip_transcription, episode_matches_feed_filters,
 )
-from database.client_settings import CLIENT_LIMITS
+from database.client_settings import client_limit
 from database.queue import AUTO_PROCESS_DORMANT, PENDING_QUEUE_LIMIT
 from database.search import FULL_REBUILD_SETTING
 from db_backup_service import backup_in_progress
@@ -339,7 +339,7 @@ def run_cleanup():
 
     # Listening deletion markers past the change feed retention; read each run so a changed setting applies.
     try:
-        days = db.get_setting_int(*CLIENT_LIMITS['eventRetentionDays'][:2])
+        days = client_limit(db, 'eventRetentionDays')
         removed = db.listening_purge_markers(now_ms(), days)
         if removed:
             refresh_logger.info(f"Cleanup: removed {removed} listening deletion marker(s)")

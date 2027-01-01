@@ -96,14 +96,22 @@ class ListeningMixin:
         return int(row['value']) if row else 0
 
     @staticmethod
-    def listening_library_id(conn, profile_id: int) -> str:
-        """The id of this profile's listening library, created on first use."""
-        conn.execute("UPDATE profiles SET listening_library_id = ? WHERE id = ? AND listening_library_id IS NULL",
-                     (uuid.uuid4().hex, profile_id))
-        row = conn.execute("SELECT listening_library_id FROM profiles WHERE id = ?", (profile_id,)).fetchone()
+    def listening_library_state(conn, profile_id: int) -> tuple[str, int]:
+        """(library id, purge horizon) of a profile in one read; the id is created on first use."""
+        row = conn.execute("SELECT listening_library_id, listening_purged_seq FROM profiles WHERE id = ?",
+                           (profile_id,)).fetchone()
         if row is None:
             raise ValueError(f'No profile {profile_id}')
-        return row['listening_library_id']
+        library_id = row['listening_library_id']
+        if library_id is None:
+            library_id = uuid.uuid4().hex
+            conn.execute("UPDATE profiles SET listening_library_id = ? WHERE id = ?", (library_id, profile_id))
+        return library_id, row['listening_purged_seq']
+
+    @staticmethod
+    def listening_library_id(conn, profile_id: int) -> str:
+        """The id of this profile's listening library, created on first use."""
+        return ListeningMixin.listening_library_state(conn, profile_id)[0]
 
     @staticmethod
     def listening_set_library_id(conn, library_id: str, *, profile_id: int) -> None:

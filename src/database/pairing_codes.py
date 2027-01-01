@@ -5,7 +5,7 @@ import hmac
 import secrets
 from datetime import timedelta
 
-from database.client_settings import CLIENT_LIMITS
+from database.client_settings import client_limit
 from database.device_tokens import DeviceTokenError
 from utils.time import ISO_FORMAT, utc_now
 
@@ -30,7 +30,7 @@ class PairingCodeMixin:
         salt = secrets.token_hex(16)
         qr_token = secrets.token_urlsafe(32)
         now = utc_now()
-        minutes = self.get_setting_int(*CLIENT_LIMITS['pairingCodeMinutes'][:2])
+        minutes = client_limit(self, 'pairingCodeMinutes')
         expires_at = (now + timedelta(minutes=minutes)).strftime(ISO_FORMAT)
         created_at = now.strftime(ISO_FORMAT)
         with self.transaction(immediate=True) as conn:
@@ -85,7 +85,7 @@ class PairingCodeMixin:
             return 'ok', issued
 
     def _claim_in(self, conn, username, pin, qr_token) -> tuple[str, dict | None]:
-        max_attempts = self.get_setting_int(*CLIENT_LIMITS['pairingPinAttempts'][:2])
+        max_attempts = client_limit(self, 'pairingPinAttempts')
         now = _now()
         if qr_token:
             row = conn.execute(

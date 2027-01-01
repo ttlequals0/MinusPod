@@ -3,7 +3,7 @@
 import re
 import sqlite3
 
-from database.client_settings import CLIENT_LIMITS
+from database.client_settings import client_limit
 from utils.time import utc_now_iso
 
 USERNAME_PATTERN = re.compile(r'[a-z0-9._-]{5,32}')
@@ -53,7 +53,7 @@ class ProfileMixin:
         """Insert a profile inside the caller's write transaction and return its id."""
         name = validate_username(username)
         display = _clean_display_name(display_name, name)
-        limit = self.get_setting_int(*CLIENT_LIMITS['profiles'][:2])
+        limit = client_limit(self, 'profiles')
         if conn.execute("SELECT COUNT(*) FROM profiles").fetchone()[0] >= limit:
             raise ProfileError('profile_limit', f'At most {limit} profiles are allowed')
         return conn.execute(

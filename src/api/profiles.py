@@ -10,7 +10,7 @@ from client_api.addresses import normalize_addresses
 from client_api.shapes import addresses, addresses_are_default, configured_addresses, device_json, pairing_code_json, profile_json
 from database.client_settings import (
     CLIENT_BOOL_SETTINGS, CLIENT_INT_SETTINGS, CLIENT_LIMITS, DEFAULT_SERVER_NAME,
-    FEEDBACK_MODES, MAX_SERVER_NAME_LENGTH,
+    FEEDBACK_MODES, MAX_SERVER_NAME_LENGTH, client_limit,
 )
 from database.profiles import MAX_DISPLAY_NAME_LENGTH, ProfileError
 from database.settings import registry_current_value, registry_int
@@ -212,7 +212,7 @@ def _settings_view(db) -> dict:
         **{name: registry_int(db, key) for name, (key, *_r) in CLIENT_INT_SETTINGS.items()},
         'pokeAllowedHosts': [{'host': e['host']} for e in _poke_entries(db)],
         'pokePendingRequests': [],
-        'limits': {name: registry_int(db, key) for name, (key, *_r) in CLIENT_LIMITS.items()},
+        'limits': {name: client_limit(db, name) for name in CLIENT_LIMITS},
     }
 
 

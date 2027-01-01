@@ -41,7 +41,7 @@ from db_backup_service import (
     KEEP_COUNT_MAX, KEEP_COUNT_MIN, validate_backup_dest,
 )
 from database.ad_scope import UnknownPlatform, validate_platform_override
-from database.client_settings import CLIENT_LIMITS
+from database.client_settings import client_limit
 from database.podcasts import FEED_TYPES, MAX_NETWORK_ID_CHARS, ONEOFF_KIND, ONEOFFS_SLUG, normalize_network_id
 from database.profiles import ProfileError, validate_username
 from database.settings import SETTINGS_REGISTRY, registry_default
@@ -823,7 +823,7 @@ def _resolve_listening(db, conn, listening, profile_id):
 def _listening_targets(db, conn, sections):
     """Pair each section with its profile id (None: created on apply); sections past the profile limit are skipped."""
     targets, skipped = [], []
-    limit = db.get_setting_int(*CLIENT_LIMITS['profiles'][:2])
+    limit = client_limit(db, 'profiles')
     total = conn.execute("SELECT COUNT(*) FROM profiles").fetchone()[0]
     for section in sections:
         if section['username'] is None:

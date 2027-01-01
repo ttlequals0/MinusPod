@@ -6,7 +6,7 @@ import re
 import secrets
 from datetime import timedelta
 
-from database.client_settings import CLIENT_LIMITS
+from database.client_settings import client_limit
 from database.feed_subscribers import parse_subscriber_token
 from utils.time import ISO_FORMAT, parse_iso_utc, utc_now
 
@@ -87,7 +87,7 @@ class DeviceTokenMixin:
         feed_key_id = secrets.token_hex(8)
         feed_secret = secrets.token_hex(32)
         now = _now_iso()
-        limit = self.get_setting_int(*CLIENT_LIMITS['devicesPerProfile'][:2])
+        limit = client_limit(self, 'devicesPerProfile')
         if conn.execute("SELECT 1 FROM profiles WHERE id = ?", (profile_id,)).fetchone() is None:
             raise DeviceTokenError('profile_not_found', 'Profile not found')
         conn.execute(

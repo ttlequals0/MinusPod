@@ -1784,8 +1784,8 @@ def test_listening_import_skips_an_item_value_that_cannot_be_encoded_and_applies
 
 def _lower_limit(monkeypatch, name, value):
     """Lower one per-profile listening limit without putting an out-of-range value in the exported settings."""
-    real = listening_sync._limit
-    monkeypatch.setattr(listening_sync, '_limit', lambda db, key: value if key == name else real(db, key))
+    real = listening_sync.client_limit
+    monkeypatch.setattr(listening_sync, 'client_limit', lambda db, key: value if key == name else real(db, key))
 
 
 def _import_items(temp_db, monkeypatch, entries):

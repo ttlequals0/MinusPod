@@ -4,7 +4,7 @@ import math
 import re
 from functools import partial
 
-from database.client_settings import CLIENT_LIMITS
+from database.client_settings import client_limit
 
 MAX_ITEMS = 500
 MAX_UP_NEXT = MAX_ITEMS  # the longest Up Next list a replace or a set of edits may leave
@@ -52,12 +52,6 @@ def _time(value, what: str) -> int:
     if not _is_int(value) or not 0 <= value <= MAX_SQLITE_INT:
         raise ValueError(f'{what} must be a whole number of milliseconds from 0 to {MAX_SQLITE_INT}')
     return value
-
-
-def _limit(db, name: str) -> int:
-    """A per-profile storage limit from the client settings."""
-    key, default, *_ = CLIENT_LIMITS[name]
-    return db.get_setting_int(key, default)
 
 
 def validate_device_id(value) -> str:
@@ -284,6 +278,11 @@ def _cursor(value: int) -> tuple[int, bool]:
     return (value - RESYNC_BASE, True) if value >= RESYNC_BASE else (value, False)
 
 
+def _mark(cursor: int, on: bool) -> int:
+    """Tag a cursor as continuing a resync when `on`; _cursor reads the tag."""
+    return cursor + RESYNC_BASE if on else cursor
+
+
 def progress_row(item: dict, podcast_id: int, *, device_id: str, changed_at: int, processed_version) -> dict:
     return {'podcast_id': podcast_id, 'episode_id': item['episodeId'], 'device_id': device_id,
             'changed_at': changed_at, 'deleted': item['deleted'], 'position': item['positionSeconds'],
@@ -304,7 +303,7 @@ def fit_items(db, conn, rows: list[dict], *, profile_id: int) -> tuple[list[dict
     if not rows:
         return [], []
     held_rows, held_bytes, held_total = db.listening_item_totals(conn, profile_id=profile_id)
-    max_bytes, max_total = _limit(db, 'itemBytesPerProfile'), _limit(db, 'itemsPerProfile')
+    max_bytes, max_total = client_limit(db, 'itemBytesPerProfile'), client_limit(db, 'itemsPerProfile')
     position = {id(row): index for index, row in enumerate(rows)}
     steps = []
     for row, old in db.listening_plan_items(conn, rows, profile_id=profile_id):
@@ -333,7 +332,7 @@ def fit_statistics(db, conn, days: list[dict], *, profile_id: int) -> tuple[list
     if not days:
         return [], []
     rows = db.listening_statistics_count(conn, profile_id=profile_id)
-    limit = _limit(db, 'statisticsRowsPerProfile')
+    limit = client_limit(db, 'statisticsRowsPerProfile')
     known = db.listening_stored_statistics(
         conn, list(dict.fromkeys((d['deviceId'], d['day'], d['slug']) for d in days)), profile_id=profile_id)
     fit, rejected = [], []
@@ -361,7 +360,7 @@ def sync(db, req: dict, now_ms: int, *, profile_id: int) -> dict:
         skipped.append({'slug': item['slug'], 'episodeId': item['episodeId'], 'reason': reason})
 
     with db.transaction(immediate=True) as conn:
-        library_id = db.listening_library_id(conn, profile_id)
+        library_id, horizon = db.listening_library_state(conn, profile_id)
         floor = db.listening_seq(conn)
         stats, shared = req['statistics'], req['items']
         if stats is not None and fit_statistics(db, conn, stats['days'], profile_id=profile_id)[1]:
@@ -398,7 +397,6 @@ def sync(db, req: dict, now_ms: int, *, profile_id: int) -> dict:
         top = db.listening_seq(conn)
         since, paging = _cursor(req['since'])
         items_cursor, items_paging = _cursor(shared['cursor']) if shared is not None else (0, False)
-        horizon = db.listening_purged_seq(conn, profile_id=profile_id)
         # A cursor below the purge horizon missed deletion markers that are gone: serve the full state from 0.
         resync = req['pull'] and any(
             0 < cursor < horizon and not resuming
@@ -413,8 +411,8 @@ def sync(db, req: dict, now_ms: int, *, profile_id: int) -> dict:
         entries, last_seq, has_more = db.listening_changes(conn, since, device_id, floor, PAGE_SIZE, profile_id=profile_id)
         cursor = last_seq if has_more else top
         state = db.listening_up_next_state(conn, profile_id=profile_id)
-        response = {'cursor': cursor + RESYNC_BASE if has_more and (resync or paging) else cursor, 'serverTime': now_ms, 'hasMore': has_more, 'skipped': skipped,
-                    'progress': entries}
+        response = {'cursor': _mark(cursor, has_more and (resync or paging)), 'serverTime': now_ms,
+                    'hasMore': has_more, 'skipped': skipped, 'progress': entries}
         own_write = state['deviceId'] == device_id and state['seq'] > floor
         if edited or (since < state['seq'] <= cursor and not own_write):
             response['upNext'] = {'changedAt': state['changedAt'], 'deviceId': state['deviceId'],
@@ -428,9 +426,9 @@ def sync(db, req: dict, now_ms: int, *, profile_id: int) -> dict:
         if shared is not None:
             page = db.listening_items_page(
                 conn, items_cursor, device_id, floor, PAGE_SIZE, PAGE_VALUE_BYTES, profile_id=profile_id)
-            if page['hasMore'] and (resync or items_paging):
-                page['cursor'] += RESYNC_BASE
-            elif not page['hasMore']:  # the table's top can sit below a purged marker
+            if page['hasMore']:
+                page['cursor'] = _mark(page['cursor'], resync or items_paging)
+            else:  # the table's top can sit below a purged marker
                 page['cursor'] = max(page['cursor'], horizon)
             response['items'] = page
     return response
