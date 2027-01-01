@@ -67,7 +67,7 @@ export function SetupGate({ children }: { children: ReactNode }) {
   return <SetupStepsGate>{children}</SetupStepsGate>;
 }
 
-export function RootLayout() {
+function RootLayout() {
   const dirty = useAnyUnsavedChanges();
   const update = useAppUpdate();
   const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && currentLocation.pathname !== nextLocation.pathname);

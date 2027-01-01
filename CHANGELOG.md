@@ -8,6 +8,12 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [Unreleased]
+
+### Fixed
+
+- The status bar now appears after signing in. Before, its status checks stopped for good on the sign-in page, so the bar and the count next to Queue stayed hidden in that tab until the page was reloaded (#1334).
+
 ## [2.107.6] - 2026-12-31
 
 ### Added
