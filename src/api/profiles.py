@@ -14,7 +14,7 @@ from database.client_settings import (
 )
 from database.profiles import MAX_DISPLAY_NAME_LENGTH, ProfileError
 from database.settings import registry_current_value, registry_int
-from secrets_crypto import CryptoUnavailableError, NoPassphraseError, encrypt
+from secrets_crypto import CryptoUnavailableError, NoPassphraseError
 from utils.url import normalize_host
 
 logger = logging.getLogger('podcast.api')
@@ -158,13 +158,26 @@ def start_profile_pairing(profileId):
 
 # ========== Client settings ==========
 
+POKE_TOKENS_KEY = 'client_poke_access_tokens'
+
+
 def _poke_entries(db) -> list[dict]:
-    """The stored allowlist: {host} entries, each with an encrypted `token` when one was set."""
+    """The stored allowlist: one {host} entry per allowed host."""
     try:
         stored = json.loads(db.get_setting('client_poke_allowed_hosts') or '[]')
     except ValueError:
         return []
-    return [e for e in stored if isinstance(e, dict) and isinstance(e.get('host'), str)] if isinstance(stored, list) else []
+    return [{'host': e['host']} for e in stored if isinstance(e, dict) and isinstance(e.get('host'), str)] \
+        if isinstance(stored, list) else []
+
+
+def _poke_tokens(db) -> dict[str, str]:
+    """Access tokens by host, decrypted; empty when none are stored or they cannot be read."""
+    try:
+        stored = json.loads(db.get_secret(POKE_TOKENS_KEY) or '{}')
+    except ValueError:
+        return {}
+    return {h: t for h, t in stored.items() if isinstance(t, str) and t} if isinstance(stored, dict) else {}
 
 
 def _settings_view(db) -> dict:
@@ -185,80 +198,72 @@ def _whole_number(value, low: int, high: int) -> bool:
 
 
 def _poke_hosts(db, value):
-    """(entries to store, None) or (None, message). An entry without accessToken keeps its stored token."""
+    """(entries, tokens by host, None) or (None, None, message). A host without accessToken keeps its token."""
     if not isinstance(value, list):
-        return None, 'pokeAllowedHosts must be an array'
-    kept = {e['host']: e.get('token') for e in _poke_entries(db)}
+        return None, None, 'pokeAllowedHosts must be an array'
+    kept = _poke_tokens(db)
     entries: list[dict] = []
+    tokens: dict[str, str] = {}
     for item in value:
         host = normalize_host(item.get('host')) if isinstance(item, dict) and isinstance(item.get('host'), str) else ''
         if not host or len(host) > MAX_POKE_HOST_LENGTH or any(c in host for c in '/?# \t\r\n@'):
-            return None, 'pokeAllowedHosts: each entry needs a host name or address without a scheme or path'
+            return None, None, 'pokeAllowedHosts: each entry needs a host name or address without a scheme or path'
         if any(e['host'] == host for e in entries):
             continue
-        entry = {'host': host}
-        if 'accessToken' not in item:
-            token = kept.get(host)
-        elif item['accessToken'] is None:
-            token = None
-        elif isinstance(item['accessToken'], str) and 1 <= len(item['accessToken']) <= MAX_POKE_TOKEN_LENGTH:
-            try:
-                token = encrypt(db, item['accessToken'])
-            except (CryptoUnavailableError, NoPassphraseError):
-                return None, 'Set a master passphrase before storing an access token'
-        else:
-            return None, f'accessToken must be null or a string of 1 to {MAX_POKE_TOKEN_LENGTH} characters'
+        entries.append({'host': host})
+        token = item['accessToken'] if 'accessToken' in item else kept.get(host)
+        if token is not None and not (isinstance(token, str) and 1 <= len(token) <= MAX_POKE_TOKEN_LENGTH):
+            return None, None, f'accessToken must be null or a string of 1 to {MAX_POKE_TOKEN_LENGTH} characters'
         if token:
-            entry['token'] = token
-        entries.append(entry)
-    return entries, None
+            tokens[host] = token
+    return entries, tokens, None
 
 
 def _parse_settings(db, body: dict):
-    """(updates, addresses_given, poke_given, None) or (None, None, None, message)."""
+    """(updates, addresses, poke entries, poke tokens, None) or (None, None, None, None, message)."""
     updates: dict[str, str] = {}
     name = body.get('serverName')
     if 'serverName' in body:
         if not isinstance(name, str) or not 1 <= len(name.strip()) <= MAX_SERVER_NAME_LENGTH:
-            return None, None, None, f'serverName must be 1 to {MAX_SERVER_NAME_LENGTH} characters'
+            return None, None, None, None, f'serverName must be 1 to {MAX_SERVER_NAME_LENGTH} characters'
         updates['client_server_name'] = name.strip()
     if 'feedbackMode' in body:
         if body['feedbackMode'] not in FEEDBACK_MODES:
-            return None, None, None, f'feedbackMode must be one of {", ".join(FEEDBACK_MODES)}'
+            return None, None, None, None, f'feedbackMode must be one of {", ".join(FEEDBACK_MODES)}'
         updates['client_feedback_mode'] = body['feedbackMode']
     for field, (key, _default) in CLIENT_BOOL_SETTINGS.items():
         if field in body:
             if not isinstance(body[field], bool):
-                return None, None, None, f'{field} must be true or false'
+                return None, None, None, None, f'{field} must be true or false'
             updates[key] = str(body[field]).lower()
     for field, (key, _default, low, high) in CLIENT_INT_SETTINGS.items():
         if field in body:
             if not _whole_number(body[field], low, high):
-                return None, None, None, f'{field} must be a whole number from {low} to {high}'
+                return None, None, None, None, f'{field} must be a whole number from {low} to {high}'
             updates[key] = str(body[field])
     limits = body.get('limits', {})
     if not isinstance(limits, dict):
-        return None, None, None, 'limits must be an object'
+        return None, None, None, None, 'limits must be an object'
     for field, value in limits.items():
         if field not in CLIENT_LIMITS:
             continue
         key, _default, low, high = CLIENT_LIMITS[field]
         if not _whole_number(value, low, high):
-            return None, None, None, f'limits.{field} must be a whole number from {low} to {high}'
+            return None, None, None, None, f'limits.{field} must be a whole number from {low} to {high}'
         updates[key] = str(value)
     new_addresses = None
     if 'addresses' in body:
         new_addresses, problem = normalize_addresses(body['addresses'])
         if problem:
-            return None, None, None, problem
+            return None, None, None, None, problem
         updates['client_addresses'] = json.dumps(new_addresses)
-    new_poke = None
+    new_poke = new_tokens = None
     if 'pokeAllowedHosts' in body:
-        new_poke, problem = _poke_hosts(db, body['pokeAllowedHosts'])
+        new_poke, new_tokens, problem = _poke_hosts(db, body['pokeAllowedHosts'])
         if problem:
-            return None, None, None, problem
+            return None, None, None, None, problem
         updates['client_poke_allowed_hosts'] = json.dumps(new_poke)
-    return updates, new_addresses, new_poke, None
+    return updates, new_addresses, new_poke, new_tokens, None
 
 
 @api.route('/settings/client', methods=['GET'])
@@ -275,7 +280,7 @@ def put_client_settings():
     if not isinstance(body, dict):
         return error_response('A JSON object is required', 400)
     db = get_database()
-    updates, new_addresses, new_poke, problem = _parse_settings(db, body)
+    updates, new_addresses, new_poke, new_tokens, problem = _parse_settings(db, body)
     if problem:
         return error_response(problem, 400)
     if current_auth().token_id is not None:
@@ -285,7 +290,15 @@ def put_client_settings():
             or any('accessToken' in item for item in body['pokeAllowedHosts']))
         if addresses_changed or poke_changed:
             return error_response('Changing addresses or pokeAllowedHosts requires a signed-in session', 403)
-    with db.settings_transaction():
-        for key, value in updates.items():
-            db.set_setting(key, value, is_default=False)
+    try:
+        with db.settings_transaction():
+            for key, value in updates.items():
+                db.set_setting(key, value, is_default=False)
+            if new_tokens is not None:
+                if new_tokens:
+                    db.set_secret(POKE_TOKENS_KEY, json.dumps(new_tokens))
+                else:
+                    db.clear_secret(POKE_TOKENS_KEY)
+    except (CryptoUnavailableError, NoPassphraseError):
+        return error_response('Set a master passphrase before storing an access token', 400)
     return json_response(_settings_view(db))

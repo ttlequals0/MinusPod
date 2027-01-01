@@ -15,11 +15,12 @@ from client_api.addresses import normalize_address
 from database.client_settings import CLIENT_BOOL_SETTINGS, CLIENT_INT_SETTINGS, CLIENT_LIMITS
 from database.settings import SETTINGS_REGISTRY
 from main_app import app
-from secrets_crypto import CryptoUnavailableError
+import secrets_crypto
+from secrets_crypto import CryptoUnavailableError, is_ciphertext
 
 PW = 'correct-password-123456'
 URL = '/api/v1/settings/client'
-CLIENT_KEYS = ['client_server_name', 'client_addresses', 'client_feedback_mode', 'client_poke_allowed_hosts',
+CLIENT_KEYS = ['client_poke_access_tokens', 'client_server_name', 'client_addresses', 'client_feedback_mode', 'client_poke_allowed_hosts',
                *(v[0] for v in CLIENT_LIMITS.values()), *(v[0] for v in CLIENT_INT_SETTINGS.values()),
                *(v[0] for v in CLIENT_BOOL_SETTINGS.values())]
 
@@ -174,21 +175,45 @@ def test_an_api_token_cannot_change_the_poke_allowlist_but_a_session_can(session
     assert client.put(URL, json=body, headers=token_headers).status_code == 403
     done = _put(session, {'pokeAllowedHosts': [{'host': 'NTFY.example.com', 'accessToken': 'tk_secret_value'}]})
     assert done.status_code == 200 and done.get_json()['pokeAllowedHosts'] == [{'host': 'ntfy.example.com'}]
-    assert 'tk_secret_value' not in session.get(URL).get_data(as_text=True)
-    assert 'tk_secret_value' not in database.Database().get_setting('client_poke_allowed_hosts')
-    same = client.put(URL, json=body, headers=token_headers)
-    assert same.status_code == 200
-    kept = json.loads(database.Database().get_setting('client_poke_allowed_hosts'))
-    assert kept[0].get('token')
+    assert client.put(URL, json=body, headers=token_headers).status_code == 200
+    assert database.Database().get_secret('client_poke_access_tokens') == '{"ntfy.example.com": "tk_secret_value"}'
     assert client.put(URL, json={'pokeAllowedHosts': [{'host': 'ntfy.example.com', 'accessToken': None}]},
                       headers=token_headers).status_code == 403
 
 
-def test_an_access_token_without_a_passphrase_is_400(session, monkeypatch):
-    monkeypatch.delenv('MINUSPOD_MASTER_PASSPHRASE', raising=False)
-    monkeypatch.setattr('api.profiles.encrypt', lambda *_a: (_ for _ in ()).throw(CryptoUnavailableError()))
-    resp = _put(session, {'pokeAllowedHosts': [{'host': 'ntfy.example.com', 'accessToken': 'secret'}]})
+def test_a_poke_token_is_encrypted_never_returned_and_follows_its_host(session, db, monkeypatch):
+    monkeypatch.setenv('MINUSPOD_MASTER_PASSPHRASE', 'test-passphrase-for-poke-tokens')
+    secret = 'tk_secret_value'
+    _put(session, {'pokeAllowedHosts': [{'host': 'ntfy.example.com', 'accessToken': secret},
+                                        {'host': 'push.example.com', 'accessToken': 'tk_other_value'}]})
+    assert secret not in db.get_setting('client_poke_allowed_hosts')
+    assert is_ciphertext(db.get_setting('client_poke_access_tokens'))
+    for resp in (session.get(URL), _put(session, {'serverName': 'Home'}), session.get('/api/v1/settings')):
+        assert secret not in resp.get_data(as_text=True) and 'tk_other_value' not in resp.get_data(as_text=True)
+    _put(session, {'pokeAllowedHosts': [{'host': 'ntfy.example.com'}, {'host': 'push.example.com', 'accessToken': None}]})
+    assert json.loads(db.get_secret('client_poke_access_tokens')) == {'ntfy.example.com': secret}
+    _put(session, {'pokeAllowedHosts': [{'host': 'push.example.com'}]})
+    assert db.get_setting('client_poke_access_tokens') is None
+
+
+def test_a_poke_token_survives_a_passphrase_rotation(session, db, monkeypatch):
+    monkeypatch.setenv('MINUSPOD_MASTER_PASSPHRASE', 'test-passphrase-for-poke-tokens')
+    secrets_crypto.reset_cache()
+    _put(session, {'pokeAllowedHosts': [{'host': 'ntfy.example.com', 'accessToken': 'tk_secret_value'}]})
+    assert secrets_crypto.rotate(db, 'test-passphrase-for-poke-tokens', 'next-passphrase-for-poke') >= 1
+    monkeypatch.setenv('MINUSPOD_MASTER_PASSPHRASE', 'next-passphrase-for-poke')
+    secrets_crypto.reset_cache()
+    assert json.loads(db.get_secret('client_poke_access_tokens')) == {'ntfy.example.com': 'tk_secret_value'}
+    monkeypatch.setenv('MINUSPOD_MASTER_PASSPHRASE', 'test-passphrase-for-poke-tokens')
+    secrets_crypto.reset_cache()
+
+
+def test_an_access_token_without_a_passphrase_is_400_and_changes_nothing(session, db, monkeypatch):
+    monkeypatch.setattr(database.Database, 'set_secret',
+                        lambda *_a: (_ for _ in ()).throw(CryptoUnavailableError()))
+    resp = _put(session, {'serverName': 'Changed', 'pokeAllowedHosts': [{'host': 'ntfy.example.com', 'accessToken': 'x'}]})
     assert resp.status_code == 400 and 'passphrase' in resp.get_json()['error']
+    assert session.get(URL).get_json()['serverName'] == 'MinusPod'
 
 
 def test_a_lowered_device_limit_deletes_nothing_and_blocks_a_new_claim(session, db):
