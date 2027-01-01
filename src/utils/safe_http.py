@@ -242,6 +242,26 @@ def _reject_https_downgrade(original: str, target: str) -> None:
         raise SSRFError(f"HTTPS -> HTTP redirect blocked: {safe_url_for_log(target)}")
 
 
+# Names of caller-supplied secret headers for the request in flight; set per call, read on redirect.
+_sensitive_headers: contextvars.ContextVar[frozenset] = contextvars.ContextVar(
+    '_sensitive_headers', default=frozenset())
+
+
+def _track_sensitive(call, names):
+    """Wrap call so a cross-host redirect drops the headers named in names."""
+    if not names:
+        return call
+    lowered = frozenset(name.lower() for name in names)
+
+    def wrapped(timeout):
+        token = _sensitive_headers.set(lowered)
+        try:
+            return call(timeout)
+        finally:
+            _sensitive_headers.reset(token)
+    return wrapped
+
+
 class _RevalidatingSession(requests.Session):
     """Revalidates every redirect hop against the trust tier and blocks HTTPS -> HTTP downgrades."""
 
@@ -275,7 +295,8 @@ class _RevalidatingSession(requests.Session):
         # but not provider-specific auth headers; drop those too so a 3xx to an
         # attacker-controlled host cannot exfiltrate an API key (creds-5).
         if original_host and urlparse(target).hostname != original_host:
-            for header in ('x-api-key', 'api-key', 'x-goog-api-key', 'x-instance-id'):
+            for header in ('x-api-key', 'api-key', 'x-goog-api-key', 'x-instance-id',
+                           *_sensitive_headers.get()):
                 prepared_request.headers.pop(header, None)
 
 
@@ -394,8 +415,11 @@ def safe_get(
     headers: dict | None = None,
     proxies: dict | None = None,
     deadline: float | None = None,
+    sensitive_headers=(),
 ) -> requests.Response:
     """GET ``url`` via a session that revalidates every redirect hop.
+
+    ``sensitive_headers`` names headers to drop if a redirect leaves the original host.
 
     ``proxies`` is an operator-supplied requests proxy mapping; the origin URL is still validated.
     ``deadline`` (time.monotonic()) bounds connect and headers, raising ``ResponseDeadlineError``;
@@ -409,7 +433,8 @@ def safe_get(
     _validate_for_tier(url, trust)
     session = _RevalidatingSession(trust, max_redirects)
     return _send(session, True, stream, timeout, deadline,
-                 lambda t: session.get(url, timeout=t, stream=stream, headers=headers, proxies=proxies), url)
+                 _track_sensitive(lambda t: session.get(
+                     url, timeout=t, stream=stream, headers=headers, proxies=proxies), sensitive_headers), url)
 
 
 def get_feed_content_with_agents(url: str, agents: list[str], accept: str, *,
@@ -492,6 +517,7 @@ def safe_request(
     stream: bool = False,
     session: requests.Session | None = None,
     deadline: float | None = None,
+    sensitive_headers=(),
 ) -> requests.Response:
     """Send ``method`` to ``url`` with per-hop revalidation as in ``safe_get``; raises ``SSRFError`` on rejected URLs.
 
@@ -503,17 +529,19 @@ def safe_request(
         raise ValueError("deadline cannot be combined with a caller-supplied session")
     if owned:
         session = _RevalidatingSession(trust, max_redirects)
-    return _send(session, owned, stream, timeout, deadline, lambda t: session.request(
-        method, url, timeout=t, data=data, json=json, files=files, headers=headers, stream=stream), url)
+    return _send(session, owned, stream, timeout, deadline, _track_sensitive(lambda t: session.request(
+        method, url, timeout=t, data=data, json=json, files=files, headers=headers, stream=stream),
+        sensitive_headers), url)
 
 
 def safe_post(url: str, trust: URLTrust, *, max_redirects: int = HTTP_MAX_REDIRECTS_API,
               timeout: float = HTTP_TIMEOUT_FETCH, data=None, json=None, files=None, headers: dict | None = None,
               stream: bool = False, session: requests.Session | None = None,
-              deadline: float | None = None) -> requests.Response:
+              deadline: float | None = None, sensitive_headers=()) -> requests.Response:
     """POST via ``safe_request``."""
     return safe_request('POST', url, trust, max_redirects=max_redirects, timeout=timeout, data=data, json=json,
-                        files=files, headers=headers, stream=stream, session=session, deadline=deadline)
+                        files=files, headers=headers, stream=stream, session=session, deadline=deadline,
+                        sensitive_headers=sensitive_headers)
 
 
 def safe_patch(url: str, trust: URLTrust, *, max_redirects: int = HTTP_MAX_REDIRECTS_API,

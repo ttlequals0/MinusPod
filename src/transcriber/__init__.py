@@ -322,7 +322,7 @@ class Transcriber:
             # Build request
             url = remote._transcription_url(base_url)
 
-            headers = remote._bearer_headers(api_key)
+            headers = remote._bearer_headers(api_key, whisper_settings.get('request_headers'))
 
             language = settings._effective_language(language_override, whisper_settings)
 

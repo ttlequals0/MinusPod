@@ -9145,6 +9145,12 @@ paths:
                 apiKey:  {type: [string, 'null'], description: Omit to leave unchanged; null or empty to clear}
                 baseUrl: { type: string }
                 model:   { type: string }
+                headers:
+                  allOf:
+                    - $ref: '#/components/schemas/RequestHeadersWrite'
+                  description: >-
+                    Custom request headers for this provider's key set. Clearing the API key does not remove them.
+                    Remove a header by sending its name with a null value.
                 affectedRunsAction:
                   type: string
                   enum: [requeue, cancel]
@@ -9165,7 +9171,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProviderStatus' }
-        '400': { description: Invalid input (e.g., baseUrl failed SSRF validation, unknown affectedRunsAction, affectedRunsCancelIds that is not a list of run ids, or a body that is not an object) }
+        '400': { description: Invalid input (e.g., baseUrl failed SSRF validation, unknown affectedRunsAction, affectedRunsCancelIds that is not a list of run ids, a body that is not an object, or a `headers` value that is not an object, has more than 10 headers after the change, or has an invalid or refused name or value) }
         '404': { description: Unknown provider }
         '409': { description: provider_crypto_unavailable (MINUSPOD_MASTER_PASSPHRASE unset) }
     delete:
@@ -9366,6 +9372,12 @@ paths:
                 baseUrl: { type: string, description: 'Base URL to test; when the key is absent the saved value is used' }
                 model:   { type: string, description: 'Transcription model to test (faster-whisper or remote API); ignored for native System One catalog checks' }
                 skipFlacCompression: { type: boolean, description: 'whisper only: upload WAV (true) or FLAC (false); falls back to the saved setting' }
+                headers:
+                  allOf:
+                    - $ref: '#/components/schemas/RequestHeadersWrite'
+                  description: >-
+                    Unsaved custom headers to try for this request only; they are never stored. They apply on
+                    top of the saved headers, which are used only when the tested URL is the saved server.
       responses:
         '200':
           description: Probe result (always 200; see `ok` field)
@@ -9373,7 +9385,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ConnectionTestResult'
-        '400': { description: 'Invalid input (a JSON body that is not an object, non-string baseUrl or model, non-boolean skipFlacCompression)' }
+        '400': { description: 'Invalid input (a JSON body that is not an object, non-string baseUrl or model, non-boolean skipFlacCompression, or invalid `headers`)' }
         '404': { description: 'Provider without a testable endpoint' }
         '429':
           $ref: '#/components/responses/RateLimited'
@@ -9405,6 +9417,12 @@ paths:
                 baseUrl:
                   type: string
                   description: Base URL to test; when absent the saved secondary value is used
+                headers:
+                  allOf:
+                    - $ref: '#/components/schemas/RequestHeadersWrite'
+                  description: >-
+                    Unsaved custom headers to try for this request only; they are never stored. They apply on
+                    top of the saved headers, which are used only when the tested URL is the saved server.
       responses:
         '200':
           description: Probe result (always 200; see `ok` field)
@@ -9412,7 +9430,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ConnectionTestResult'
-        '400': { description: 'Invalid input (non-string baseUrl, non-string provider, or provider not one of the supported types)' }
+        '400': { description: 'Invalid input (non-string baseUrl, non-string provider, provider not one of the supported types, or invalid `headers`)' }
         '429':
           $ref: '#/components/responses/RateLimited'
   /settings/providers/failover/test-connection:
@@ -9443,6 +9461,12 @@ paths:
                 baseUrl:
                   type: string
                   description: Base URL to test; when absent the saved failover value is used
+                headers:
+                  allOf:
+                    - $ref: '#/components/schemas/RequestHeadersWrite'
+                  description: >-
+                    Unsaved custom headers to try for this request only; they are never stored. They apply on
+                    top of the saved headers, which are used only when the tested URL is the saved server.
       responses:
         '200':
           description: Probe result (always 200; see `ok` field)
@@ -9450,7 +9474,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ConnectionTestResult'
-        '400': { description: 'Invalid input (non-string baseUrl, non-string provider, or provider not one of the supported types)' }
+        '400': { description: 'Invalid input (non-string baseUrl, non-string provider, provider not one of the supported types, or invalid `headers`)' }
         '429':
           $ref: '#/components/responses/RateLimited'
   /settings/providers/failover-whisper/test-connection:
@@ -9475,6 +9499,12 @@ paths:
                 baseUrl: { type: string, description: 'Base URL to test; when the key is absent the saved value is used' }
                 model:   { type: string, description: 'Model name to send; falls back to the saved value' }
                 skipFlacCompression: { type: boolean, description: 'Upload WAV (true) or FLAC (false); falls back to the saved setting' }
+                headers:
+                  allOf:
+                    - $ref: '#/components/schemas/RequestHeadersWrite'
+                  description: >-
+                    Unsaved custom headers to try for this request only; they are never stored. They apply on
+                    top of the saved headers, which are used only when the tested URL is the saved server.
       responses:
         '200':
           description: Probe result (always 200; see `ok` field)
@@ -9482,7 +9512,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ConnectionTestResult'
-        '400': { description: 'Invalid input (a JSON body that is not an object, non-string baseUrl or model, non-boolean skipFlacCompression)' }
+        '400': { description: 'Invalid input (a JSON body that is not an object, non-string baseUrl or model, non-boolean skipFlacCompression, or invalid `headers`)' }
         '429':
           $ref: '#/components/responses/RateLimited'
   /settings/podcast-index/test:
@@ -9643,6 +9673,12 @@ paths:
                 whisperApiKey:
                   type: string
                   description: API key for the remote transcription API endpoint (only used when whisperBackend is openai-api)
+                whisperHeaders:
+                  allOf:
+                    - $ref: '#/components/schemas/RequestHeadersWrite'
+                  description: >-
+                    Custom request headers for the remote transcription API key set. Omit to leave unchanged. A string sets a header and null
+                    removes it. A 400 response reports an invalid name or value, or more than 10 headers.
                 whisperApiModel:
                   type: string
                   description: Model name to use with the remote transcription API (only used when whisperBackend is openai-api)
@@ -10596,6 +10632,12 @@ paths:
                 secondaryProviderApiKey:
                   type: [string, 'null']
                   description: API key for the secondary provider. Omit to leave unchanged; null or empty to clear.
+                secondaryProviderHeaders:
+                  allOf:
+                    - $ref: '#/components/schemas/RequestHeadersWrite'
+                  description: >-
+                    Custom request headers for the secondary provider key set. Omit to leave unchanged. A string sets a header and null
+                    removes it. A 400 response reports an invalid name or value, or more than 10 headers.
                 providerRequestsPerMin:
                   type: integer
                   minimum: 0
@@ -10713,6 +10755,12 @@ paths:
                 failoverLlmApiKey:
                   type: [string, 'null']
                   description: API key for the LLM failover provider. Omit to leave unchanged; null or empty to clear.
+                failoverLlmHeaders:
+                  allOf:
+                    - $ref: '#/components/schemas/RequestHeadersWrite'
+                  description: >-
+                    Custom request headers for the LLM failover key set. Omit to leave unchanged. A string sets a header and null
+                    removes it. A 400 response reports an invalid name or value, or more than 10 headers.
                 failoverLlmTimeoutSeconds:
                   anyOf:
                     - type: integer
@@ -10759,6 +10807,12 @@ paths:
                 failoverWhisperApiKey:
                   type: [string, 'null']
                   description: API key for the transcriber failover API backend. Omit to leave unchanged; null or empty to clear.
+                failoverWhisperHeaders:
+                  allOf:
+                    - $ref: '#/components/schemas/RequestHeadersWrite'
+                  description: >-
+                    Custom request headers for the transcriber failover key set. Omit to leave unchanged. A string sets a header and null
+                    removes it. A 400 response reports an invalid name or value, or more than 10 headers.
                 failoverWhisperApiModel:
                   type: string
                   description: Model name for the transcriber failover API backend.
@@ -19450,6 +19504,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/FailoverEvent'
+    RequestHeadersWrite:
+      type: object
+      maxProperties: 10
+      additionalProperties:
+        type: [string, 'null']
+        minLength: 1
+        maxLength: 4096
+      description: >-
+        Custom HTTP request headers for one key set, as header names mapped to values. A string sets or
+        replaces that header, and null removes it. Names not listed stay unchanged, and an empty object
+        changes nothing. Names are compared without regard to case. A key set is limited to 10 headers.
+        A name matches the HTTP token grammar and has 1 to 64 characters. The names `Host`,
+        `Content-Length`, `Transfer-Encoding`, and `Connection` are refused. A value has 1 to 4096
+        characters, with no line breaks, null characters, or leading or trailing spaces. Values are
+        write-only and stored encrypted. A configured header replaces a header that MinusPod would
+        send under the same name, and is sent only with requests made with that key set.
+      example:
+        CF-Access-Client-Id: client-id-placeholder
+        CF-Access-Client-Secret: client-secret-placeholder
+    RequestHeaderNames:
+      type: array
+      items: { type: string }
+      description: Names of the custom request headers saved for the key set, sorted. Values are never returned.
     ConnectionTestResult:
       type: object
       properties:
@@ -23262,6 +23339,7 @@ components:
           enum: [db, env, none]
         baseUrl: { type: string }
         model:   { type: string }
+        headerNames: { $ref: '#/components/schemas/RequestHeaderNames' }
         accountChanged:
           type: boolean
           description: >-
@@ -23601,6 +23679,9 @@ components:
         whisperApiKeyConfigured:
           type: boolean
           description: Whether a remote transcription API key is configured (read-only)
+        whisperHeaderNames:
+          allOf:
+            - $ref: '#/components/schemas/RequestHeaderNames'
         whisperApiModel:
           type: object
           properties:
@@ -25305,6 +25386,9 @@ components:
         secondaryProviderApiKeyConfigured:
           type: boolean
           description: Whether a secondary provider API key is configured (read-only; the key itself is never returned)
+        secondaryProviderHeaderNames:
+          allOf:
+            - $ref: '#/components/schemas/RequestHeaderNames'
         providerRequestsPerMin:
           type: object
           description: Manual requests-per-minute cap for the primary provider account. 0 means unlimited.
@@ -25500,6 +25584,9 @@ components:
         failoverLlmApiKeyConfigured:
           type: boolean
           description: Whether an LLM failover API key is configured (read-only; the key itself is never returned)
+        failoverLlmHeaderNames:
+          allOf:
+            - $ref: '#/components/schemas/RequestHeaderNames'
         failoverLlmTimeoutSeconds:
           type: object
           description: Request timeout for the LLM failover provider. Null value means the provider-type default.
@@ -25585,6 +25672,9 @@ components:
         failoverWhisperApiKeyConfigured:
           type: boolean
           description: Whether a transcriber failover API key is configured (read-only; the key itself is never returned)
+        failoverWhisperHeaderNames:
+          allOf:
+            - $ref: '#/components/schemas/RequestHeaderNames'
         failoverWhisperApiModel:
           type: object
           description: Model name for the transcriber failover API backend.

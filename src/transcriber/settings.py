@@ -8,6 +8,7 @@ from database.settings import registry_default
 import failover
 import run_context
 import utils.audio
+from request_headers import request_headers_for
 from config import (
     API_CHUNK_DURATION_SECONDS,
     WHISPER_BACKEND_API,
@@ -83,9 +84,11 @@ def _get_whisper_settings() -> dict[str, str]:
             os.environ.get('WHISPER_API_TIMEOUT') or HTTP_TIMEOUT_WHISPER),
         'max_attempts': 2,
         'is_failover': False,
+        'request_headers': {},
     }
     try:
         db = database.Database()
+        defaults['request_headers'] = request_headers_for('whisper_api_key', db)
         for setting_key, default_key in [
             ('whisper_backend', 'backend'),
             ('whisper_api_base_url', 'api_base_url'),
@@ -133,9 +136,11 @@ def _get_failover_whisper_settings() -> dict[str, str]:
         'max_attempts': active['max_attempts'],
         'local_model': '',
         'is_failover': True,
+        'request_headers': {},
     }
     try:
         db = database.Database()
+        defaults['request_headers'] = request_headers_for('failover_whisper_api_key', db)
         backend = db.get_setting('failover_whisper_backend')
         if backend:
             defaults['backend'] = backend

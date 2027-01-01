@@ -28,6 +28,7 @@ from llm_route import (
     ALL_CREDENTIAL_SLOTS, SLOT_FAILOVER, SLOT_PRIMARY, SLOT_SECONDARY,
 )
 import failover
+from request_headers import header_names
 from utils.time import utc_now_iso
 from fx_rates import FxRateError, get_currencies, get_usd_rate
 from api.settings import common
@@ -357,32 +358,39 @@ def _failover_slot_base_url(provider: str) -> str | None:
     return None
 
 
+_BLOCKED_SECRETS = {'api_key_override': '', 'request_headers_override': {}}
+
+
 def _preview_client_kwargs(db, slot: str, provider_override: str) -> dict:
-    """Block saved secrets when previewing another provider or an unconfigured default URL."""
+    """Block saved secrets and custom headers when previewing another provider or an unconfigured default URL."""
     needs_url = provider_override in (PROVIDER_OPENAI_COMPATIBLE, PROVIDER_OLLAMA, PROVIDER_SYSTEMONE_COMPATIBLE)
     if slot == SLOT_SECONDARY:
         saved_provider = db.get_setting('secondary_provider') or ''
         configured_url = db.get_customized_setting('secondary_provider_base_url') or ''
         allow_key = provider_override == saved_provider and (not needs_url or bool(configured_url))
-        if not allow_key and db.get_setting('secondary_provider_api_key'):
-            return {'api_key_override': ''}
+        if not allow_key and (db.get_setting('secondary_provider_api_key')
+                              or header_names(db, 'secondary_provider_api_key')):
+            return dict(_BLOCKED_SECRETS)
         return {}
     if slot == SLOT_FAILOVER:
         cfg = failover.failover_llm_config()
         allow_key = provider_override == cfg['provider'] and (not needs_url or bool(cfg['base_url']))
-        if not allow_key and db.get_setting('failover_llm_api_key'):
-            return {'api_key_override': ''}
+        if not allow_key and (db.get_setting('failover_llm_api_key')
+                              or header_names(db, 'failover_llm_api_key')):
+            return dict(_BLOCKED_SECRETS)
         return {}
     if provider_override == PROVIDER_SYSTEMONE_COMPATIBLE:
         configured_url = db.get_customized_setting('systemone_base_url') or os.environ.get('SYSTEMONE_BASE_URL', '')
-        if not configured_url and get_effective_systemone_api_key(provider_override):
-            return {'api_key_override': ''}
+        if not configured_url and (get_effective_systemone_api_key(provider_override)
+                                   or header_names(db, 'systemone_api_key')):
+            return dict(_BLOCKED_SECRETS)
     elif provider_override in (PROVIDER_OPENAI_COMPATIBLE, PROVIDER_OLLAMA):
         configured_url = db.get_customized_setting('openai_base_url') or os.environ.get('OPENAI_BASE_URL', '')
         has_key = (get_effective_ollama_api_key() if provider_override == PROVIDER_OLLAMA
                    else get_effective_openai_api_key())
-        if not configured_url and has_key:
-            return {'api_key_override': ''}
+        key_setting = 'ollama_api_key' if provider_override == PROVIDER_OLLAMA else 'openai_api_key'
+        if not configured_url and (has_key or header_names(db, key_setting)):
+            return dict(_BLOCKED_SECRETS)
     return {}
 
 

@@ -3,6 +3,7 @@ for per-redirect SSRF revalidation and downgrade guards."""
 import logging
 import re
 import sys
+import threading
 from urllib.parse import urlsplit
 
 from flask import request
@@ -53,7 +54,24 @@ def redact_feed_credentials(value: str) -> str:
     return _FEED_CREDENTIAL_RE.sub('[redacted-feed-key]', value)
 
 
+# Configured custom header values, replaced verbatim in log text; shorter ones would mangle unrelated text.
+_MIN_SECRET_VALUE_CHARS = 6
+_secret_values: frozenset[str] = frozenset()
+_secret_values_lock = threading.Lock()
+
+
+def register_secret_values(values) -> None:
+    """Add exact secret values that log redaction must remove."""
+    fresh = {v for v in values if isinstance(v, str) and len(v) >= _MIN_SECRET_VALUE_CHARS}
+    global _secret_values
+    with _secret_values_lock:
+        if not fresh <= _secret_values:
+            _secret_values = _secret_values | fresh
+
+
 def redact_api_tokens(value: str) -> str:
+    for secret in sorted(_secret_values, key=len, reverse=True):
+        value = value.replace(secret, '[redacted-header-value]')
     return _BEARER_RE.sub('Bearer [redacted-token]', _API_TOKEN_RE.sub('[redacted-token]', value))
 
 

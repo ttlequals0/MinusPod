@@ -57,7 +57,8 @@ from pattern_usage import UNUSED_DAYS_RANGE
 from podping_listener import get_podping_nodes, normalize_podping_nodes
 from youtube.settings import validate_yt_int
 from rate_limit_hold import clear_holds_for_provider_change
-from secrets_crypto import SECRET_SETTING_KEYS, decrypt, is_available, is_ciphertext
+from request_headers import HeaderValidationError, validate_stored_headers
+from secrets_crypto import REQUEST_HEADER_SETTINGS, SECRET_SETTING_KEYS, decrypt, is_available, is_ciphertext
 from utils.cron import is_valid_expression
 from utils.safe_http import validate_feed_source_url
 from utils.secret_writes import SecretWriteRejected, set_or_clear_secret
@@ -929,6 +930,11 @@ def _validate_setting_value(key, value):
         raise ConfigTransferError(f'{key} must be a string or null')
     if key in SECRET_SETTING_KEYS and is_ciphertext(value):
         raise ConfigTransferError(f'{key} must contain a decrypted credential value')
+    if key in REQUEST_HEADER_SETTINGS.values() and value:
+        try:
+            validate_stored_headers(value)
+        except HeaderValidationError as exc:
+            raise ConfigTransferError(f'{key} is invalid: {exc}') from None
     if key in ('podping_nodes', 'email_events') and not isinstance(value, list):
         raise ConfigTransferError(f'{key} must be an array')
     if key == 'model_pricing_overrides' and not isinstance(value, dict):
@@ -1288,13 +1294,18 @@ class EndpointCredential(NamedTuple):
     label: str
 
 
+def _with_headers(*key_settings):
+    """Key settings plus their custom header sets, which follow the key when the endpoint moves."""
+    return (*key_settings, *(REQUEST_HEADER_SETTINGS[key] for key in key_settings))
+
+
 ENDPOINT_CREDENTIALS = (
-    EndpointCredential(('openai_base_url',), ('openai_api_key', 'ollama_api_key'), 'OpenAI-compatible and Ollama provider'),
-    EndpointCredential(('secondary_provider_base_url',), ('secondary_provider_api_key',), 'secondary provider'),
-    EndpointCredential(('failover_llm_base_url',), ('failover_llm_api_key',), 'failover provider'),
-    EndpointCredential(('whisper_api_base_url',), ('whisper_api_key',), 'Whisper API'),
-    EndpointCredential(('failover_whisper_api_base_url',), ('failover_whisper_api_key',), 'failover Whisper API'),
-    EndpointCredential(('systemone_base_url',), ('systemone_api_key',), 'System One'),
+    EndpointCredential(('openai_base_url',), _with_headers('openai_api_key', 'ollama_api_key'), 'OpenAI-compatible and Ollama provider'),
+    EndpointCredential(('secondary_provider_base_url',), _with_headers('secondary_provider_api_key'), 'secondary provider'),
+    EndpointCredential(('failover_llm_base_url',), _with_headers('failover_llm_api_key'), 'failover provider'),
+    EndpointCredential(('whisper_api_base_url',), _with_headers('whisper_api_key'), 'Whisper API'),
+    EndpointCredential(('failover_whisper_api_base_url',), _with_headers('failover_whisper_api_key'), 'failover Whisper API'),
+    EndpointCredential(('systemone_base_url',), _with_headers('systemone_api_key'), 'System One'),
     EndpointCredential(('email_smtp_host', 'email_smtp_port'), ('email_smtp_password',), 'SMTP'),
     EndpointCredential(('community_server_url',), ('community_instance_id',), 'AdSieve instance ID'),
 )
@@ -1948,7 +1959,8 @@ def apply_config(db, document, scope, selected_feeds, preview_token):
                             db.set_setting(key, value, is_default=False)
                 if any(key in settings for key in (
                         'anthropic_api_key', 'openai_api_key', 'ollama_api_key',
-                        'typesafe_api_key', 'systemone_api_key', 'systemone_base_url')):
+                        'typesafe_api_key', 'systemone_api_key', 'systemone_base_url',
+                        *REQUEST_HEADER_SETTINGS.values())):
                     common.after_commit(provider_phases.invalidate_provider_cache)
                 null_keys = {key for key, value in settings.items() if value is None}
                 if null_keys & {'llm_provider', 'openai_base_url', 'claude_model',
