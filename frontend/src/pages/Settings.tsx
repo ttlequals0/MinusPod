@@ -502,6 +502,10 @@ function Settings() {
     queryClient.invalidateQueries({ queryKey: ['rateLimitHold'] });
   };
   const handleProviderKeyTest = (provider: ProviderName) => testProvider(provider);
+  const handleProviderHeadersChange = async (provider: ProviderName, headers: Record<string, string | null>) => {
+    await updateProvider(provider, { headers });
+    await reloadProviders();
+  };
 
   // The secondary slot's key has no dedicated /settings/providers/secondary
   // REST surface (unlike the primary keys): it saves/clears through the
@@ -524,6 +528,10 @@ function Settings() {
   const handleSecondaryProviderKeyClear = async () => {
     await updateSettings({ secondaryProviderApiKey: '' });
     await reloadSettingsAfterSecondaryKeyChange();
+  };
+  const handleSecondaryProviderHeadersChange = async (headers: Record<string, string | null>) => {
+    await updateSettings({ secondaryProviderHeaders: headers });
+    await queryClient.invalidateQueries({ queryKey: ['settings'] });
   };
   const reloadSettingsAfterSecondaryKeyChange = () => {
     queryClient.invalidateQueries({ queryKey: ['settings'] });
@@ -1706,6 +1714,7 @@ function Settings() {
         onProviderKeySave={handleProviderKeySave}
         onProviderKeyClear={handleProviderKeyClear}
         onProviderKeyTest={handleProviderKeyTest}
+        onProviderHeadersChange={handleProviderHeadersChange}
         onConnectionTest={testLlmConnection}
         ollamaNumCtx={settings?.stageTunables?.ollamaNumCtx}
         onOllamaNumCtxUpdate={(payload) => tunableMutation.mutate(payload)}
@@ -1720,6 +1729,8 @@ function Settings() {
         secondaryProviderApiKeyConfigured={settings?.secondaryProviderApiKeyConfigured ?? false}
         onSecondaryProviderKeySave={handleSecondaryProviderKeySave}
         onSecondaryProviderKeyClear={handleSecondaryProviderKeyClear}
+        secondaryProviderHeaderNames={settings?.secondaryProviderHeaderNames ?? []}
+        onSecondaryProviderHeadersChange={handleSecondaryProviderHeadersChange}
         onSecondaryConnectionTest={testSecondaryProviderConnection}
         providerRequestsPerMin={providerRequestsPerMin}
         onProviderRequestsPerMinChange={setProviderRequestsPerMin}
@@ -1810,20 +1821,22 @@ function Settings() {
         onProbeIntervalChange={setFailoverProbeIntervalMinutes}
         recoveryProbes={failoverRecoveryProbes}
         onRecoveryProbesChange={setFailoverRecoveryProbes}
-        llm={{ ...failoverLlm, apiKeyConfigured: settings?.failoverLlmApiKeyConfigured ?? false }}
+        llm={{ ...failoverLlm, apiKeyConfigured: settings?.failoverLlmApiKeyConfigured ?? false, headerNames: settings?.failoverLlmHeaderNames ?? [] }}
         onLlmChange={(patch) => setFailoverLlm((prev) => ({ ...prev, ...patch }))}
         onLlmApiKeySave={(apiKey) => saveFailoverKey(
           { failoverLlmApiKey: apiKey }, ['failoverLlmProvider', 'failoverLlmBaseUrl'],
         )}
         onLlmApiKeyClear={() => saveFailoverKey({ failoverLlmApiKey: '' })}
+        onLlmHeadersChange={(headers) => saveFailoverKey({ failoverLlmHeaders: headers })}
         failoverCatalog={failoverCatalog}
-        whisper={{ ...failoverWhisper, apiKeyConfigured: settings?.failoverWhisperApiKeyConfigured ?? false }}
+        whisper={{ ...failoverWhisper, apiKeyConfigured: settings?.failoverWhisperApiKeyConfigured ?? false, headerNames: settings?.failoverWhisperHeaderNames ?? [] }}
         activeWhisperMaxAttempts={whisperMaxAttempts}
         onWhisperChange={(patch) => setFailoverWhisper((prev) => ({ ...prev, ...patch }))}
         onWhisperApiKeySave={(apiKey) => saveFailoverKey(
           { failoverWhisperApiKey: apiKey }, ['failoverWhisperApiBaseUrl'],
         )}
         onWhisperApiKeyClear={() => saveFailoverKey({ failoverWhisperApiKey: '' })}
+        onWhisperHeadersChange={(headers) => saveFailoverKey({ failoverWhisperHeaders: headers })}
         skipFlacCompression={skipFlacCompression}
         cryptoReady={providersState?.cryptoReady ?? false}
         availability={whisperBackendAvailability}
@@ -1887,6 +1900,7 @@ function Settings() {
         onProviderKeySave={handleProviderKeySave}
         onProviderKeyClear={handleProviderKeyClear}
         onProviderKeyTest={handleProviderKeyTest}
+        onProviderHeadersChange={handleProviderHeadersChange}
         onConnectionTest={testWhisperConnection}
         whisperLanguage={whisperLanguage}
         onWhisperLanguageChange={setWhisperLanguage}

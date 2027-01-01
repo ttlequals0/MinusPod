@@ -39,6 +39,7 @@ function renderSection(overrides: Partial<Parameters<typeof LLMProviderSection>[
       onProviderKeySave={vi.fn().mockResolvedValue(undefined)}
       onProviderKeyClear={vi.fn().mockResolvedValue(undefined)}
       onProviderKeyTest={vi.fn().mockResolvedValue({ ok: true })}
+      onProviderHeadersChange={vi.fn().mockResolvedValue(undefined)}
       onConnectionTest={vi.fn().mockResolvedValue({ ok: true, reachable: true, detail: 'OK' })}
       llmJsonSchemaEnabled={false}
       onLlmJsonSchemaEnabledChange={vi.fn()}
@@ -51,6 +52,8 @@ function renderSection(overrides: Partial<Parameters<typeof LLMProviderSection>[
       secondaryProviderApiKeyConfigured={false}
       onSecondaryProviderKeySave={vi.fn().mockResolvedValue(undefined)}
       onSecondaryProviderKeyClear={vi.fn().mockResolvedValue(undefined)}
+      secondaryProviderHeaderNames={[]}
+      onSecondaryProviderHeadersChange={vi.fn().mockResolvedValue(undefined)}
       onSecondaryConnectionTest={vi.fn().mockResolvedValue({ ok: true, reachable: true, detail: 'OK' })}
       providerRequestsPerMin={0}
       onProviderRequestsPerMinChange={vi.fn()}

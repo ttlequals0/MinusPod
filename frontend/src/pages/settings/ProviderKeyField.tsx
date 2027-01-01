@@ -10,6 +10,7 @@ import { inputBase } from '../../components/fieldStyles';
 import SecretInput from '../../components/SecretInput';
 import { DemoDisabled } from '../../components/DemoDisabled';
 import { useIsMacApp } from '../../hooks/useIsMacApp';
+import RequestHeadersField, { type RequestHeadersChange } from './RequestHeadersField';
 
 interface ProviderKeyFieldProps {
   provider: ProviderName;
@@ -23,6 +24,8 @@ interface ProviderKeyFieldProps {
   onTest: (provider: ProviderName) => Promise<ProviderTestResult>;
   // False when onTest is slow or billable and should only run on the Test button.
   testOnSave?: boolean;
+  headerNames?: string[];
+  onHeadersChange?: RequestHeadersChange;
 }
 
 const CHIP: Record<ProviderStatus['source'], { tone: StatusDotTone; text: string }> = {
@@ -37,7 +40,7 @@ function StatusChip({ source }: { source: ProviderStatus['source'] }) {
 
 function ProviderKeyField({
   provider, status, cryptoReady, placeholder, label = 'API key', helper,
-  onSave, onClear, onTest, testOnSave = true,
+  onSave, onClear, onTest, testOnSave = true, headerNames = [], onHeadersChange,
 }: ProviderKeyFieldProps) {
   const isMacApp = useIsMacApp();
   const [draft, setDraft] = useState('');
@@ -113,7 +116,8 @@ function ProviderKeyField({
   }
 
   return (
-    // A form wrapper: Chrome warns about a password input outside one.
+    <>
+    {/* A form wrapper: Chrome warns about a password input outside one. */}
     <form onSubmit={(e) => e.preventDefault()}>
       <div className="flex items-center gap-2 mb-2">
         <label htmlFor={`key-${provider}`} className="text-sm font-medium text-foreground">{label}</label>
@@ -190,6 +194,8 @@ function ProviderKeyField({
         </ConfirmModal>
       )}
     </form>
+    {onHeadersChange && <RequestHeadersField names={headerNames} onChange={onHeadersChange} />}
+    </>
   );
 }
 

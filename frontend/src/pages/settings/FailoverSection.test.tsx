@@ -39,12 +39,12 @@ function makeOverview(overrides: Partial<FailoverOverview> = {}): FailoverOvervi
 const baseLlm: Props['llm'] = {
   enabled: false, provider: '', baseUrl: '', timeoutSeconds: null, maxRetries: null,
   detectionModel: '', reviewModel: '', verificationModel: '', chaptersModel: '',
-  apiKeyConfigured: false,
+  apiKeyConfigured: false, headerNames: [],
 };
 
 const baseWhisper: Props['whisper'] = {
   enabled: false, backend: 'openai-api', model: '', apiBaseUrl: '', apiModel: 'whisper-1',
-  apiTimeoutSeconds: 600, maxAttempts: null, language: '', apiKeyConfigured: false,
+  apiTimeoutSeconds: 600, maxAttempts: null, language: '', apiKeyConfigured: false, headerNames: [],
 };
 
 function props(overrides: Partial<Props> = {}): Props {
@@ -65,12 +65,14 @@ function props(overrides: Partial<Props> = {}): Props {
     onLlmChange: vi.fn(),
     onLlmApiKeySave: vi.fn().mockResolvedValue(undefined),
     onLlmApiKeyClear: vi.fn().mockResolvedValue(undefined),
+    onLlmHeadersChange: vi.fn().mockResolvedValue(undefined),
     failoverCatalog: { models, isLoading: false, isError: false },
     whisper: baseWhisper,
     activeWhisperMaxAttempts: 2,
     onWhisperChange: vi.fn(),
     onWhisperApiKeySave: vi.fn().mockResolvedValue(undefined),
     onWhisperApiKeyClear: vi.fn().mockResolvedValue(undefined),
+    onWhisperHeadersChange: vi.fn().mockResolvedValue(undefined),
     skipFlacCompression: false,
     cryptoReady: true,
     ...overrides,

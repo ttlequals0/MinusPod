@@ -80,6 +80,7 @@ interface TranscriptionSectionProps {
   onProviderKeySave: (provider: ProviderName, apiKey: string) => Promise<void>;
   onProviderKeyClear: (provider: ProviderName) => Promise<void>;
   onProviderKeyTest: (provider: ProviderName) => Promise<ProviderTestResult>;
+  onProviderHeadersChange: (provider: ProviderName, headers: Record<string, string | null>) => Promise<void>;
   onConnectionTest: (baseUrl: string, model: string, skipFlacCompression: boolean) => Promise<ConnectionTestResult>;
   whisperLanguage: string;
   onWhisperLanguageChange: (language: string) => void;
@@ -156,6 +157,7 @@ function TranscriptionSection({
   onProviderKeySave,
   onProviderKeyClear,
   onProviderKeyTest,
+  onProviderHeadersChange,
   onConnectionTest,
   whisperLanguage,
   onWhisperLanguageChange,
@@ -441,6 +443,8 @@ function TranscriptionSection({
               onSave={onProviderKeySave}
               onClear={onProviderKeyClear}
               onTest={onProviderKeyTest}
+              headerNames={whisperStatus.headerNames}
+              onHeadersChange={(headers) => onProviderHeadersChange('whisper', headers)}
             />
 
             <div>
