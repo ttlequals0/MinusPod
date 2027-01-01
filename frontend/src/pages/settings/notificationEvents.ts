@@ -12,6 +12,7 @@ export const EVENT_OPTIONS: { value: string; label: string }[] = [
   { value: 'Feed Added', label: 'Feed Added' },
   { value: 'Feed Updated', label: 'Feed Updated' },
   { value: 'Feed Removed', label: 'Feed Removed' },
+  { value: 'Feeds Imported', label: 'Feeds Imported' },
   { value: 'Update Available', label: 'Update Available' },
   { value: 'Cue Template Quiet', label: 'Cue Template Quiet' },
   { value: 'Queue Held', label: 'Queue Held' },

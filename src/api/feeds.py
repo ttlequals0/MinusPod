@@ -1827,6 +1827,7 @@ def import_opml():
     from rss_parser import RSSParser
 
     imported = []
+    created = []
     failed = []
     skipped = []
 
@@ -1883,12 +1884,13 @@ def import_opml():
             db.create_podcast(slug, source_url, title or None, backfill_pending=True)
             imported.append({'url': source_url, 'slug': slug})
             logger.info(f"OPML import: Created feed {slug}")
-            webhook_service.fire_feed_library_event(
-                webhook_service.EVENT_FEED_ADDED, slug, title or slug, 'subscribed',
-                source_url, email=False)
+            created.append({'slug': slug, 'podcast_name': title or slug,
+                            'feed_type': 'subscribed', 'source_url': source_url})
         except Exception as e:
             failed.append({'url': source_url, 'error': 'import failed'})
             logger.error(f"OPML import failed for {safe_url_for_log(source_url)}: {e}")
+
+    webhook_service.fire_feeds_imported_event('opml', created)
 
     # Invalidate feed cache
     if imported:

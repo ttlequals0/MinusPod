@@ -36,6 +36,7 @@ EVENT_FEED_REFRESH_RECOVERED = 'Feed Refresh Recovered'
 EVENT_FEED_ADDED = 'Feed Added'
 EVENT_FEED_UPDATED = 'Feed Updated'
 EVENT_FEED_REMOVED = 'Feed Removed'
+EVENT_FEEDS_IMPORTED = 'Feeds Imported'
 EVENT_UPDATE_AVAILABLE = 'Update Available'
 EVENT_CUE_TEMPLATE_QUIET = 'Cue Template Quiet'
 EVENT_QUEUE_HELD = 'Queue Held'
@@ -57,6 +58,7 @@ VALID_EVENTS = {
     EVENT_FEED_ADDED,
     EVENT_FEED_UPDATED,
     EVENT_FEED_REMOVED,
+    EVENT_FEEDS_IMPORTED,
     EVENT_UPDATE_AVAILABLE,
     EVENT_CUE_TEMPLATE_QUIET,
     EVENT_QUEUE_HELD,
@@ -226,6 +228,16 @@ _ALERT_SAMPLE_CONTEXTS = {
         'podcast_name': 'My Podcast',
         'feed_type': 'subscribed',
         'feed_url': 'https://feeds.example.com',
+    },
+    EVENT_FEEDS_IMPORTED: {
+        'source': 'opml',
+        'count': 2,
+        'feeds': [
+            {'slug': 'my-podcast', 'podcast_name': 'My Podcast', 'feed_type': 'subscribed',
+             'feed_url': 'https://feeds.example.com'},
+            {'slug': 'other-podcast', 'podcast_name': 'Other Podcast', 'feed_type': 'subscribed',
+             'feed_url': 'https://feeds.example.com'},
+        ],
     },
     EVENT_UPDATE_AVAILABLE: {
         'version': '2.74.0',
@@ -563,18 +575,18 @@ _alert_lock = threading.Lock()
 _last_alert_time = {}
 _ALERT_DEDUP_SECS = 300  # 5 minutes
 _ALERT_BURST_SECS = 60   # Cross-key cap when dedup_key is used
+FEEDS_IMPORTED_MAX_LISTED = 500
 _REDACTED_ALERT_FIELDS = ('error_message', 'reason', 'feed_url')
 
 
-def _fire_alert_event(event, context, log_detail, dedup_key=None, dedup=True, email=True):
+def _fire_alert_event(event, context, log_detail, dedup_key=None, dedup=True):
     """Dispatch an operator alert to webhooks and email with a 5-minute dedup per event, or per
     `dedup_key` when alerts for one event must not suppress each other (e.g. per-feed failures).
     Keyed alerts also share a short per-event burst cap so a systemic outage sends one alert,
     not one per feed. Email does not require a webhook: the thread always runs.
 
     Returns True when dispatched, False when suppressed, so one-shot state-transition callers
-    can retry later. ``dedup=False`` sends every call, for events already one per transition.
-    ``email=False`` sends webhooks only."""
+    can retry later. ``dedup=False`` sends every call, for events already one per transition."""
     key = dedup_key or event
     now = time.time()
     with _alert_lock:
@@ -608,8 +620,7 @@ def _fire_alert_event(event, context, log_detail, dedup_key=None, dedup=True, em
             except Exception as exc:
                 logger.error("Failed to send %s webhook to %s (%s)",
                              event, safe_url_for_log(wh.get('url')), type(exc).__name__)
-        if email:
-            email_service.send_event_email(event, context)
+        email_service.send_event_email(event, context)
 
     thread = threading.Thread(target=_dispatch, daemon=True)
     thread.start()
@@ -659,23 +670,55 @@ def fire_feed_refresh_failed_event(slug, podcast_name, feed_url, error_message,
         dedup_key=f"{EVENT_FEED_REFRESH_FAILED}:{slug}")
 
 
+def _public_source(source_url):
+    """Scheme and host of an upstream source; empty for local feeds."""
+    return safe_url_for_log(source_url) if str(source_url).startswith('http') else ''
+
+
 def fire_feed_library_event(event, slug, podcast_name, feed_type, source_url,
-                            changed=None, previous_name=None, email=True):
+                            changed=None, previous_name=None):
     """Fire Feed Added, Feed Updated or Feed Removed. Never raises; undeduplicated."""
     context = {
         'slug': slug,
         'podcast_name': podcast_name,
         'feed_type': feed_type,
-        'feed_url': safe_url_for_log(source_url) if str(source_url).startswith('http') else '',
+        'feed_url': _public_source(source_url),
     }
     if changed is not None:
         context['changed'] = changed
     if previous_name is not None:
         context['previous_name'] = previous_name
     try:
-        return _fire_alert_event(event, context, f"slug={slug}", dedup=False, email=email)
+        return _fire_alert_event(event, context, f"slug={slug}", dedup=False)
     except Exception:
         logger.exception("Failed to fire %s event for %s", event, slug)
+        return False
+
+
+def fire_feeds_imported_event(source, feeds):
+    """Fire one Feeds Imported event for an import that created feeds. Never raises; undeduplicated.
+
+    ``feeds`` holds dicts with slug, podcast_name, feed_type and source_url. The list is capped
+    for the webhook payload; ``count`` is always the real total."""
+    if not feeds:
+        return False
+    context = {
+        'source': source,
+        'count': len(feeds),
+        'feeds': [{
+            'slug': f['slug'],
+            'podcast_name': f['podcast_name'],
+            'feed_type': f['feed_type'],
+            'feed_url': _public_source(f.get('source_url')),
+        } for f in feeds[:FEEDS_IMPORTED_MAX_LISTED]],
+    }
+    if len(feeds) > FEEDS_IMPORTED_MAX_LISTED:
+        context['truncated'] = True
+    try:
+        return _fire_alert_event(EVENT_FEEDS_IMPORTED, context, f"source={source}, count={len(feeds)}",
+                                 dedup=False)
+    except Exception:
+        logger.exception("Failed to fire %s event", EVENT_FEEDS_IMPORTED)
         return False
 
 
