@@ -251,6 +251,36 @@ def _fmt_feed_refresh_failed(ctx):
                            'detail.')
 
 
+def _feed_library_rows(ctx):
+    return [
+        ('Podcast', f"{_value(ctx.get('podcast_name'))} ({_value(ctx.get('slug'))})"),
+        ('Feed type', _value(ctx.get('feed_type'))),
+        ('Source', _value(ctx.get('feed_url'))),
+    ]
+
+
+def _fmt_feed_added(ctx):
+    subject = f"[MinusPod] Feed Added: {ctx.get('podcast_name', 'unknown')}"
+    rows = _feed_library_rows(ctx) + [('Timestamp', _display_timestamp(ctx))]
+    return subject, rows, None
+
+
+def _fmt_feed_updated(ctx):
+    subject = f"[MinusPod] Feed Updated: {ctx.get('podcast_name', 'unknown')}"
+    rows = _feed_library_rows(ctx)
+    rows.append(('Changed', ', '.join(ctx.get('changed') or []) or 'unknown'))
+    if ctx.get('previous_name'):
+        rows.append(('Previous name', _value(ctx.get('previous_name'))))
+    rows.append(('Timestamp', _display_timestamp(ctx)))
+    return subject, rows, None
+
+
+def _fmt_feed_removed(ctx):
+    subject = f"[MinusPod] Feed Removed: {ctx.get('podcast_name', 'unknown')}"
+    rows = _feed_library_rows(ctx) + [('Timestamp', _display_timestamp(ctx))]
+    return subject, rows, None
+
+
 def _fmt_feed_refresh_recovered(ctx):
     subject = f"[MinusPod] Feed Refresh Recovered: {ctx.get('podcast_name', 'unknown')}"
     rows = [
@@ -374,6 +404,9 @@ FORMATTERS = {
     'Rate Limit Structural': _fmt_rate_limit_structural,
     'Feed Refresh Failed': _fmt_feed_refresh_failed,
     'Feed Refresh Recovered': _fmt_feed_refresh_recovered,
+    'Feed Added': _fmt_feed_added,
+    'Feed Updated': _fmt_feed_updated,
+    'Feed Removed': _fmt_feed_removed,
     'Update Available': _fmt_update_available,
     'Cue Template Quiet': _fmt_cue_template_quiet,
     'Queue Held': _fmt_queue_held,

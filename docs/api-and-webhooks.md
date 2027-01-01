@@ -895,6 +895,9 @@ Webhooks fire an HTTP POST to configured URLs. A custom Jinja2 payload template 
 | `Rate Limit Structural` | A single detection-window request exceeds the provider's per-minute token cap (rate-limited to one per 5 minutes). Retrying will not help; the operator needs to shrink the detection window or move to a higher tier. |
 | `Feed Refresh Failed` | A feed's upstream RSS fetch fails 3 times in a row. One alert per feed per 5 minutes, with a shared burst cap so an outage that breaks every feed at once sends one alert rather than one per feed. |
 | `Feed Refresh Recovered` | A feed that had raised `Feed Refresh Failed` refreshes successfully again. One per recovery. |
+| `Feed Added` | A feed is added through the API, the UI, an OPML import, or a configuration import. Each added feed sends its own event. The built-in recents and one-offs feeds never fire it. Email is off by default, and imports send webhooks only. |
+| `Feed Updated` | A feed's title, description, or source URL changes through a feed edit. A settings-only edit and refresh bookkeeping do not fire it. `changed` lists what changed. Email is off by default. |
+| `Feed Removed` | A feed is deleted. The event fires after the delete completes, not while the delete waits for uploads to finish. Email is off by default. |
 | `Update Available` | The daily update check finds a newer release on the selected channel (`stable` or `edge`); fires once per version |
 | `Cue Template Quiet` | An enabled audio cue template on a `cue_only` feed has matched before but has zero above-threshold matches across the feed's last 5 telemetry-recorded episodes. Rate-limited to one alert per template per 5 minutes. |
 | `Queue Held` | A provider 429 with a reset time, or five consecutive 429s with no reset time, paused the queue (Queue Control > Rate-limit hold). One alert per pause; a later 429 that extends the pause is silent. |
@@ -919,7 +922,7 @@ Custom payload templates are Jinja2 strings rendered against these variables. Fo
 
 | Variable | Type | Description |
 |---|---|---|
-| `event` | string | `Episode Processed`, `Episode Awaiting Approval`, `Episode Pending Review`, `Episode Failed`, `Auth Failure`, `Limit Exceeded`, `Rate Limit Structural`, `Feed Refresh Failed`, `Feed Refresh Recovered`, `Update Available`, `Cue Template Quiet`, `Queue Held`, `Queue Resumed`, `Service Offline`, `Service Reachable`, `Failover Triggered`, or `Failover Cancelled` |
+| `event` | string | `Episode Processed`, `Episode Awaiting Approval`, `Episode Pending Review`, `Episode Failed`, `Auth Failure`, `Limit Exceeded`, `Rate Limit Structural`, `Feed Refresh Failed`, `Feed Refresh Recovered`, `Feed Added`, `Feed Updated`, `Feed Removed`, `Update Available`, `Cue Template Quiet`, `Queue Held`, `Queue Resumed`, `Service Offline`, `Service Reachable`, `Failover Triggered`, or `Failover Cancelled` |
 | `timestamp` | string | ISO 8601 UTC timestamp |
 | `timestamp_local` | string | ISO 8601 local timestamp with UTC offset, per the notification_timezone setting |
 | `podcast.name` | string | Podcast title (falls back to slug if unavailable) |
@@ -991,6 +994,20 @@ Custom payload templates are Jinja2 strings rendered against these variables. Fo
 | `feed_url` | string | Upstream feed scheme and host only; path, query, and credentials are dropped |
 | `error_message` | string | Error from the most recent fetch attempt |
 | `failure_count` | int | Consecutive failed refreshes when the alert fired |
+
+**Feed Added, Feed Updated, and Feed Removed events use a different payload:**
+
+| Variable | Type | Description |
+|---|---|---|
+| `event` | string | `Feed Added`, `Feed Updated`, or `Feed Removed` |
+| `timestamp` | string | ISO 8601 UTC timestamp |
+| `timestamp_local` | string | ISO 8601 local timestamp with UTC offset, per the notification_timezone setting |
+| `slug` | string | Feed slug |
+| `podcast_name` | string | Podcast title (falls back to the slug) |
+| `feed_type` | string | `subscribed`, `local`, or `youtube` |
+| `feed_url` | string | Upstream source scheme and host only; path, query, and credentials are dropped. Empty for local feeds |
+| `changed` | array | `Feed Updated` only. Any of `title`, `description`, and `source_url` |
+| `previous_name` | string | `Feed Updated` only, and only when `title` changed. The name before the change |
 
 **Update Available events use a different payload:**
 
@@ -1210,6 +1227,22 @@ When no custom template is configured, MinusPod sends these JSON payloads.
   "podcast_name": "My Podcast",
   "feed_url": "https://feeds.example.com",
   "failure_count": 3
+}
+```
+
+**Feed Updated:**
+
+```json
+{
+  "event": "Feed Updated",
+  "timestamp": "2026-04-12T00:15:42Z",
+  "timestamp_local": "2026-04-12T00:15:42+00:00",
+  "slug": "example-podcast",
+  "podcast_name": "Example Podcast",
+  "feed_type": "subscribed",
+  "feed_url": "https://example.com",
+  "changed": ["title"],
+  "previous_name": "Old Example Podcast"
 }
 ```
 

@@ -2050,11 +2050,25 @@ def apply_config(db, document, scope, selected_feeds, preview_token):
     warnings = _after_feed_commit(
         db, changed_feeds + added_feeds, priority_changes, refresh_slugs, mode_before)
     warnings.extend(sync_warnings)
+    _fire_feeds_added(db, added_feeds)
     if scope == 'everything':
         warnings.extend(_omitted_warnings(plan['listening']))
     warnings.extend(i.imported_off_warning for i in SYNC_INTEGRATIONS if settings.get(i.enabled_key) in (True, 'true'))
     return {'message': 'Configuration imported', 'addedFeeds': added_feeds,
             'updatedFeeds': changed_feeds, 'warnings': warnings}
+
+
+def _fire_feeds_added(db, slugs):
+    """Webhook-only Feed Added per imported feed, after the transaction commits."""
+    for slug in slugs:
+        if slug == ONEOFFS_SLUG:
+            continue
+        row = db.get_podcast_row(slug)
+        if row:
+            webhook_service.fire_feed_library_event(
+                webhook_service.EVENT_FEED_ADDED, slug,
+                row.get('title_override') or row.get('title') or slug,
+                row.get('feed_type') or 'subscribed', row.get('source_url'), email=False)
 
 
 def _after_feed_commit(db, slugs, priority_changes, refresh_slugs, mode_before):

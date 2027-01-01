@@ -33,6 +33,9 @@ EVENT_RATE_LIMIT_STRUCTURAL = 'Rate Limit Structural'
 EVENT_LIMIT_EXCEEDED = 'Limit Exceeded'
 EVENT_FEED_REFRESH_FAILED = 'Feed Refresh Failed'
 EVENT_FEED_REFRESH_RECOVERED = 'Feed Refresh Recovered'
+EVENT_FEED_ADDED = 'Feed Added'
+EVENT_FEED_UPDATED = 'Feed Updated'
+EVENT_FEED_REMOVED = 'Feed Removed'
 EVENT_UPDATE_AVAILABLE = 'Update Available'
 EVENT_CUE_TEMPLATE_QUIET = 'Cue Template Quiet'
 EVENT_QUEUE_HELD = 'Queue Held'
@@ -51,6 +54,9 @@ VALID_EVENTS = {
     EVENT_LIMIT_EXCEEDED,
     EVENT_FEED_REFRESH_FAILED,
     EVENT_FEED_REFRESH_RECOVERED,
+    EVENT_FEED_ADDED,
+    EVENT_FEED_UPDATED,
+    EVENT_FEED_REMOVED,
     EVENT_UPDATE_AVAILABLE,
     EVENT_CUE_TEMPLATE_QUIET,
     EVENT_QUEUE_HELD,
@@ -200,6 +206,26 @@ _ALERT_SAMPLE_CONTEXTS = {
         'podcast_name': 'My Podcast',
         'feed_url': 'https://feeds.example.com',
         'failure_count': 3,
+    },
+    EVENT_FEED_ADDED: {
+        'slug': 'my-podcast',
+        'podcast_name': 'My Podcast',
+        'feed_type': 'subscribed',
+        'feed_url': 'https://feeds.example.com',
+    },
+    EVENT_FEED_UPDATED: {
+        'slug': 'my-podcast',
+        'podcast_name': 'My Podcast',
+        'feed_type': 'subscribed',
+        'feed_url': 'https://feeds.example.com',
+        'changed': ['title'],
+        'previous_name': 'Old Podcast Name',
+    },
+    EVENT_FEED_REMOVED: {
+        'slug': 'my-podcast',
+        'podcast_name': 'My Podcast',
+        'feed_type': 'subscribed',
+        'feed_url': 'https://feeds.example.com',
     },
     EVENT_UPDATE_AVAILABLE: {
         'version': '2.74.0',
@@ -540,14 +566,15 @@ _ALERT_BURST_SECS = 60   # Cross-key cap when dedup_key is used
 _REDACTED_ALERT_FIELDS = ('error_message', 'reason', 'feed_url')
 
 
-def _fire_alert_event(event, context, log_detail, dedup_key=None, dedup=True):
+def _fire_alert_event(event, context, log_detail, dedup_key=None, dedup=True, email=True):
     """Dispatch an operator alert to webhooks and email with a 5-minute dedup per event, or per
     `dedup_key` when alerts for one event must not suppress each other (e.g. per-feed failures).
     Keyed alerts also share a short per-event burst cap so a systemic outage sends one alert,
     not one per feed. Email does not require a webhook: the thread always runs.
 
     Returns True when dispatched, False when suppressed, so one-shot state-transition callers
-    can retry later. ``dedup=False`` sends every call, for events already one per transition."""
+    can retry later. ``dedup=False`` sends every call, for events already one per transition.
+    ``email=False`` sends webhooks only."""
     key = dedup_key or event
     now = time.time()
     with _alert_lock:
@@ -581,7 +608,8 @@ def _fire_alert_event(event, context, log_detail, dedup_key=None, dedup=True):
             except Exception as exc:
                 logger.error("Failed to send %s webhook to %s (%s)",
                              event, safe_url_for_log(wh.get('url')), type(exc).__name__)
-        email_service.send_event_email(event, context)
+        if email:
+            email_service.send_event_email(event, context)
 
     thread = threading.Thread(target=_dispatch, daemon=True)
     thread.start()
@@ -629,6 +657,26 @@ def fire_feed_refresh_failed_event(slug, podcast_name, feed_url, error_message,
         'failure_count': failure_count,
     }, f"slug={slug}, failures={failure_count}",
         dedup_key=f"{EVENT_FEED_REFRESH_FAILED}:{slug}")
+
+
+def fire_feed_library_event(event, slug, podcast_name, feed_type, source_url,
+                            changed=None, previous_name=None, email=True):
+    """Fire Feed Added, Feed Updated or Feed Removed. Never raises; undeduplicated."""
+    context = {
+        'slug': slug,
+        'podcast_name': podcast_name,
+        'feed_type': feed_type,
+        'feed_url': safe_url_for_log(source_url) if str(source_url).startswith('http') else '',
+    }
+    if changed is not None:
+        context['changed'] = changed
+    if previous_name is not None:
+        context['previous_name'] = previous_name
+    try:
+        return _fire_alert_event(event, context, f"slug={slug}", dedup=False, email=email)
+    except Exception:
+        logger.exception("Failed to fire %s event for %s", event, slug)
+        return False
 
 
 def fire_feed_refresh_recovered_event(slug, podcast_name, feed_url, failure_count):
