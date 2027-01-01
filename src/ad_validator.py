@@ -44,6 +44,9 @@ from utils.markers import (
     covering_confirm,
     confirm_audio_changed,
     fresh_confirms,
+    false_positive_barriers,
+    false_positive_dismisses,
+    other_added_spans,
     user_confirms,
     EDGE_TOLERANCE,
     dai_core_bounds,
@@ -137,7 +140,7 @@ def _squash_spacing(text: str) -> str:
 
 
 def user_trimmed_keep_ranges(corrections: list[dict]) -> list[dict]:
-    """Return saved trim exclusions after newer approvals take precedence."""
+    """Return saved trim exclusions after newer approvals and other ads' added seconds take precedence."""
     protected = []
     newer_approvals = []
     for correction in corrections:
@@ -154,7 +157,8 @@ def user_trimmed_keep_ranges(corrections: list[dict]) -> list[dict]:
         if approved_start is not None and approved_end is not None and approved_end > approved_start:
             for lo, hi in ((start, min(end, approved_start)),
                            (max(start, approved_end), end)):
-                pieces = subtract_spans([(lo, hi)] if hi > lo else [], newer_approvals)
+                pieces = subtract_spans([(lo, hi)] if hi > lo else [],
+                                        [*newer_approvals, *other_added_spans(correction, corrections)])
                 protected.extend((a, b) for a, b in pieces)
             newer_approvals.append((approved_start, approved_end))
         else:
@@ -199,7 +203,8 @@ def restore_uncovered_confirmed_spans(ads_to_remove, all_ads, confirmed, false_p
     """Cut user-confirmed audio that no surviving marker covers."""
     claimed = [(ad['start'], ad['end']) for ad in ads_to_remove]
     fp_spans = [(fp['start'], fp['end']) for fp in false_positives or []]
-    barriers = ([(r['start'], r['end']) for r in trim_ranges or []] + fp_spans
+    barriers = ([(r['start'], r['end']) for r in trim_ranges or []]
+                + [(b['start'], b['end']) for b in false_positive_barriers(false_positives)]
                 + [(m['start'], m['end']) for m in all_ads
                    if is_keep_like(m.get('action_applied'))])
     restored = []
@@ -784,7 +789,10 @@ class AdValidator:
     def _overlaps_false_positive(self, start: float, end: float,
                                   overlap_threshold: float = CORRECTION_MATCH_MIN_COVERAGE) -> bool:
         """Check if a time range overlaps with any user-marked false positive."""
-        return self._overlaps_corrections(self.false_positive_corrections, start, end, overlap_threshold)
+        if not self.false_positive_corrections or end - start < 0.001:
+            return False
+        return any(false_positive_dismisses(fp, start, end, overlap_threshold)
+                   for fp in self.false_positive_corrections)
 
     def _matching_confirmed(self, start: float, end: float,
                             skip_auto_filed: bool = False) -> dict | None:
@@ -1958,7 +1966,7 @@ class AdValidator:
         """Cut what members measured; only the estimate's unmeasured remainder stays held."""
         out = []
         barriers = [(c['start'], c['end']) for c in (
-            *self.false_positive_corrections,
+            *false_positive_barriers(self.false_positive_corrections),
             *self._trim_ranges)]
         for ad in ads:
             # Without recorded members the whole span is the estimate; a pass-two

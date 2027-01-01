@@ -10,7 +10,7 @@ from database.podcasts import is_youtube_feed
 from cancel import ProcessingCancelled, ProcessingHardTimeout, _check_cancel
 
 from utils.audio import get_audio_codec
-from utils.markers import (EDGE_TOLERANCE, clip_merge_spans, confirm_audio_changed, covering_confirm, finalize_holds,
+from utils.markers import (false_positive_barriers, EDGE_TOLERANCE, clip_merge_spans, confirm_audio_changed, covering_confirm, finalize_holds,
                            fresh_confirms, held_review_window, is_auto_closed,
                            parse_ad_markers, recut_hold_stands,
                            reject_barriers, reviewer_reject_stands,
@@ -595,7 +595,7 @@ def _recut_episode(slug, episode_id, episode_title, podcast_name,
             result = local_audio_processor.process_episode(
                 work_path, audio_segments,
                 **verify._render_barriers(
-                    [*keep_ads, *trim_ranges, *corrections[0], *reject_spans],
+                    [*keep_ads, *trim_ranges, *false_positive_barriers(corrections[0]), *reject_spans],
                     all_ads_with_validation, ads_to_remove))
         if not result:
             raise Exception("FFMPEG processing failed during recut")

@@ -999,7 +999,7 @@ class PatternMixin:
         """
         conn = self.get_connection()
         cursor = conn.execute(
-            """SELECT original_bounds FROM pattern_corrections
+            """SELECT id, original_bounds FROM pattern_corrections
                WHERE podcast_id = ? AND episode_id = ?
                  AND correction_type = 'false_positive'""",
             (podcast_id, episode_id)
@@ -1008,6 +1008,7 @@ class PatternMixin:
         for row in cursor.fetchall():
             bounds = _parse_bounds(row['original_bounds'])
             if bounds:
+                bounds['id'] = row['id']
                 results.append(bounds)
         return results
 
@@ -1021,7 +1022,7 @@ class PatternMixin:
         """
         conn = self.get_connection()
         cursor = conn.execute(
-            """SELECT correction_type, original_bounds, corrected_bounds,
+            """SELECT id, correction_type, original_bounds, corrected_bounds,
                       origin, source_hold_reason, hold_id, audio_duration
                FROM pattern_corrections
                WHERE podcast_id = ? AND episode_id = ?
@@ -1039,6 +1040,7 @@ class PatternMixin:
                     continue
                 if confirmed_span:
                     bounds['confirmed_span'] = confirmed_span
+                bounds['id'] = row['id']
                 bounds['correction_type'] = row['correction_type']
                 if row['audio_duration'] is not None:
                     bounds['audio_duration'] = row['audio_duration']

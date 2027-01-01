@@ -242,6 +242,55 @@ def reject_barriers(markers: list[dict], confirmed: list[dict]) -> list[dict]:
                                          [(s['start'], s['end']) for s in user])]
 
 
+def added_spans(corr: dict) -> list[tuple[float, float]]:
+    """The seconds a user's adjustment approved outside the ad's detected bounds."""
+    span = corr.get('confirmed_span')
+    if not isinstance(span, dict):
+        return []
+    bounds = [finite_number(v) for v in (span.get('start'), span.get('end'),
+                                         corr.get('start'), corr.get('end'))]
+    if None in bounds:
+        return []
+    lo, hi, start, end = bounds
+    return subtract_spans([(lo, hi)] if hi > lo else [], [(start, end)])
+
+
+def other_added_spans(corr: dict, confirmed: list[dict]) -> list[tuple[float, float]]:
+    """Seconds added by user adjustments other than corr, whichever was saved last."""
+    return [s for c in user_confirms(confirmed) if c is not corr for s in added_spans(c)]
+
+
+def release_false_positives(false_positives: list[dict] | None, confirmed: list[dict] | None) -> list[dict]:
+    """False positives tagged with 'released': seconds a user adjustment added to another ad.
+
+    A false positive saved after the adjustment that lies wholly inside the added seconds keeps them."""
+    adjustments = [(c.get('id'), added) for c in user_confirms(confirmed) if (added := added_spans(c))]
+    out = []
+    for fp in false_positives or []:
+        released = []
+        for adj_id, added in adjustments:
+            later = isinstance(fp.get('id'), int) and isinstance(adj_id, int) and fp['id'] > adj_id
+            for lo, hi in added:
+                if later and lo <= fp['start'] and fp['end'] <= hi:
+                    continue
+                if min(hi, fp['end']) > max(lo, fp['start']):
+                    released.append((max(lo, fp['start']), min(hi, fp['end'])))
+        out.append({**fp, 'released': [list(r) for r in merge_runs(released)]} if released else fp)
+    return out
+
+
+def false_positive_barriers(false_positives: list[dict] | None) -> list[dict]:
+    """Audio each false positive keeps out of the cut: its span minus the seconds released to an adjustment."""
+    return [{'start': lo, 'end': hi} for fp in false_positives or []
+            for lo, hi in subtract_spans([(fp['start'], fp['end'])], fp.get('released') or [])]
+
+
+def false_positive_dismisses(fp: dict, start: float, end: float, threshold: float) -> bool:
+    """Whether a false positive dismisses a marker: covers it and the marker is not only released seconds."""
+    return (overlap_ratio(fp['start'], fp['end'], start, end) >= threshold
+            and bool(subtract_spans([(start, end)], fp.get('released') or [])))
+
+
 # Holds the operator opted a feed into (cue gating, cue-only safety); closing them would undo that choice.
 NEVER_CLOSE_HOLD_REASONS = frozenset({
     HOLD_REASON_NO_CUE, HOLD_REASON_CUE_TEMPLATE_UNPROVEN, HOLD_REASON_CUE_LOW_CONFIDENCE,
