@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
-import { createBrowserRouter, Outlet, Navigate, redirect, useBlocker, type RouteObject } from 'react-router';
+import { createBrowserRouter, Outlet, Navigate, redirect, useBlocker, useMatch, type RouteObject } from 'react-router';
 import { captureDialogTrigger, ConfirmModal } from './components/Modal';
 import { hasUnsavedChanges, useAnyUnsavedChanges } from './hooks/useUnsavedChanges';
 import { useAppUpdate } from './utils/appUpdate';
@@ -67,14 +67,16 @@ export function SetupGate({ children }: { children: ReactNode }) {
   return <SetupStepsGate>{children}</SetupStepsGate>;
 }
 
-function RootLayout() {
+export function RootLayout() {
   const dirty = useAnyUnsavedChanges();
   const update = useAppUpdate();
   const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && currentLocation.pathname !== nextLocation.pathname);
+  const onLoginPage = useMatch('/login') !== null;
   return (
     <SetupGate>
       <div onClickCapture={captureDialogTrigger} onKeyDownCapture={captureDialogTrigger}>
-        <GlobalStatusBar />
+        {/* Its poll loop ends at the first 401, so mount it only once the user is past the sign-in page. */}
+        {!onLoginPage && <GlobalStatusBar />}
         <div style={{ height: 'var(--status-bar-height, 0px)' }} aria-hidden="true" />
         {update && <div role="status" className="bg-card border-b border-border p-3 flex flex-wrap items-center justify-center gap-3">
           <p className="text-sm">{dirty ? 'Update ready. Save your changes before reloading.' : 'An app update is ready.'}</p>
