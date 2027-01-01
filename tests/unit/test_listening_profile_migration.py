@@ -339,6 +339,38 @@ def test_a_failed_copy_rolls_everything_back_and_a_later_run_succeeds(tmp_path, 
     assert not [r[0] for r in db.get_connection().execute("SELECT name FROM sqlite_master WHERE name LIKE 'listening%_new'")]
 
 
+class _ShortCopy:
+    """A connection that copies only one row when a table is copied, so the row count check sees a real mismatch."""
+
+    def __init__(self, conn, table):
+        self._conn, self._table = conn, table
+
+    def execute(self, sql, *args):
+        if sql.startswith(f"INSERT INTO {self._table}_new"):
+            sql += " LIMIT 1"
+        return self._conn.execute(sql, *args)
+
+
+def test_a_copy_that_loses_rows_fails_the_row_count_check_and_changes_nothing(tmp_path, monkeypatch):
+    before = _make_old(tmp_path)
+    original = Database._copy_listening_table
+
+    def short(self, conn, table, profile_id):
+        return original(self, _ShortCopy(conn, table) if table == 'listening_statistics' else conn, table, profile_id)
+
+    monkeypatch.setattr(Database, '_copy_listening_table', short)
+    with pytest.raises(RuntimeError, match=r'listening_statistics: copied 1 of 2 rows'):
+        Database(data_dir=str(tmp_path))
+    _reset()
+    raw = sqlite3.connect(str(tmp_path / 'podcast.db'))
+    raw.row_factory = sqlite3.Row
+    assert 'profile_id' not in [r['name'] for r in raw.execute('PRAGMA table_info(listening_progress)')]
+    assert _snapshot(raw) == before
+    assert not [r[0] for r in raw.execute("SELECT name FROM sqlite_master WHERE name LIKE 'listening%_new'")]
+    assert raw.execute("SELECT 1 FROM schema_migrations WHERE name = ?", (GATE,)).fetchone() is None
+    raw.close()
+
+
 def test_a_failed_backup_changes_nothing(tmp_path, monkeypatch):
     before = _make_old(tmp_path)
 
