@@ -1,0 +1,6 @@
+"""The client API: device-token routes under /api/v1/client."""
+from flask import Blueprint
+
+client = Blueprint('client', __name__, url_prefix='/api/v1/client')
+
+from client_api import auth, routes  # noqa: E402,F401  (register the hook and the routes)

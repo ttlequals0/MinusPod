@@ -110,6 +110,12 @@ def test_allowlist_is_exactly_the_feed_endpoints():
     assert FEED_LISTENER_ENDPOINTS - {'api.get_artwork'} <= PUBLIC_FEED_ENDPOINTS
 
 
+def test_client_endpoints_are_never_allowlisted():
+    client_endpoints = {rule.endpoint for rule in app.url_map.iter_rules() if rule.endpoint.startswith('client.')}
+    assert client_endpoints >= {'client.ping', 'client.pair_claim', 'client.me'}
+    assert not client_endpoints & FEED_LISTENER_ENDPOINTS
+
+
 def test_every_rule_is_blocked_unless_allowlisted_get_head(feed_client):
     checked = 0
     for rule in app.url_map.iter_rules():
@@ -126,7 +132,8 @@ def test_every_rule_is_blocked_unless_allowlisted_get_head(feed_client):
 
 @pytest.mark.parametrize('method,path', [
     ('GET', '/ui/'), ('GET', '/ui'), ('GET', '/'), ('POST', '/api/v1/auth/login'),
-    ('GET', '/api/v1/health'), ('GET', '/health'), ('POST', '/api/v1/feeds/x/artwork'),
+    ('GET', '/api/v1/health'), ('GET', '/health'), ('GET', '/api/v1/client/ping'), ('GET', '/api/v1/client/me'),
+    ('POST', '/api/v1/client/pair/claim'), ('GET', '/api/v1/client/capabilities'), ('POST', '/api/v1/feeds/x/artwork'),
     ('GET', '/opml/modified.opml'), ('GET', '/opml/original.opml?key=' + 'e' * 64),
     ('GET', '/static/ui/index.html'), ('GET', '/no/such/path'), ('GET', '/favicon.ico'),
     ('GET', '/api/v1/feeds/x/episodes/not-a-valid-id'),

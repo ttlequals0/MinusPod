@@ -612,9 +612,11 @@ from api import api as api_blueprint, init_limiter, limiter, register_api_routin
 from api.auth_state import (
     announce_generated_setup_token, cookie_auth, ensure_generated_setup_token, load_request_auth, session_cookie_secure,
 )
+from client_api import client as client_blueprint
 from main_app.session_interface import IdleExpiryCookieSessionInterface
 app.session_interface = IdleExpiryCookieSessionInterface()
 app.register_blueprint(api_blueprint)
+app.register_blueprint(client_blueprint)
 register_api_routing_errors(app)
 
 
@@ -642,7 +644,7 @@ def _check_session():
     """Reset this request's auth state and mark it for one check on first use; anonymous pages read no settings."""
     # Public feed endpoints never read the session, so their responses stay cacheable.
     load_request_auth(
-        check=request.endpoint not in SESSIONLESS_ENDPOINTS and not is_feed_listener_request())
+        check=not is_sessionless_request() and not is_feed_listener_request())
 
 
 @app.before_request
@@ -694,8 +696,8 @@ def _apply_csrf_cookie(response):
     """
     from flask import request
     from api.csrf import apply_csrf_cookie
-    from main_app.routes import SESSIONLESS_ENDPOINTS
-    if request.endpoint in SESSIONLESS_ENDPOINTS or is_feed_listener_request():
+    from main_app.routes import is_sessionless_request
+    if is_sessionless_request() or is_feed_listener_request():
         return response
     cookie_secure = app.config.get('SESSION_COOKIE_SECURE', True)
     state = cookie_auth()
@@ -745,7 +747,7 @@ def _apply_security_headers(response):
 
 # Register routes from routes module
 from main_app.feed_auth import refuse_unkeyed_feed_request
-from main_app.routes import FEED_LISTENER_ENDPOINTS, SESSIONLESS_ENDPOINTS, register_routes
+from main_app.routes import FEED_LISTENER_ENDPOINTS, is_sessionless_request, register_routes
 register_routes(app)
 limiter.exempt(app.view_functions['serve_ui'])
 

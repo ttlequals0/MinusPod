@@ -85,6 +85,8 @@ tags:
     description: >-
       Provider failover (#806): state of the LLM A/B and transcriber
       failover targets, manual trigger/cancel, and on-demand health probes.
+  - name: Client
+    description: The client path, /api/v1/client. A device token is required on every route except ping and the pairing claim.
 
 paths:
   /auth/status:
@@ -18031,6 +18033,137 @@ paths:
                           Count per unused_reason across outcome='none' cues
                           (e.g. covered, out_of_reach, unpaired).
 
+  /client/ping:
+    get:
+      tags: [Client]
+      operationId: clientPing
+      summary: Check that an address reaches a MinusPod server
+      description: Requires no token. Returns exactly three fields. Rate limited per IP address.
+      security: []
+      responses:
+        '200':
+          description: The server responded.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientPing' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /client/pair/claim:
+    post:
+      tags: [Client]
+      operationId: clientPairClaim
+      summary: Exchange a pairing code for a device token
+      description: Requires no token. Rate limited to 10 per minute per IP address. A device that claims again with the same deviceId replaces its previous token.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PairClaimRequest' }
+      responses:
+        '201':
+          description: Paired. The token and the feed key are returned once.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PairClaimResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403':
+          description: "The claim failed. code is pairing_failed (unknown username, incorrect PIN, or unknown QR token), code_expired, or code_void."
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientError' }
+        '409':
+          description: The profile is at its device limit. code is limit_reached.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /client/me:
+    get:
+      tags: [Client]
+      operationId: clientMe
+      summary: The profile and the device of this token
+      security: [{ deviceToken: [] }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientMe' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+
+  /client/me/devices:
+    get:
+      tags: [Client]
+      operationId: clientListDevices
+      summary: The devices and gPodder apps of this profile
+      security: [{ deviceToken: [] }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [devices]
+                properties:
+                  devices: { type: array, items: { $ref: '#/components/schemas/Device' } }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+
+  /client/me/devices/{deviceId}:
+    delete:
+      tags: [Client]
+      operationId: clientRemoveDevice
+      summary: Remove one device of this profile
+      description: Revokes its token and its feed key, and voids a live pairing code that the device created. A device can remove itself, which signs it out. Synced data remains.
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/deviceId' }
+        - { name: withPaired, in: query, required: false, schema: { type: boolean, default: false }, description: 'Also remove the devices that this device paired.' }
+      responses:
+        '200':
+          description: Removed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [removed, pairedDevices]
+                properties:
+                  removed: { type: integer, minimum: 1 }
+                  pairedDevices: { type: array, description: 'Devices that this device paired and that are still active.', items: { $ref: '#/components/schemas/Device' } }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /client/me/pairing:
+    post:
+      tags: [Client]
+      operationId: clientStartPairing
+      summary: Create a pairing code for this profile
+      description: Voids the profile's previous code. The new device is recorded as paired by this device.
+      security: [{ deviceToken: [] }]
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PairingCode' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+
+  /client/capabilities:
+    get:
+      tags: [Client]
+      operationId: clientCapabilities
+      summary: Versions, enabled features, and limits
+      security: [{ deviceToken: [] }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientCapabilities' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+
 security:
   - sessionCookie: []
   - bearerToken: []
@@ -18061,6 +18194,10 @@ components:
         configuration and download encrypted database backups; an unencrypted backup is 403. An unknown, revoked or
         malformed ``mp_`` token is a 401 and counts toward a token lockout kept apart
         from the sign-in lockout.
+    deviceToken:
+      type: http
+      scheme: bearer
+      description: 'A device token from the pairing claim, sent as Authorization Bearer mpd_... Valid on the client path only. An API token is rejected there, and a device token is rejected on the admin API.'
 
   parameters:
     correction_id:
@@ -18146,6 +18283,8 @@ components:
       schema:
         type: string
         example: 550e8400-e29b-41d4-a716-446655440000
+
+    deviceId: { name: deviceId, in: path, required: true, schema: { type: string, minLength: 1, maxLength: 64 } }
 
   schemas:
     DatabaseCheckpointResult:
@@ -27934,6 +28073,177 @@ components:
               minimum: 1
               description: The same wait as the Retry-After header, in whole seconds.
 
+    ClientErrorCode:
+      type: string
+      enum:
+        - invalid_token
+        - pairing_failed
+        - code_expired
+        - code_void
+        - device_mismatch
+        - limit_reached
+        - daily_request_limit
+        - poke_host_not_allowed
+        - original_not_retained
+        - feature_disabled
+        - unknown_show
+        - unknown_episode
+
+    ClientError:
+      allOf:
+        - { $ref: '#/components/schemas/Error' }
+        - type: object
+          properties:
+            code: { $ref: '#/components/schemas/ClientErrorCode' }
+            resetAt: { type: integer, minimum: 0, description: 'Present with daily_request_limit.' }
+
+    Username: { type: string, pattern: '^[a-z0-9._-]{5,32}$', description: 'Unique on the server. Compared without regard to case.', example: owner }
+
+    ClientPing:
+      type: object
+      additionalProperties: false
+      required: [serverId, contractVersion, pairingAvailable]
+      properties:
+        serverId: { type: string, format: uuid }
+        contractVersion: { type: integer, minimum: 1, example: 1 }
+        pairingAvailable: { type: boolean, description: 'One value for the entire server.' }
+
+    PairClaimRequest:
+      type: object
+      description: Either username and pin, or qrToken.
+      required: [deviceId, deviceName, appId]
+      properties:
+        username: { $ref: '#/components/schemas/Username' }
+        pin: { type: string, pattern: '^[0-9]{6}$' }
+        qrToken: { type: string, minLength: 43, maxLength: 43 }
+        deviceId: { type: string, minLength: 1, maxLength: 64, description: 'The stable ID that the device sends as deviceId in listening sync.' }
+        deviceName: { type: string, minLength: 1, maxLength: 64, example: Pixel 9 }
+        appId: { type: string, minLength: 1, maxLength: 128, example: app.example.player }
+        appVersion: { type: string, maxLength: 32 }
+
+    PairClaimResponse:
+      type: object
+      required: [deviceToken, feedKey, profile, device, server, addresses]
+      properties:
+        deviceToken: { type: string, pattern: '^mpd_[A-Za-z0-9_-]{43}$' }
+        feedKey: { type: string, description: 'The device feed key, for the key parameter of the feed routes.' }
+        profile: { $ref: '#/components/schemas/Profile' }
+        device: { $ref: '#/components/schemas/Device' }
+        server: { $ref: '#/components/schemas/ServerIdentity' }
+        addresses: { $ref: '#/components/schemas/AddressList' }
+
+    PairingCode:
+      type: object
+      required: [username, pin, qrPayload, expiresAt]
+      properties:
+        username: { $ref: '#/components/schemas/Username' }
+        pin: { type: string, pattern: '^[0-9]{6}$' }
+        qrPayload: { $ref: '#/components/schemas/QrPayload' }
+        expiresAt: { type: integer, minimum: 0 }
+
+    QrPayload:
+      type: object
+      description: The JSON that the QR code contains. It never contains the PIN.
+      required: [v, serverId, addresses, qrToken]
+      properties:
+        v: { type: integer, const: 1 }
+        serverId: { type: string, format: uuid }
+        addresses: { $ref: '#/components/schemas/AddressList' }
+        qrToken: { type: string, minLength: 43, maxLength: 43 }
+
+    AddressList:
+      type: array
+      description: In order of preference. A client uses the first address that responds to ping with the same serverId. The serverId is a consistency check and is not authentication, so an address outside the loopback and private ranges must use https, and the server rejects one that does not.
+      items: { type: string, format: uri, example: 'https://minuspod.example.net:8020' }
+
+    ServerIdentity:
+      type: object
+      required: [serverId, name]
+      properties:
+        serverId: { type: string, format: uuid }
+        name: { type: string, example: MinusPod }
+
+    Profile:
+      type: object
+      required: [id, username, displayName, createdAt]
+      properties:
+        id: { type: integer, minimum: 1 }
+        username: { $ref: '#/components/schemas/Username' }
+        displayName: { type: string }
+        createdAt: { type: integer, minimum: 0 }
+        deviceCount: { type: integer, minimum: 0, description: 'Present on the admin API.' }
+
+    Device:
+      type: object
+      required: [deviceId, type, name, createdAt, lastSeenAt, pairedBy]
+      properties:
+        deviceId: { type: string }
+        type: { type: string, enum: [device, gpodder_app] }
+        name: { type: string }
+        appId: { type: [string, 'null'] }
+        appVersion: { type: [string, 'null'] }
+        tokenPrefix: { type: [string, 'null'], description: 'The first characters of the token, for display.' }
+        createdAt: { type: integer, minimum: 0 }
+        lastSeenAt: { type: [integer, 'null'], minimum: 0, description: 'Refreshed at most every 5 minutes.' }
+        current: { type: boolean, description: 'True for the device that made the request.' }
+        pairedBy:
+          type: object
+          required: [source]
+          properties:
+            source: { type: string, enum: [web_ui, device, migration] }
+            deviceId: { type: [string, 'null'], description: 'The device that paired this one, when source is device.' }
+            deviceName: { type: [string, 'null'] }
+        poke:
+          type: [object, 'null']
+          properties:
+            type: { type: string, enum: [webpush, plain] }
+            host: { type: string }
+
+    ClientMe:
+      type: object
+      required: [profile, device, server, addresses]
+      properties:
+        profile: { $ref: '#/components/schemas/Profile' }
+        device: { $ref: '#/components/schemas/Device' }
+        server: { $ref: '#/components/schemas/ServerIdentity' }
+        addresses: { $ref: '#/components/schemas/AddressList' }
+
+    ClientCapabilities:
+      type: object
+      required: [serverVersion, contractVersion, stable, server, features, limits, relayMarkers]
+      properties:
+        serverVersion: { type: string, example: 3.0.0 }
+        contractVersion: { type: integer, minimum: 1 }
+        stable: { type: boolean }
+        server: { $ref: '#/components/schemas/ServerIdentity' }
+        features:
+          type: object
+          required: [streaming, sessions, directFeeds, feedbackMode, poke, gpodder]
+          properties:
+            streaming: { type: boolean }
+            sessions: { type: boolean }
+            directFeeds: { type: boolean }
+            feedbackMode: { type: string, enum: [review, direct] }
+            sponsorBlockVotes: { type: boolean }
+            poke: { type: array, items: { type: string, enum: [webpush, plain] } }
+            vapidPublicKey: { type: [string, 'null'], description: 'For a webpush subscription.' }
+            gpodder: { type: boolean }
+            deviceCanAddProcessedShow: { type: boolean }
+        limits:
+          type: object
+          required: [syncItemsPerRequest, devicesPerProfile, sessionsPerProfile, itemsPerProfile, itemBytesPerProfile, statisticsRowsPerProfile, eventRetentionDays, latestPerRequest, requestsPerDay]
+          properties:
+            syncItemsPerRequest: { type: integer, const: 500 }
+            devicesPerProfile: { type: integer }
+            sessionsPerProfile: { type: integer }
+            itemsPerProfile: { type: integer }
+            itemBytesPerProfile: { type: integer }
+            statisticsRowsPerProfile: { type: integer }
+            eventRetentionDays: { type: integer }
+            latestPerRequest: { type: integer }
+            requestsPerDay: { type: integer }
+        relayMarkers: { type: array, items: { type: string }, example: [offline, limited, timeout, origin_error, expired, unknown_token] }
+
   headers:
     RetryAfter:
       description: Whole seconds to wait before trying again, at least 1.
@@ -28015,3 +28325,9 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/RateLimitError'
+
+    ClientUnauthorized:
+      description: No device token, or one that is unknown or revoked. code is invalid_token.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ClientError' }

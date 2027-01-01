@@ -209,6 +209,14 @@ PAIRING_PAGE_ENDPOINTS = frozenset({'serve_pair_page', 'serve_pair_asset'})
 PAIR_PAGE_DIR = Path(__file__).parent / 'pair_page'
 PAIR_PAGE_ASSETS = frozenset({'pair.js', 'pair.css'})
 SESSIONLESS_ENDPOINTS = PUBLIC_FEED_ENDPOINTS | PAIRING_PAGE_ENDPOINTS
+# The client blueprint as a whole: a route added to it later is sessionless without being listed.
+SESSIONLESS_BLUEPRINTS = frozenset({'client'})
+
+
+def is_sessionless_request() -> bool:
+    """True when this request reads no session and gets no session or CSRF cookie."""
+    return request.endpoint in SESSIONLESS_ENDPOINTS or request.blueprint in SESSIONLESS_BLUEPRINTS
+
 
 # The only endpoints reachable on the feed-only listener (GET/HEAD); a new route is blocked there by default.
 FEED_LISTENER_ENDPOINTS = (

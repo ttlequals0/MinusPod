@@ -211,8 +211,11 @@ def _spec_paths_with_json_200(method, prefix=''):
     return paths
 
 
-# Routes with their own conformance tests below (they need a generated original)
-OWN_TESTS = {'/feeds/{slug}/episodes/{episode_id}/peaks', '/streaming/streams'}
+# Routes with their own conformance tests (a generated original, or a device token)
+OWN_TESTS = {
+    '/feeds/{slug}/episodes/{episode_id}/peaks', '/streaming/streams',
+    '/client/ping', '/client/me', '/client/me/devices', '/client/capabilities',
+}
 
 UNCOVERED = {
     '/feeds/{slug}/episodes/{episode_id}/runs/{run_number}/log': 'needs a recorded processing run',
