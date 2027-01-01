@@ -14,7 +14,7 @@ from config import (
 )
 from pattern_cleanup import auto_review_can_run
 from text_pattern_matcher import TextPatternMatcher, max_read_length
-from pattern_variants import merge_variants, variants_for_pattern
+from pattern_variants import derive_intro_outro, merge_variants, variants_for_pattern
 from utils.pattern_merge import is_own, merge_refusal, merged_source
 from utils.constants import (
     canonical_sponsor,
@@ -24,7 +24,7 @@ from utils.constants import (
     LEARNING_LONG_DURATION_THRESHOLD,
     sanitize_sponsor_label,
 )
-from utils.text import extract_text_from_segments
+from utils.text import collapse_whitespace, extract_text_from_segments, extract_timed_spans_in_range
 from utils.pattern_scope import network_for_network_scope, pattern_passes_scope
 from utils.platform_hosts import enclosure_urls, platform_for_urls
 from utils.time import parse_iso_utc
@@ -93,6 +93,31 @@ def _splice_suffix(text: str, suffix: str) -> tuple[str, bool]:
     if not stripped.lower().endswith(suffix.lower()):
         return text, False
     return stripped[:-len(suffix)].rstrip(), True
+
+
+def _trimmed_text(transcript: str, start: float, end: float) -> str:
+    """Text of the lines that lie more than half inside the trimmed-off [start, end] seconds.
+
+    A line that only touches or slightly overlaps the range belongs to the text that stays.
+    """
+    return ' '.join(
+        span['text'] for span in extract_timed_spans_in_range(transcript, start, end)
+        if min(span['end'], end) - max(span['start'], start) > (span['end'] - span['start']) / 2
+    )
+
+
+def _replace_trimmed_variants(variants: list, trimmed: str, splice, derived: list[str]) -> list:
+    """Swap the variants that hold trimmed-off text for the ones derived from the text that stays.
+
+    A variant is replaced when it lies inside `trimmed`, or when `splice` finds `trimmed` at its
+    outer edge. Others were sampled from other reads and are kept.
+    """
+    trimmed_folded = collapse_whitespace(trimmed).lower()
+    kept = [v for v in variants
+            if collapse_whitespace(v).lower() not in trimmed_folded and not splice(v, trimmed)[1]]
+    if len(kept) == len(variants):
+        return variants
+    return kept + [phrase for phrase in derived if phrase not in kept]
 
 
 def _side_count(data, field):
@@ -939,11 +964,10 @@ class PatternService:
         which would fit the template to one episode's transcription and risk
         breaking matches on episodes with the cleaner version.
 
-        intro_variants / outro_variants get the same treatment. Community
-        patterns are never rewritten. Returns True when the pattern changed.
+        An intro or outro variant from a removed slice is replaced with one
+        derived from the trimmed template. Community patterns are never
+        rewritten. Returns True when the pattern changed.
         """
-        from utils.text import extract_text_in_range
-
         if not self.db or not transcript:
             return False
 
@@ -962,8 +986,8 @@ class PatternService:
         if not old_text:
             return False
 
-        head_trim = (extract_text_in_range(transcript, original_start, new_start) or '').strip()
-        tail_trim = (extract_text_in_range(transcript, new_end, original_end) or '').strip()
+        head_trim = _trimmed_text(transcript, original_start, new_start)
+        tail_trim = _trimmed_text(transcript, new_end, original_end)
 
         new_template, head_applied = _splice_prefix(old_text, head_trim)
         new_template, tail_applied = _splice_suffix(new_template, tail_trim)
@@ -992,13 +1016,11 @@ class PatternService:
         except (TypeError, ValueError):
             outro_variants = []
 
-        # Mirror the head/tail trim onto the variant arrays. Variants that
-        # don't share the trimmed prefix/suffix were independent samples;
-        # leave them alone.
-        if head_applied and head_trim:
-            intro_variants = [_splice_prefix(v, head_trim)[0] for v in intro_variants]
-        if tail_applied and tail_trim:
-            outro_variants = [_splice_suffix(v, tail_trim)[0] for v in outro_variants]
+        derived_intro, derived_outro = derive_intro_outro(new_template)
+        if head_applied:
+            intro_variants = _replace_trimmed_variants(intro_variants, head_trim, _splice_prefix, derived_intro)
+        if tail_applied:
+            outro_variants = _replace_trimmed_variants(outro_variants, tail_trim, _splice_suffix, derived_outro)
 
         self.db.update_ad_pattern(
             pattern_id,
