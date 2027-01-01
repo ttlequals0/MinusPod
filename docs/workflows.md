@@ -9,23 +9,26 @@ behind each stage, see [How It Works](how-it-works.md).
 
 ## Contents
 
-- [The job](#the-job)
-- [How work arrives](#how-work-arrives)
-- [The Whisper pool](#the-whisper-pool)
-- [The standard pipeline](#the-standard-pipeline)
-- [Running without an LLM](#running-without-an-llm)
-- [The YouTube pipeline](#the-youtube-pipeline)
-- [Five kinds of evidence, five outcomes](#five-kinds-of-evidence-five-outcomes)
-- [Processing modes](#processing-modes)
-- [Re-running an episode](#re-running-an-episode)
-- [Learning loop](#learning-loop)
-- [When something breaks](#when-something-breaks)
+| Section | What it shows |
+|---|---|
+| [The job](#the-job) | How an episode shrinks from published audio to served audio |
+| [How work arrives](#how-work-arrives) | Polling, announcements, and on-demand play entering one queue |
+| [The Whisper pool](#the-whisper-pool) | Concurrent remote Whisper transcription before the pipeline |
+| [Streaming JIT](#streaming-jit) | On-demand chunked streaming on the stream lane, followed by a full run |
+| [The standard pipeline](#the-standard-pipeline) | All 11 stages from download through published RSS feed |
+| [Running without an LLM](#running-without-an-llm) | What still runs when the LLM provider is set to None |
+| [The YouTube pipeline](#the-youtube-pipeline) | Discovery, the SponsorBlock gate, early pattern pass, fallback, watch window, and recuts |
+| [Five kinds of evidence, five outcomes](#five-kinds-of-evidence-five-outcomes) | Free hints, paid model calls, System One batching, and gate outcomes |
+| [Processing modes](#processing-modes) | The five per-feed presets, stage matrix, and pass-through streaming |
+| [Re-running an episode](#re-running-an-episode) | Which stages each re-run action runs, reuses, or skips |
+| [Learning loop](#learning-loop) | How detections become free patterns across show, network, and global scope |
+| [When something breaks](#when-something-breaks) | Partial cuts, offline queuing, held markers, and hard failures |
 
 ## The job
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/wf-overview-dark.svg">
-  <img alt="A published episode with pre-roll, mid-roll and post-roll ads, and the shorter file MinusPod serves in its place" src="images/wf-overview-light.svg">
+  <img alt="A published episode with pre-roll, mid-roll, and post-roll ads, and the shorter file MinusPod serves in its place" src="images/wf-overview-light.svg">
 </picture>
 
 The listener subscribes to a MinusPod address once. Everything below happens
@@ -37,7 +40,7 @@ behind that address.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/wf-arrival-dark.svg">
-  <img alt="Scheduled poll, publisher announcement and listener playback all feed one queue that processes a single episode at a time" src="images/wf-arrival-light.svg">
+  <img alt="Scheduled poll, publisher announcement, and listener playback all feed one queue that processes a single episode at a time" src="images/wf-arrival-light.svg">
 </picture>
 
 ---
@@ -65,7 +68,23 @@ the setting indicates because the local model runs in a single helper process.
 
 Whatever the backend, only the background leader worker runs episodes. A
 reprocess or play request that reaches another gunicorn worker is queued, and
-the leader's dispatcher picks it up on its next pass, within 30 s.
+the leader's dispatcher picks it up on its next pass, within 30 seconds.
+
+---
+
+## Streaming JIT
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/wf-streaming-dark.svg">
+  <img alt="A play request for an unprocessed episode claims an open stream slot, transcribes and detects ads in chunks with lookahead, streams cut audio over the held HTTP connection, and queues a follow-up full run unless disabled" src="images/wf-streaming-light.svg">
+</picture>
+
+With **Stream unprocessed episodes** enabled (`STREAM_JIT_ENABLED=true`, Default: off), a podcast app that plays an unprocessed episode receives cut audio as chunks complete rather than HTTP 503. See [How It Works > Streaming JIT](how-it-works.md#streaming-jit) and [Configuration > Streaming JIT](configuration.md#streaming-jit).
+
+- **Admission.** Streams run in their own lane and ignore the processing schedule, but pausing processing blocks new streams. If no slot is free (`STREAM_SLOTS`, 0 to 8, Default: 1), the normal HTTP 503 and queue apply. The same applies if a worker hits its listener cap (`STREAM_HOLDS_PER_WORKER`, 1 to 64, Default: 4). Culvert relay requests, YouTube feeds, pass-through episodes, cue-only, skip-detection, and LLM-disabled feeds are not streamed.
+- **Chunked preview.** MinusPod downloads the original and processes it in chunks through transcription, LLM detection, and encoding. By default, the first chunk is 30 seconds and later chunks are 60 seconds, with up to 60 seconds of lookahead. The held HTTP response tails the preview file and remains at most 600 seconds ahead of the furthest listener. It settles after 120 seconds with no listener.
+- **Follow-up run.** Once the stream completes or settles, the episode status becomes **Streamed** with provisional detections, and corrections remain locked until the normal run completes. With **Full process after a stream** enabled (`STREAM_FOLLOWUP_ENABLED`, Default: on, overridable per feed), MinusPod queues a normal pipeline run whose audio replaces the preview. With follow-up disabled, the preview remains the episode unless the stream failed.
+- **Trade-offs.** The preview omits audio fingerprints, text patterns, the validator, the reviewer, loudness leveling, the verification pass, chapters, and Podcasting 2.0 assets. Both the preview and the follow-up run transcribe and call the LLM. Reverse proxies must disable response buffering on audio routes.
 
 ---
 
@@ -76,13 +95,11 @@ the leader's dispatcher picks it up on its next pass, within 30 s.
   <img alt="Eleven pipeline stages from download through publish, with the second download and audio analysis running in parallel" src="images/wf-pipeline-light.svg">
 </picture>
 
-Amber badges mark the stages that make an LLM call. Transcription is billed as well
-if you point it to a hosted Whisper API; on a local GPU, it costs only time.
-
 Long episodes transcribe in chunks sized to fit GPU memory. Chunk preparation
 (an ffmpeg cut and normalize pass) runs ahead of the GPU, so the next chunks are
 ready while one transcribes. The verify pass re-transcribes the cut file the
-same way.
+same way. On a hosted Whisper API, transcription is billed alongside the amber
+LLM stages; on a local GPU, transcription costs only time.
 
 ---
 
@@ -98,7 +115,7 @@ The run completes as a normal run: not degraded, and not counted toward the retr
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/wf-youtube-dark.svg">
-  <img alt="Six stages from top to bottom: discover, serve, wait, cut, transcript and serve the cut. Beside the wait stage, marks found are queued and no marks leads to an LLM fallback or watch window. A background backfill fills descriptions and times" src="images/wf-youtube-light.svg">
+  <img alt="Six stages across three bands: discovery, serving, and background metadata backfill; the SponsorBlock gate with probes, an early pattern pass on the first miss, LLM fallback, and watch window; and cutting, transcript, and served cut" src="images/wf-youtube-light.svg">
 </picture>
 
 A YouTube feed has no upstream RSS, so MinusPod builds the episode list and waits for community SponsorBlock marks before cutting. Each step is detailed in [YouTube Feeds](youtube-feeds.md).
@@ -107,13 +124,14 @@ A YouTube feed has no upstream RSS, so MinusPod builds the episode list and wait
 - **Serving.** The served feed lists every discovered episode with its upload date. Nothing is processed at discovery: the first play of an unprocessed episode starts processing, and the podcast app is told to retry until the cut is ready.
 - **SponsorBlock gate.** An episode waits the processing delay, then MinusPod probes SponsorBlock a set number of times at a fixed interval.
   - The first probe that finds marks queues the episode.
-  - If none appear after the last probe, the LLM pipeline runs as a fallback.
-  - With the fallback disabled, the episode enters a watch window and is checked at the watch interval until the watch ceiling. It then runs the LLM pipeline or, with the ceiling setting disabled, is served as published.
+  - **Cut known ads while waiting for SponsorBlock** (Default: on, global only, standard-mode feeds only) adds an early pattern pass. The first check after the delay that finds no marks runs it immediately. It uses saved audio fingerprints and text patterns without calling the LLM, publishing the episode as "Known ads only" while probes continue. Later marks or an LLM fallback run replace the early version, though podcast apps that auto-download immediately may retain the early version until they re-fetch.
+  - If no marks appear after the last probe, the LLM pipeline runs as a fallback.
+  - With the fallback disabled, the episode enters a watch window and is checked at the watch interval until the watch ceiling. It then runs the LLM pipeline or, with the ceiling setting disabled, retains the early version or is served as published.
 - **Cutting.** Marks are cut as given, without an LLM call. Learned patterns (audio fingerprints and text patterns) always run, and MinusPod learns new patterns from the marks it cuts. Pass 1 detection, a per-feed switch (Default: off), adds the LLM on top and cuts both sets of segments. If the marks change during the watch window, the episode is recut from the retained original.
 - **Transcript.** When captions exist and the captions setting is enabled, they become the transcript, and Whisper is skipped. Creator chapters are reused, so the chapter generation call is skipped as well.
 - **Metadata backfill.** A background pass fills missing descriptions and exact publish times from each video's metadata, for up to 10 episodes per refresh pass, without downloading.
 
-Global settings live in Settings > General > YouTube. The delay, probe, fallback, ceiling, captions, private-video hiding, transcription fallback, and Shorts settings can be overridden per feed. The watch interval and ceiling are global only. See [Configuration](configuration.md#youtube) for the full table.
+Global settings are under Settings > General > YouTube. The delay, probe, fallback, ceiling, captions, private-video hiding, transcription fallback, and Shorts settings can be overridden per feed. The watch interval and ceiling are global only. See [Configuration](configuration.md#youtube) for the full table.
 
 ---
 
@@ -121,7 +139,7 @@ Global settings live in Settings > General > YouTube. The delay, probe, fallback
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/wf-detection-dark.svg">
-  <img alt="Acoustic match, known script, copy comparison and audio signals are free; the model call is paid. All five feed one decision gate that cuts, beeps, keeps, holds or rejects" src="images/wf-detection-light.svg">
+  <img alt="Acoustic match, known script, copy comparison, and audio signals are free; the model call is paid. All five feed one decision gate that cuts, beeps, keeps, holds, or rejects" src="images/wf-detection-light.svg">
 </picture>
 
 Four of the five cost nothing. Fingerprints, learned scripts, and the two-copy
@@ -133,7 +151,7 @@ System One scores a window as one request with one question per line; see the di
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/wf-systemone-dark.svg">
-  <img alt="A transcript split into overlapping windows, where the overlap is scored twice. One window becomes one request: a shared state, one question per line split into batches that include the same state, and a prefill per batch. A max prompt tokens budget splits oversized windows. Yes or no answers feed the decision gate, which cuts, holds or keeps" src="images/wf-systemone-light.svg">
+  <img alt="A transcript split into overlapping windows, where the overlap is scored twice. One window becomes one request: a shared state, one question per line split into batches that include the same state, and a prefill per batch. A prompt token budget splits oversized windows. Yes or no answers feed the decision gate, which cuts, holds, or keeps" src="images/wf-systemone-light.svg">
 </picture>
 
 ---
@@ -158,26 +176,26 @@ A request for a byte range, a second listener during the download, audio that is
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/wf-modes-dark.svg">
-  <img alt="Standard, keep content only, cue-only, skip ad detection and pass-through, each with the shape of audio it produces" src="images/wf-modes-light.svg">
+  <img alt="Standard, keep content only, cue-only, skip ad detection, and pass-through, each with the shape of audio it produces" src="images/wf-modes-light.svg">
 </picture>
 
 | Stage | Standard | Keep content | Cue-only | Skip detection | Pass-through |
 |---|:-:|:-:|:-:|:-:|:-:|
-| Transcribe | yes | yes | optional | yes | no |
-| Second download | per feed | per feed | per feed | no | no |
-| Audio analysis | yes | yes | yes | no | no |
-| Model reads transcript | yes | inverted | no | no | no |
-| Learned patterns | match, learn | match only | match, learn | no | no |
-| Verify pass | per feed | per feed | no | no | no |
-| Audio edited | yes | yes | yes | trim rules only | no |
-| Transcript, chapters | yes | yes | optional | yes, or the publisher's | publisher's, if linked |
+| Transcribe | Yes | Yes | Optional | Yes | No |
+| Second download | Per feed | Per feed | Per feed | No | No |
+| Audio analysis | Yes | Yes | Yes | No | No |
+| Model reads transcript | Yes | Inverted | No | No | No |
+| Learned patterns | Match, learn | Match only | Match, learn | No | No |
+| Verify pass | Per feed | Per feed | No | No | No |
+| Audio edited | Yes | Yes | Yes | Trim rules only | No |
+| Transcript, chapters | Yes | Yes | Optional | Yes, or publisher's | Publisher's, if linked |
 
 **Keep content safety net.** The episode automatically falls back to standard detection
 unless all of the following conditions hold:
 
 - Marked content covers at least 55% of the runtime.
 - No single cut exceeds 7 minutes or a quarter of the episode.
-- Every transcript window comes back labeled.
+- Every transcript window returns labeled.
 
 This video shows one episode under each of the five modes, then segment categories and the remove, beep, keep, and mark actions. The portrait cut and the file are listed in [Videos](videos/README.md).
 
@@ -189,10 +207,10 @@ https://github.com/user-attachments/assets/63d7ee89-9393-4c74-a00f-131c42cc570d
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/wf-rerun-dark.svg">
-  <img alt="Reprocess, full analysis, re-detect ads and recut audio, showing which pipeline stages each one runs, reuses or skips" src="images/wf-rerun-light.svg">
+  <img alt="Reprocess, Full reprocess, Re-detect ads, and Recut audio, showing which pipeline stages each mode runs, reuses, or skips" src="images/wf-rerun-light.svg">
 </picture>
 
-Reprocess and full analysis transcribe the audio again and replace the saved
+Reprocess and Full reprocess transcribe the audio again and replace the saved
 transcript once the new one exists. Re-detect ads reuses the saved transcript,
 so it skips episodes that have none.
 
@@ -220,7 +238,7 @@ Sharing is opt-in: nothing local is published unless you submit it.
 
 ### Working with a pattern's audio
 
-Open a pattern on the Patterns page and select its Audio tab. What each control does is covered in [How It Works > Audio fingerprints](how-it-works.md#audio-fingerprints). The common jobs:
+Open a pattern on the Patterns page and select its Audio tab. What each control does is covered in [How It Works > Audio fingerprints](how-it-works.md#audio-fingerprints). Use the Audio tab for the following tasks:
 
 - **Stop a pattern matching by sound.** Turn the Audio switch off. The pattern continues to match by text. To stop both, disable the entire pattern.
 - **A match cuts the wrong span.** Under Recent matches, press Play to hear it, then Not this ad. The match stops counting, and the existing reject correction is saved for that episode. If the stored ad itself is wrong, use Edit edges instead.

@@ -13,7 +13,7 @@ or music can be added in the posting app. The landscape cuts also play inline in
 | UI tour | [minuspod-demo.mp4](minuspod-demo.mp4) | [minuspod-demo-landscape.mp4](minuspod-demo-landscape.mp4) | 115 s | A tour of the web interface: the dashboard, the What's new dialog shown after an upgrade, the processing queue, detected ads, the waveform editor, review, patterns, search, stats, settings, and the 32 themes. The tour ends with the processing mode select on Add feed, then YouTube feeds: adding a show by name, SponsorBlock marks, the episode rating, and the YouTube settings. | Recorded from a running instance. |
 | Getting started | [minuspod-getting-started.mp4](minuspod-getting-started.mp4) | [minuspod-getting-started-landscape.mp4](minuspod-getting-started-landscape.mp4) | 63 s | Adding a podcast on a phone and playing it without its ads, start to finish. In the installed app, you search for a podcast, add it, watch the episode move through the queue, and copy the feed URL. In a podcast app, you paste the URL, follow the show, download the episode, and play it. | Animated with placeholder data, source in [getting-started/](getting-started/). |
 | How it works | [minuspod-how-it-works.mp4](minuspod-how-it-works.mp4) | [minuspod-how-it-works-landscape.mp4](minuspod-how-it-works-landscape.mp4) | 107 s | Follows one episode through all eleven pipeline stages, from download and transcription through ad detection, validation, and cutting to the published feed. The video ends with the learning loop and what happens when a stage fails. | Animated, source in [how-it-works/](how-it-works/). Follows [How It Works](../how-it-works.md) and [Episode Processing Workflows](../workflows.md). |
-| First-time setup | [minuspod-setup.mp4](minuspod-setup.mp4) | [minuspod-setup-landscape.mp4](minuspod-setup-landscape.mp4) | 42 s | Walks a fresh install through first-run setup in the browser: choosing a password, confirming the feed address, saving the encryption key, and choosing how to use AdSieve. | Recorded on a disposable instance with an empty data folder, opened on localhost so no setup token is requested. |
+| First-time setup | [minuspod-setup.mp4](minuspod-setup.mp4) | [minuspod-setup-landscape.mp4](minuspod-setup-landscape.mp4) | 42 s | Walks a fresh install through first-run setup in the browser: choosing a password, choosing feed access, saving the encryption key, and choosing how to use AdSieve. | Recorded on a disposable instance with an empty data folder, opened on localhost so no setup token is requested. |
 | Review queue | [minuspod-review-queue.mp4](minuspod-review-queue.mp4) | [minuspod-review-queue-landscape.mp4](minuspod-review-queue-landscape.mp4) | 38 s | Takes a held detection from the queue to the waveform editor. The span is played and confirmed, the episode is recut, and the decision shows on the record. | Recorded. |
 | Audio cues | [minuspod-audio-cues.mp4](minuspod-audio-cues.mp4) | [minuspod-audio-cues-landscape.mp4](minuspod-audio-cues-landscape.mp4) | 44 s | Finds a show's ad-break chime on one episode, then shows the cue templates and their health on the feed, the cross-episode scan, cuts that snapped to a cue, and the cue settings. | Recorded. |
 | Processing modes | [minuspod-processing-modes.mp4](minuspod-processing-modes.mp4) | [minuspod-processing-modes-landscape.mp4](minuspod-processing-modes-landscape.mp4) | 73 s | Runs one episode under each of the five processing modes, then covers the segment categories and the remove, beep, keep, and mark actions. | Animated, source in [processing-modes/](processing-modes/). |
@@ -21,7 +21,7 @@ or music can be added in the posting app. The landscape cuts also play inline in
 | Providers and cost | [minuspod-providers.mp4](minuspod-providers.mp4) | [minuspod-providers-landscape.mp4](minuspod-providers-landscape.mp4) | 48 s | Shows the two provider slots, a model selected for each stage, failover, and the spend ledger from provider down to a single episode. | Recorded. |
 | Podcasting 2.0 | [minuspod-podcasting-2.mp4](minuspod-podcasting-2.mp4) | [minuspod-podcasting-2-landscape.mp4](minuspod-podcasting-2-landscape.mp4) | 37 s | Shows chapters and a transcript for the cut audio, the namespace tags in the served feed, and the chapter settings. | Recorded, plus one rendered feed excerpt. |
 | Patterns | [minuspod-patterns.mp4](minuspod-patterns.mp4) | [minuspod-patterns-landscape.mp4](minuspod-patterns-landscape.mp4) | 57 s | Shows the list of learned patterns and the detail and edit forms of one pattern. A Pattern Cleanup run comes next, from Run now to approve and undo, then the cleanup ledger on a phone. | Recorded. |
-| YouTube feeds | [minuspod-youtube.mp4](minuspod-youtube.mp4) | [minuspod-youtube-landscape.mp4](minuspod-youtube-landscape.mp4) | 71 s | Adds a YouTube show by searching for its name and previewing it, then opens the feed page and its YouTube panel. The rest covers SponsorBlock marks on an episode, rating, submitting reviewed segments, the status bar during a SponsorBlock outage, and the settings with a generated user ID. | Recorded. Rating, submit, and generate are answered by in-page mocks. |
+| YouTube feeds | [minuspod-youtube.mp4](minuspod-youtube.mp4) | [minuspod-youtube-landscape.mp4](minuspod-youtube-landscape.mp4) | 69 s | Adds a YouTube show by searching for its name and previewing it, then opens the feed page and its YouTube panel. The rest covers SponsorBlock marks on an episode, rating, submitting reviewed segments, the status bar during a SponsorBlock outage, and the settings with a generated user ID. | Recorded. Rating, submit, and generate are answered by in-page mocks. |
 | AdSieve | [minuspod-adsieve.mp4](minuspod-adsieve.mp4) | [minuspod-adsieve-landscape.mp4](minuspod-adsieve-landscape.mp4) | 62 s | Shows the AdSieve setting and its instance ID, then AdSieve patterns on the Patterns page with voting and Protect from sync. Next, it shares one of your own patterns, from the readiness check to the sent result, and it ends on the AdSieve statistics on a phone. | Recorded. Votes, Protect from sync, and the submit are answered by in-page mocks. The readiness check is the real read-only call. |
 
 ## Rebuilding the animated videos
@@ -54,8 +54,9 @@ that layout.
 
 `npm run preview -- 2,25.5,49` writes single frames at those times to
 `preview/` for checking a scene without a full render; with no times, it
-writes the midpoint of every scene. Rendering requires network
-access for the Roboto web font. `frames/` and `preview/` are gitignored.
+writes the midpoint of every scene. The pages load Roboto from
+`admin-dashboard/static/fonts/`, so rendering runs offline. `frames/` and
+`preview/` are gitignored.
 
 Scenes, captions, and timings are the `add(...)` calls at the bottom of each
 `index.html`: a duration, a headline, a subline, a draw function of local
@@ -75,7 +76,7 @@ instance, driven by Playwright so every take is the same. The tooling lives in
 
 | File | Role |
 |---|---|
-| `shoot.mjs` | Opens the instance in Chromium on a virtual X display and records one clip per beat with ffmpeg. |
+| `shoot.mjs` | Opens the instance in Chromium (headless CDP screencast on macOS or without `DISPLAY`, or `Xvfb` with `ffmpeg` `x11grab` on Linux) and records one clip per beat. |
 | `helpers.mjs` | Scrolling, typing, section expanders, a wait for the waveform to draw, and the safeguards below. |
 | `devices.json` | Pixel size, scale factor, and default X display of the phone, laptop, and desktop shapes. |
 | `screenshot.mjs` | Headless screenshot of a page after some actions, for planning a beat before recording it. |
@@ -86,10 +87,7 @@ instance, driven by Playwright so every take is the same. The tooling lives in
 | `feedcard.mjs` | Renders a served RSS feed as a code card clip, for the Podcasting 2.0 video. |
 | `ocrcheck.py` | OCR over a finished video for the same strings, the check that the DOM cannot do. |
 
-Prerequisites: Node with Playwright and Chromium (`npm install` then
-`npx playwright install chromium` in `recordings/`), `Xvfb`, `ffmpeg`, and
-Python with Pillow, plus `rapidocr_onnxruntime` for the OCR check. Fonts come
-from Liberation Sans.
+Prerequisites: Node with Playwright and Chromium (in `recordings/` or `frontend/`), `ffmpeg`, and Python with Pillow and `fontTools` (for Roboto from `admin-dashboard/static/fonts/`; falls back to Liberation Sans on Linux). `Xvfb` is optional on Linux and not required on macOS. Install `rapidocr_onnxruntime` for `ocrcheck.py`.
 
 1. Copy `targets.example.json` to `targets.json` and fill it in. It is
    gitignored. `leakPatterns` are regular expressions for your hostname, your
@@ -128,17 +126,9 @@ from Liberation Sans.
    the `output` field of the beats file. Pass beat indexes after the mode to
    rebuild only those segments while tuning a crop or a caption.
 
-A beat may export a `mock(page, T)` hook that registers `page.route` handlers before navigation. The YouTube beats use it to answer rating, submit, and generate in the page, so the instance is unchanged. The AdSieve beats do the same for votes, Protect from sync, and submit, let the read-only readiness check through with a placeholder Show ID, and add a catch-all that aborts any other write. Nothing is written to the instance or sent to AdSieve.
+A beat may export a `mock(page, T)` hook that registers `page.route` handlers before navigation. The YouTube, AdSieve, review queue, patterns, and local feed beats use it to answer write calls in the page and abort any other non-GET request. The live instance is unchanged, and no external calls or AI detection runs are triggered. The AdSieve share beat lets the read-only readiness check through with a placeholder Show ID.
 
 The UI tour beats live in `beats/demo.mjs` and are read-only: they navigate, scroll, and open dialogs, and never save, confirm, rate, submit, or generate anything.
-
-Some beats change the instance: the review and patterns videos each confirm
-a held marker and recut its episode, the patterns video sets one pattern's
-category and starts a Pattern Cleanup run, the local feed video creates a
-feed and uploads an episode, and processing an uploaded episode spends one
-detection call. Take a
-configuration export and a database backup first, and point `targets.json` at
-an episode that you are happy to see change.
 
 The setup video requires a fresh data folder, so it runs against a disposable instance with `MINUSPOD_REQUIRE_AUTH=true` and no `BASE_URL`, setup token, or passphrase, opened directly on localhost. Its beats file sets `SETTINGS` for no session cookie, a drawn pointer, and visible password inputs. Point `TARGETS` at a targets file for that instance and reset the data folder before every take.
 

@@ -31,9 +31,19 @@ export const BEATS = {
       await sleep(2000); await p.getByTestId('open-editor-held-0').click(); await p.getByRole('dialog').waitFor(); await waitForWaveform(p); await sleep(2500);
       await p.keyboard.press('Space'); await sleep(2500); await p.keyboard.press('Space'); await sleep(500); await p.keyboard.press('Escape'); await sleep(800);
     } },
-  // A page-level init script runs after the context's own, so it can set an older seen version than helpers does, which lists several releases; only on the ?whatsnew URL.
-  whatsnew: { dev: 'laptop', url: '/?whatsnew=1',
-    mock: async (p) => { await p.addInitScript(() => { if (location.search.includes('whatsnew=1')) localStorage.setItem('whatsNewSeenVersion', JSON.stringify('2.101.16')); }); },
+  // Overrides server UI prefs for ?whatsnew=1 so What's new opens with recent releases without touching server state.
+  whatsnew: { dev: 'desktop', url: '/?whatsnew=1',
+    mock: async (p) => {
+      await p.route(/\/api\/v1\/settings\/preferences(\?.*)?$/, (route) => route.fulfill({
+        status: 200, contentType: 'application/json',
+        body: JSON.stringify({ preferences: { theme: 'dark', themeId: 'ayu', whatsNewSeenVersion: '2.106.3' } }),
+      }));
+      await p.addInitScript(() => {
+        if (!location.search.includes('whatsnew=1')) return;
+        localStorage.setItem('whatsNewSeenVersion', JSON.stringify('2.106.3'));
+        localStorage.setItem('minuspod.prefs', JSON.stringify({ theme: 'dark', themeId: 'ayu', whatsNewSeenVersion: '2.106.3' }));
+      });
+    },
     prep: async (p) => { await p.getByRole('dialog').waitFor({ timeout: 20000 }); await sleep(800); },
     run: async (p) => {
       await sleep(2500);
@@ -45,7 +55,14 @@ export const BEATS = {
     run: async (p) => { await sleep(2000); await smoothScroll(p, 520, 3200); await sleep(800); } },
   search: { dev: 'phone', url: '/search',
     prep: async (p) => { await p.locator('#library-search').waitFor(); },
-    run: async (p, T) => { await sleep(1000); await typeSlow(p.locator('#library-search'), T.demo.searchTerm, 110); await sleep(2500); await smoothScroll(p, 330, 2400); await sleep(800); } },
+    run: async (p, T) => {
+      await sleep(800);
+      await typeSlow(p.locator('#library-search'), T.demo.searchTerm, 90);
+      await p.locator('.animate-pulse').first().waitFor({ state: 'hidden', timeout: 15000 }).catch(() => {});
+      await sleep(2200);
+      await smoothScroll(p, 380, 2400);
+      await sleep(1000);
+    } },
   stats: { dev: 'laptop', url: '/stats',
     run: async (p) => { await sleep(1800); await smoothScroll(p, 800, 3600); await sleep(600); } },
   settings: { dev: 'laptop', url: '/settings',

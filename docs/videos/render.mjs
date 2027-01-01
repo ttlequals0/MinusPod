@@ -7,9 +7,23 @@ import { pathToFileURL } from 'node:url';
 //   node ../render.mjs preview [t1,t2,...] [--landscape]  |  node ../render.mjs frames [--landscape]
 const landscape = process.argv.includes('--landscape');
 const [, , mode, arg] = process.argv.filter((a) => a !== '--landscape');
-const D = process.cwd();  // the animation folder, which also holds the playwright install
-const { chromium } = createRequire(path.join(D, 'package.json'))('playwright');
-const browser = await chromium.launch({ channel: 'chromium' });
+const D = process.cwd();
+const loadPlaywright = () => {
+  for (const pkg of [path.join(D, 'package.json'), path.join(D, '../../../frontend/package.json')]) {
+    try { return createRequire(pkg)('playwright'); } catch {}
+  }
+  throw new Error('playwright not found in animation folder or frontend/');
+};
+const { chromium } = loadPlaywright();
+const channel = process.env.PLAYWRIGHT_CHANNEL || 'chromium';
+const launchOpts = { channel, args: ['--disable-gpu', '--disable-dev-shm-usage'] };
+let browser;
+try {
+  browser = await chromium.launch(launchOpts);
+} catch (err) {
+  if (channel !== 'chromium') throw err;
+  browser = await chromium.launch({ ...launchOpts, channel: 'chrome' });
+}
 const page = await browser.newPage({ viewport: { width: 1080, height: 1920 }, deviceScaleFactor: 1 });
 let pageError; page.on('pageerror', (e) => { pageError = e; });
 await page.goto(pathToFileURL(path.join(D, 'index.html')).href + (landscape ? '?layout=landscape' : ''));

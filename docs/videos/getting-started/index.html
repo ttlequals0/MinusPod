@@ -4,9 +4,10 @@
 <meta charset="utf-8">
 <title>MinusPod: getting started</title>
 <!-- Animation source for docs/videos/minuspod-getting-started.mp4. render.mjs drives window.render(t) frame by frame. -->
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap">
 <style>
+  @font-face { font-family: 'Roboto'; font-style: normal; font-weight: 400; src: url('../../../admin-dashboard/static/fonts/roboto-latin-400-normal.woff2') format('woff2'); }
+  @font-face { font-family: 'Roboto'; font-style: normal; font-weight: 500; src: url('../../../admin-dashboard/static/fonts/roboto-latin-500-normal.woff2') format('woff2'); }
+  @font-face { font-family: 'Roboto'; font-style: normal; font-weight: 700; src: url('../../../admin-dashboard/static/fonts/roboto-latin-700-normal.woff2') format('woff2'); }
   html, body { margin: 0; background: #0D1017; }
   canvas { display: block; }
 </style>
@@ -30,6 +31,7 @@ const FEED_URL = 'https://your-server:8000/the-daily-tech-show';
 const RUN = 2536, ADS = [[0, 65, 97], [1122, 1231, 94], [2458, 2536, 96]];
 const SAVED = ADS.reduce((a, [s, e]) => a + e - s, 0), CUT = RUN - SAVED;
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const savedLabel = (s) => `${Math.floor(s / 60)}m ${Math.floor(s % 60)}s of ads removed`;
 const DUR = [mmss(RUN), '43:57', '49:40'], PDUR = [mmss(CUT), ...DUR.slice(1)];
 const EPS = ['Episode 214: The week in chips', 'Episode 213: Batteries, explained', 'Episode 212: Open source at scale'];
 const COVERS = [['#0F766E', '#2563EB', 'DTS'], ['#F59E0B', '#E11D48', 'TMB'], ['#7C3AED', '#4338CA', 'WGR']];
@@ -48,7 +50,7 @@ const SX = PX + BZ, SY = PY + BZ, SCW = PW - 2 * BZ, SCH = PH - 2 * BZ, LW = 360
 // Bezel, clip and logical scale; ink colors the status bar text.
 function phone(draw, ink = '#fff') {
   ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.55)'; ctx.shadowBlur = 50; ctx.shadowOffsetY = 18; fillRR(PX, PY, PW, PH, 78, '#0B0D10'); ctx.restore();
-  strokeRR(PX, PY, PW, PH, 78, C.border, 3);
+  strokeRR(PX, PY, PW, PH, 78, C.borderHi, 3);
   ctx.save(); rr(SX, SY, SCW, SCH, 64); ctx.clip(); ctx.translate(SX, SY); ctx.scale(KS, KS);
   draw(); statusBar(ink); ctx.restore();
 }
@@ -180,7 +182,7 @@ function addScreen(lt, typed, rows, added) {
   const shown = rows.some((r) => r > 0);
   fillRR(14, 188, 332, 40, 6, T.bg); strokeRR(14, 188, 332, 40, 6, typed || shown ? T.primary : T.input, typed ? 2 : 1);
   if (typed) { text(typed, 26, 213, font(400, 14), T.fg); ctx.font = font(400, 14); if (Math.floor(lt * 2) % 2 === 0 && !shown) { ctx.fillStyle = T.primary; ctx.fillRect(28 + ctx.measureText(typed).width, 201, 1.5, 17); } }
-  else text('Podcast name, RSS URL or YouTube URL', 26, 213, font(400, 14), T.mut);
+  else text('Podcast name, RSS URL, or YouTube URL', 26, 213, font(400, 14), T.mut);
   RESULTS.forEach(([n, a, c], i) => reveal(rows[i] || 0, () => {
     const y = 244 + i * 78; fillRR(14, y, 332, 70, 10, T.card); strokeRR(14, y, 332, 70, 10, T.border, 1);
     cover(24, y + 10, 50, i); text(n, 86, y + 26, font(700, 14), T.fg); text(a, 86, y + 44, font(400, 13), T.mut); text(c, 86, y + 61, font(400, 13), T.mut);
@@ -245,7 +247,7 @@ function detailScreen(rows) {
   text('Back to feed', 14, 82, font(500, 13), T.primary);
   text(EPS[0], 14, 112, font(700, 18), T.fg); text(mmss(RUN), 14, 136, font(400, 13), T.mut); tag(60, 122, 'Completed', 'success');
   fillRR(14, 156, 332, 232, 10, T.card); strokeRR(14, 156, 332, 232, 10, T.border, 1);
-  text('Detected ads (3)', 26, 184, font(700, 16), T.fg); text(`${mmss(SAVED)} time saved`, 26, 204, font(400, 13), T.mut);
+  text('Detected ads (3)', 26, 184, font(700, 16), T.fg); text(savedLabel(SAVED), 26, 204, font(500, 13), T.ok);
   ADS.forEach(([s, e, c], i) => reveal(rows[i] || 0, () => {
     const y = 218 + i * 52; fillRR(26, y, 308, 44, 8, T.bg);
     text(`${mmss(s)} - ${mmss(e)}`, 38, y + 27, font(500, 14), T.fg); tag(158, y + 12, 'Sponsor', 'destructive'); text(`${c}%`, 322, y + 27, font(500, 14), T.mut, 'right');
@@ -256,7 +258,7 @@ function notification(p) {
   ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 18; ctx.shadowOffsetY = 6; fillRR(x, y, 344, 98, 18, '#1B1F29'); ctx.restore();
   ctx.save(); ctx.translate(x + 12, y + 12); ctx.scale(0.45, 0.45); homeIcon(0, 0, 'mp', 0); ctx.restore();
   text('MinusPod', x + 48, y + 26, font(500, 13), T.mut); text('now', x + 330, y + 26, font(400, 13), T.mut, 'right');
-  text('Episode Processed', x + 14, y + 54, font(700, 14), T.fg); text(SHOW, x + 14, y + 72, font(400, 13), T.mut); text(EPS[0], x + 14, y + 88, font(400, 13), T.mut);
+  text('Episode processed', x + 14, y + 54, font(700, 14), T.fg); text(SHOW, x + 14, y + 72, font(400, 13), T.mut); text(EPS[0], x + 14, y + 88, font(400, 13), T.mut);
 }
 
 // ---------- the podcast app (invented, unnamed) ----------
@@ -324,37 +326,31 @@ function rail(active, alpha) {
 // ---------- scenes ----------
 add(3, '', '', (lt, d) => splash(lt, d, () => {
   text('Add a podcast. Listen without the ads.', 0, 90, font(700, 46), C.fg, 'center');
-  text('Start to finish, on a phone', 0, 160, font(400, 42), C.muted, 'center', eo(seg(lt, 0.6, 0.7)));
+  text('Start to finish, on a phone.', 0, 160, font(400, 42), C.muted, 'center', eo(seg(lt, 0.6, 0.7)));
 }));
 
-// 1. Open the app from the home screen.
 add(3, 'Open MinusPod', 'It installs to your home screen as an app.', (lt) => {
   phone(() => { homeScreen(); tap(...ICON_MP, 0.9, lt); const p = seg(lt, 1.2, 0.8); if (p > 0) launch(p, ...ICON_MP, C.bg, T.bg, launchMP); });
 }, 'Add');
 
-// 2. Feeds dashboard, tap Add feed.
 add(3, 'Start with Add feed', '', (lt) => {
   phone(() => slide(seg(lt, 1.4, 0.6), () => { dashScreen(); tap(...DASH_TAP, 0.9, lt); }, () => addScreen(lt, '', [], 0)));
 }, 'Add');
 
-// 3. Search, type, results, add.
-add(6, 'Search for a podcast', 'Or paste an RSS or YouTube URL.', (lt) => {
+add(6, 'Search for a podcast', 'Search by name, or paste an RSS or YouTube URL.', (lt) => {
   const q = 'daily tech', n = lt < 0.6 ? 0 : Math.min(q.length, Math.floor((lt - 0.6) / 0.11) + 1), rows = [0, 1, 2].map((i) => eo(seg(lt, 1.9 + i * 0.2, 0.4)));
   const added = seg(lt, 3.7, 0.3);
   phone(() => slide(seg(lt, 4.4, 0.6), () => { addScreen(lt, q.slice(0, n), rows, added); tap(...ADD_TAP, 3.4, lt); }, () => feedScreen({ a: ['Queued', 'purple'], mix: 0 })));
 }, 'Add');
 
-// 4. Feed page, the episode goes from Queued to Processing.
-add(4.5, 'The feed is added', 'Recent episodes go into the queue.', (lt) => {
+add(4.5, 'The feed is added', 'Recent episodes enter the queue.', (lt) => {
   phone(() => feedScreen({ a: ['Queued', 'purple'], b: ['Processing', 'warning'], mix: eio(seg(lt, 1.8, 0.5)) }));
 }, 'Add');
 
-// 5. Queue page, stages advance as the bar fills.
-add(9, 'Watch it process', 'The queue shows each stage as it runs.', (lt) => {
+add(9, 'Watch it process', 'The queue displays each stage as it runs.', (lt) => {
   phone(() => queueScreen(99 * seg(lt, 0.4, 8.0)));
 }, 'Process');
 
-// 6. Notification, then the completed episode and its detected ads.
 add(6, 'The ads are cut', 'MinusPod can notify you when the episode is ready.', (lt) => {
   const note = lt < 2.4 ? eo(seg(lt, 0.3, 0.5)) : 1 - eio(seg(lt, 2.4, 0.4));
   const rows = [0, 1, 2].map((i) => eo(seg(lt, 4.4 + i * 0.25, 0.4)));
@@ -365,11 +361,10 @@ add(6, 'The ads are cut', 'MinusPod can notify you when the episode is ready.', 
   });
 }, 'Process');
 
-// 7. Copy the feed URL.
-add(4.5, 'Copy your feed URL', 'Each feed gets its own address on your server.', (lt) => {
+add(4.5, 'Copy your feed URL', 'Each feed receives its own address on your server.', (lt) => {
   const copied = seg(lt, 1.7, 0.3);
   phone(() => { feedScreen({ a: ['Completed', 'success'], mix: 0 }, copied); tap(...COPY_TAP, 1.4, lt);
-    reveal(eo(seg(lt, 1.7, 0.3)) * (1 - seg(lt, 3.6, 0.4)), () => { fillRR(236, 212, 110, 24, 12, '#173D2A'); strokeRR(236, 212, 110, 24, 12, T.ok, 1.2); icoCheck(254, 224, T.ok, 0.7, 2); text('Copied', 270, 229, font(500, 13), T.ok); }, 8); });
+    reveal(eo(seg(lt, 1.7, 0.3)) * (1 - seg(lt, 3.6, 0.4)), () => { fillRR(236, 212, 110, 24, 6, '#143326'); strokeRR(236, 212, 110, 24, 6, T.ok, 1.2); icoCheck(254, 224, T.ok, 0.7, 2); text('Copied', 270, 229, font(500, 13), TINT.success[1]); }, 8); });
 }, 'Copy URL');
 
 // 8. Paste it into the podcast app.

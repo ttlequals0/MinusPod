@@ -11,7 +11,7 @@
   {
    "clip": "walk",
    "dev": "phone",
-   "start": 1.0,
+   "start": 0.5,
    "dur": 4.0,
    "head": "It starts with a password.",
    "sub": "Open MinusPod from a private network and there is no setup token to find first."
@@ -19,40 +19,40 @@
   {
    "clip": "walk",
    "dev": "phone",
-   "start": 5.0,
-   "dur": 7.0,
+   "start": 4.5,
+   "dur": 6.9,
    "head": "Choose a password.",
    "sub": "Type it twice and select Set password."
   },
   {
    "clip": "walk",
    "dev": "phone",
-   "start": 12.0,
-   "dur": 4.2,
-   "head": "Confirm the feed address.",
-   "sub": "Podcast apps use it to reach MinusPod, and it is written into every feed."
+   "start": 11.4,
+   "dur": 4.0,
+   "head": "Choose feed access.",
+   "sub": "Use Culvert relay, your own address, or local network access."
   },
   {
    "clip": "walk",
    "dev": "phone",
-   "start": 16.2,
+   "start": 15.5,
    "dur": 8.2,
    "head": "Save the encryption key.",
-   "sub": "It protects saved provider keys and restores an encrypted backup. Copy it, tick the box, continue."
+   "sub": "It protects saved provider keys and restores an encrypted backup. Copy it, check the box, and continue."
   },
   {
    "clip": "walk",
    "dev": "phone",
-   "start": 24.6,
-   "dur": 3.4,
+   "start": 23.8,
+   "dur": 3.6,
    "head": "Finish.",
-   "sub": "An AI provider is still needed to find ads. Pick one now or later in Settings."
+   "sub": "An AI provider is still required to find ads. Select one now or later in Settings."
   },
   {
    "clip": "walk",
    "dev": "phone",
-   "start": 28.4,
-   "dur": 9.5,
+   "start": 28.6,
+   "dur": 9.2,
    "head": "Choose how to use AdSieve.",
    "sub": "Receive and contribute downloads shared patterns and lets you vote and submit. You can change it later."
   },
@@ -60,7 +60,7 @@
    "card": true,
    "dur": 4.2,
    "head": "First-time setup",
-   "sub": "A password, a feed address and a key. Then you are in.",
+   "sub": "A password, a feed address, and a key. Then you are in.",
    "small": "https://minuspod.app/",
    "logo": "logo-dark.png"
   }

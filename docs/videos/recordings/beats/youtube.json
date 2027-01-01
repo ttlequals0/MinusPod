@@ -22,10 +22,10 @@
    "start": 0.4,
    "dur": 8.0,
    "crop": [
-    48,
+    0,
     60,
-    1904,
-    1500
+    2000,
+    1580
    ],
    "head": "A feed like any other.",
    "sub": "The YouTube badge, then the panel with per-feed SponsorBlock and caption settings."
@@ -48,7 +48,7 @@
    "clip": "rate",
    "dev": "laptop",
    "start": 0.4,
-   "dur": 7.0,
+   "dur": 5.8,
    "crop": [
     48,
     60,
@@ -56,13 +56,13 @@
     1300
    ],
    "head": "Rate the episode.",
-   "sub": "A thumbs up confirms every cut segment so they count as evidence."
+   "sub": "A thumbs-up confirms every cut segment so they count as evidence."
   },
   {
    "clip": "submit",
    "dev": "laptop",
    "start": 0.5,
-   "dur": 13.0,
+   "dur": 12.0,
    "crop": [
     48,
     60,
@@ -70,7 +70,7 @@
     1700
    ],
    "head": "Send a segment back.",
-   "sub": "Play it, tick it, submit it. MinusPod never submits on its own."
+   "sub": "Play it, select it, submit it. MinusPod never submits automatically."
   },
   {
    "clip": "status",
@@ -78,13 +78,13 @@
    "start": 0.5,
    "dur": 6.5,
    "head": "If SponsorBlock is down.",
-   "sub": "The status bar shows it and how many episodes are waiting. Others keep processing."
+   "sub": "The status bar shows the outage and how many episodes are waiting. Others continue processing."
   },
   {
    "clip": "settings",
    "dev": "laptop",
    "start": 0.5,
-   "dur": 11.0,
+   "dur": 10.2,
    "crop": [
     48,
     60,
@@ -92,7 +92,7 @@
     1700
    ],
    "head": "Off by default.",
-   "sub": "Submissions need a toggle and a private user ID. Generate one here. Nothing is sent until you choose."
+   "sub": "Submissions require a toggle and a private user ID. Generate one here. Nothing is sent until you choose."
   },
   {
    "card": true,

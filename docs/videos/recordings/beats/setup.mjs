@@ -13,7 +13,7 @@ export const BEATS = {
       await pointerType(p, p.getByRole('textbox', { name: 'New password' }), PASSWORD);
       await pointerType(p, p.getByRole('textbox', { name: 'Confirm password' }), PASSWORD);
       await sleep(600); await pointerClick(p, p.getByRole('button', { name: 'Set password' }));
-      await p.getByRole('heading', { name: 'Feed address' }).waitFor(); await sleep(2800);
+      await p.getByRole('heading', { name: /^(Feed access|Feed address)$/ }).waitFor(); await sleep(2800);
       mark('address', t0);
       await pointerClick(p, p.getByRole('button', { name: /^(Save and continue|Continue)$/ }));
       await p.getByRole('heading', { name: 'Save your encryption key' }).waitFor(); await sleep(2800);
@@ -23,10 +23,12 @@ export const BEATS = {
       await pointerClick(p, p.getByRole('button', { name: 'Continue' }));
       await p.getByRole('heading', { name: 'Almost done' }).waitFor(); await sleep(2400);
       mark('finish', t0);
-      await pointerClick(p, p.getByRole('button', { name: 'Finish later' }));
+      await pointerClick(p, p.getByRole('button', { name: /^(Skip for now|Finish later)$/ }));
       const dialog = p.getByRole('dialog'); await dialog.waitFor({ state: 'visible', timeout: 15000 }); await sleep(2600);
       mark('adsieve', t0);
-      await pointerClick(p, dialog.getByRole('radio', { name: /Receive and contribute/ })); await sleep(900);
+      const opt = dialog.getByRole('radio', { name: /Receive and contribute/ });
+      await opt.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      await pointerClick(p, opt); await sleep(900);
       await pointerClick(p, dialog.getByRole('button', { name: 'Save choice' }));
       await dialog.waitFor({ state: 'hidden', timeout: 15000 }); await sleep(3500);
       mark('app', t0);
