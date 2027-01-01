@@ -272,6 +272,7 @@ Key endpoints:
   - AdSieve patterns:
     - A per-ad `confirm` of a match made by an AdSieve pattern upvotes that pattern once when consent is `contribute`. An existing vote remains. The episode thumbs-up does the same via `PUT /api/v1/feeds/{slug}/episodes/{episode_id}/rating`, once per pattern, for each ad it confirms.
     - A `reject` of such a match sends nothing and adds `adsieveVoteOffer` (`patternId`, `communityId`, `sponsor`) unless the pattern is already downvoted.
+  - A `reject` without `original_ad.pattern_id` takes the ID from the stored marker if the rejected span covers more than half of the span the pattern matched. Only then does it add to the pattern's `false_positive_count`, store the ID on the correction, and return `adsieveVoteOffer`. A `reject` that covers half or less is recorded but does not add to the count and returns no `adsieveVoteOffer`. `confirm` and `adjust` never take the marker's ID.
   - A `reject` marks the matching fingerprint match as rejected. A later `confirm` or `adjust` that removes that rejection restores the match.
   - A correction whose original ad `start` or `end`, or whose `adjusted_start` or `adjusted_end`, is not a finite number is a 400 and nothing is recorded.
   - `create`:

@@ -4307,6 +4307,9 @@ paths:
           similar text in future episodes of the same podcast will be automatically excluded
           using TF-IDF similarity matching (threshold: 0.75). If the pattern's audio
           fingerprint recorded a match for the span, that match is marked rejected.
+          If original_ad omits pattern_id, the reject takes the ID from the stored marker when the
+          rejected span covers more than half of the span the pattern matched. Only then does it
+          add to that pattern's false_positive_count.
         - adjust: Correct ad boundaries. Also creates patterns from the adjusted boundaries
           (like confirm), ensuring accurate pattern text is learned from the corrected segment.
           When heldWidenSeconds is above 0, on a held-for-review marker it also moves the marker to the
@@ -4423,8 +4426,10 @@ paths:
                     type: object
                     description: >-
                       Returned by reject when the matched pattern came from AdSieve, consent
-                      is Receive and contribute and the pattern is not already downvoted. Nothing
-                      is sent; the client may offer POST /patterns/{pattern_id}/vote with down.
+                      is Receive and contribute and the pattern is not already downvoted. It is
+                      omitted if the rejected span covers half or less of the span the pattern
+                      matched. Nothing is sent; the client may offer
+                      POST /patterns/{pattern_id}/vote with down.
                     properties:
                       patternId:
                         type: integer
@@ -26968,6 +26973,10 @@ components:
               type: number
             pattern_id:
               type: integer
+              description: >-
+                Pattern that made the detection. If omitted on a reject, the ID comes from the
+                stored marker when the rejected span covers more than half of the span the
+                pattern matched. Confirm and adjust never take it from the marker.
         sponsor:
           type: string
           description: Sponsor name to associate (for confirm/adjust/create)
