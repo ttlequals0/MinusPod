@@ -20,8 +20,8 @@ from database.fingerprint_cleanup import delete_pattern_dependents
 from database.fingerprint_matches import fingerprint_member_pattern_ids
 from database.podcasts import MAX_NETWORK_ID_CHARS
 from utils.markers import (
-    clip_merge_spans, covers_most_of_match, find_marker_in_list, fresh_confirms, held_review_window, learned_pattern_source, learning_bounds,
-    parse_ad_markers,
+    clip_merge_spans, covers_most_of_match, find_marker_in_list, fresh_confirms, held_review_window,
+    learned_pattern_source, learning_bounds, parse_ad_markers,
     recorded_member_spans, restore_merge_spans, spans_match, stash_merge_spans)
 from utils.correction_guard import MIN_CORRECTION_SPAN_S
 from utils.time import utc_now_iso, utc_now, parse_iso_datetime
@@ -2075,11 +2075,10 @@ def submit_correction(slug, episode_id):
     if correction_type == 'reject' and marker_pattern_id:
         covered = covers_most_of_match(target_marker, original_start, original_end)
         sent_id = original_ad.get('pattern_id')
-        if not sent_id and covered:
+        if covered and not sent_id:
             original_ad['pattern_id'] = marker_pattern_id
             logger.info(f"Reject in {slug}/{episode_id} adopts pattern {marker_pattern_id} from its marker")
-        elif sent_id == marker_pattern_id and not covered:
-            count_pattern = False
+        count_pattern = covered or sent_id != marker_pattern_id
         if not covered and (not sent_id or sent_id == marker_pattern_id):
             logger.info(f"Reject in {slug}/{episode_id} covers half or less of pattern "
                         f"{marker_pattern_id}'s match; not counted against it")

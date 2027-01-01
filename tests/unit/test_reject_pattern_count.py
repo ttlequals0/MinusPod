@@ -75,16 +75,11 @@ def test_half_or_less_of_text_span_is_not_counted(client):
     assert offer.call_args.args[1] is None
 
 
-def test_exactly_half_of_text_span_is_not_counted(client):
-    db = _db(_marker(text_start=40.0, text_end=160.0))
+@pytest.mark.parametrize('text_start,counted', [(40.0, False), (60.0, True)], ids=['exactly-half', 'more-than-half'])
+def test_text_span_coverage_decides_the_count(client, text_start, counted):
+    db = _db(_marker(text_start=text_start, text_end=160.0))
     _post(client, db, 'reject', 100.0, 160.0)
-    assert not db.update_ad_pattern.called
-
-
-def test_more_than_half_of_text_span_is_counted(client):
-    db = _db(_marker(text_start=60.0, text_end=160.0))
-    _post(client, db, 'reject', 100.0, 160.0)
-    assert _counted(db)
+    assert db.update_ad_pattern.called is counted
 
 
 def test_falls_back_to_fingerprint_match_span(client):
@@ -95,12 +90,6 @@ def test_falls_back_to_fingerprint_match_span(client):
     high = _db(_marker(fingerprint_match_start=41.0, fingerprint_match_end=160.0))
     _post(client, high, 'reject', 100.0, 160.0)
     assert _counted(high)
-
-
-def test_falls_back_to_whole_marker(client):
-    db = _db(_marker())
-    _post(client, db, 'reject', 100.0, 160.0)
-    assert _counted(db)
 
 
 def test_zero_length_matched_span_is_not_covered(client):

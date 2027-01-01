@@ -1433,8 +1433,7 @@ def pattern_matched_span(marker: dict) -> tuple[float, float]:
 def covers_most_of_match(marker: dict, start: float, end: float) -> bool:
     """Whether [start, end] covers more than half of the span the marker's pattern matched."""
     lo, hi = pattern_matched_span(marker)
-    length = hi - lo
-    return length > 0 and max(0.0, min(end, hi) - max(start, lo)) / length > 0.5
+    return overlap_ratio(start, end, lo, hi) > 0.5
 
 
 def is_rejected_marker(marker: dict, episode_status) -> bool:
