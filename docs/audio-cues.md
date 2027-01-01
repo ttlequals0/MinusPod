@@ -35,7 +35,7 @@ with cue templates configured.** See
 
 Finding a cue on one episode, templates and their health on the feed, the cross-episode scan, cuts that snapped to a cue, and the settings. The portrait cut and the file are in [Videos](videos/README.md).
 
-https://github.com/user-attachments/assets/00dca57c-4d5b-40a1-b09f-94e8fc1a46aa
+https://github.com/user-attachments/assets/e5cfb5b7-c6a3-4ee1-9846-0beb2eaf520e
 
 ## How it finds the cue
 

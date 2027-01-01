@@ -163,7 +163,7 @@ docker compose -f docker-compose.cpu.yml up -d  # CPU image
 
 Watch the setup from start to finish, including the AdSieve choice. The portrait cut and the file are listed in [Videos](videos/README.md).
 
-https://github.com/user-attachments/assets/aceba3b4-9e3b-417d-80f5-acc9c1001b5b
+https://github.com/user-attachments/assets/bdb0133e-22d5-42e4-a01c-780dd54597bb
 
 On Windows or macOS with Docker Desktop, see [Docker Desktop on Windows and macOS](docker-desktop.md). To configure MinusPod with environment variables or via a script instead, see [Advanced setup](#advanced-setup).
 

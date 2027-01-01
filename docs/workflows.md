@@ -199,7 +199,7 @@ unless all of the following conditions hold:
 
 This video shows one episode under each of the five modes, then segment categories and the remove, beep, keep, and mark actions. The portrait cut and the file are listed in [Videos](videos/README.md).
 
-https://github.com/user-attachments/assets/63d7ee89-9393-4c74-a00f-131c42cc570d
+https://github.com/user-attachments/assets/42556bb7-408a-451a-acb4-315847dab8e7
 
 ---
 

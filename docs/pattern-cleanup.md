@@ -24,7 +24,7 @@ Pattern Cleanup (Default: off) suggests changes, and a suggestion changes a patt
 
 Watch the learned patterns list, one pattern's detail and edit forms with a category set and saved, a Pattern Cleanup run from Run now to approve and undo, and the cleanup ledger on a phone. The portrait cut and the file are in [Videos](videos/README.md).
 
-https://github.com/user-attachments/assets/04423e62-b065-4207-bafa-ca0f97fce0d9
+https://github.com/user-attachments/assets/7a7c01b1-7c6c-4df8-8b13-bc52b8db9263
 
 ## What it does
 
