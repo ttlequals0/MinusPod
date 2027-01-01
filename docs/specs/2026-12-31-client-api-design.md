@@ -91,7 +91,7 @@ responds without a token.
 
 `GET /client/ping` returns the server ID, the contract version, and whether
 pairing is available. It returns no server name, no server version, no
-username, and no feature list, because anyone who can reach the port can call
+username, and no feature list because anyone who can reach the port can call
 it. An app calls it before pairing to confirm that an address reaches a
 MinusPod server and that the server supports a contract version that the app
 understands. A response in any other shape, such as the sign-in page of a
@@ -376,7 +376,7 @@ and a client learns about changes by polling.
 - The client path has no long polling, no server-sent events, and no
   WebSockets.
 - A response that a client polls includes `pollAfter`, the number of seconds
-  to wait before the next request. The value is short while an episode that
+  to wait before the next request. The value is short when an episode that
   the profile requested is in progress, and long otherwise.
 - A client that polls sooner receives 429 with `Retry-After`.
 - A transfer of audio is not a held connection, and it uses the feed routes.
@@ -425,7 +425,7 @@ third type is added: a device key.
 - With feed authentication disabled, feed routes are open, and the device key
   is not checked.
 - An app that casts to a Chromecast gives the receiver an audio URL that
-  includes the device key, because the receiver fetches the audio itself. The
+  includes the device key because the receiver fetches the audio itself. The
   key can fetch feeds and audio. It cannot sync, report, or read settings, and
   removing the device revokes it. 3.0.0 accepts this exposure and adds no
   separate cast key.
@@ -509,7 +509,7 @@ A player has two uses for the original, and each has its source.
 - **Playing while the cut is prepared.** The app plays `publisherAudioUrl`.
   The server often has no copy yet at that point.
 - **Marking a missed ad.** The report must refer to the audio that the server
-  cut, because the publisher may serve different ads on each request. The app
+  cut because the publisher may serve different ads on each request. The app
   uses `originalUrl`.
 
 `GET /client/feeds/{slug}/episodes/{id}/original.mp3` serves the retained
@@ -646,7 +646,7 @@ library is its list of followed shows.
 - The feed's processing mode is a server setting, and only the web UI changes
   it.
 - The server starts to process a `direct` feed when the first profile requests
-  `minuspod` for it, if the setting that allows a device to add an
+  `minuspod` for it and the setting that allows a device to add an
   auto-processed show is enabled. With that setting disabled, the
   follow remains `direct`, and the response states that.
 - When no profile follows a feed as `minuspod`, the server may stop processing
@@ -789,7 +789,7 @@ token cannot call it.
 - Settings > Data Management receives the import screen. `POST
   /feeds/import-opml` is unchanged.
 
-The following notes on the two untested sources come from public descriptions,
+The following notes on the two untested sources come from public descriptions
 because no real export was available. They are leads for a converter and are
 not part of the contract.
 
@@ -888,7 +888,7 @@ since the cursor, a new cursor, `more`, and `pollAfter`. It is the route that
 a client polls.
 
 - Every event has a sequence number that only increases. The cursor marks the
-  last event that the client received. A timestamp is not used, because two
+  last event that the client received. A timestamp is not used because two
   events can share one, and a clock can be corrected backward. Listening sync
   already reads changes by sequence number.
 - The cursor is opaque. A client stores it and returns it, and does not read
@@ -916,12 +916,12 @@ address, and the app then polls the change feed. A poke has one of two types.
 | `plain` | An address and an opaque token | A request with the token and a fixed body. This type covers an ntfy topic, or a relay that an app author runs |
 
 - A poke states only that something changed. It never includes a show title or
-  an episode title, because it passes through a third party.
+  an episode title because it passes through a third party.
 
 - A `plain` poke uses the existing webhook sender. A `webpush` poke requires
   one new dependency for Web Push encryption, and a VAPID key pair that the
   server generates once.
-- The allowlist matches by host, because every UnifiedPush device receives its
+- The allowlist matches by host because every UnifiedPush device receives its
   own address under one host.
 - An access token for a private ntfy server is a setting per allowed host. A
   device never supplies one.
@@ -954,7 +954,7 @@ Retention is a server rule that removes an episode's audio after a set time.
 It does not consider profiles, so it can remove an episode that a listener is
 halfway through.
 
-- Retention skips an episode while it is in any profile's Up Next, or while
+- Retention skips an episode when it is in any profile's Up Next, or when
   any profile has partly played it within the last 30 days.
 - One switch alongside the retention setting, enabled by default, controls
   this. The 30 days are adjustable.
@@ -1004,7 +1004,7 @@ Sign-in uses a generated password.
   protocol. A random password per app limits the exposure to one entry that
   can be removed.
 
-The server exchanges feed addresses in both directions, because a gPodder app
+The server exchanges feed addresses in both directions because a gPodder app
 knows a show only by its feed address and plays the audio of that feed.
 
 - Each gPodder app entry receives a device feed key as well as its password.

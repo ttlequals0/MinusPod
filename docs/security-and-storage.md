@@ -51,7 +51,7 @@ The lists come from each app's documentation and source code. They were not test
 
 Things that stop a device-fetching app from reaching a private address:
 
-- **The phone is off the network.** The app can refresh and download only on the home Wi-Fi or while the VPN is connected.
+- **The phone is off the network.** The app can refresh and download only on the home Wi-Fi or when the VPN is connected.
 - **Plain HTTP.** Android 9 and later [blocks plain `http://` unless the app allows it](https://developer.android.com/privacy-and-security/security-config), and iOS has a similar rule. If an app rejects an `http://` feed, serve MinusPod over HTTPS through a reverse proxy.
 - **iOS Local Network permission.** An iOS app requires this permission to reach a LAN address or a `.local` name. Allow it under Settings > Privacy & Security > Local Network. [VPN addresses are not covered by it](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy).
 
@@ -91,7 +91,7 @@ Point the tunnel to `http://minuspod:8010`. The tunnel service reaches it over t
 - Health checks remain on the main port.
 - Cookies: with the feed port set and `SESSION_COOKIE_SECURE` unset or `auto`, the session and CSRF cookies are Secure only when the request itself is HTTPS. `BASE_URL` does not affect it. A public `https://` feed address plus the UI on plain LAN HTTP can therefore sign in. An explicit `true` or `false` still takes precedence. When the web UI is behind a TLS-terminating reverse proxy, set `MINUSPOD_TRUSTED_PROXY_COUNT` or `SESSION_COOKIE_SECURE=true`. The cookie is Secure only when MinusPod sees the request as HTTPS.
 - Set `BASE_URL` to the public feed host and `UI_BASE_URL` to the LAN address of the UI, so links that open the UI do not point to the feed host.
-- What remains required: `MINUSPOD_TRUSTED_PROXY_COUNT` (rate limits on the feed port require the real client IP) and feed keys, which are the real control against unauthorized fetching. The User-Agent filter in the WAF example remains optional. Keep a password set, because the main port is still reachable on your LAN.
+- What remains required: `MINUSPOD_TRUSTED_PROXY_COUNT` (rate limits on the feed port require the real client IP) and feed keys, which are the real control against unauthorized fetching. The User-Agent filter in the WAF example remains optional. Keep a password set because the main port is still reachable on your LAN.
 
 ### Client port
 
@@ -133,7 +133,7 @@ The login lockout blocks an address for 15 minutes after 5 failed logins within 
 **Leaving `MINUSPOD_TRUSTED_PROXY_COUNT=0` on a proxy-fronted deployment has the following effects:**
 
 1. **Login lockout never fires.** Every failed login appears to come from the proxy's private or loopback IP (Cloudflare tunnel loopback, Docker bridge gateway, nginx on `127.0.0.1`). The lockout excludes private IPs on purpose. Attackers can brute-force with no rate limit.
-2. **Per-IP rate limits degrade to per-proxy.** `POST /feeds` (3/min), `POST /system/cleanup` (1/h), `DELETE /system/queue` (6/h), and the rest key on the proxy as a single client, so one user can exhaust them for everyone.
+2. **Per-IP rate limits degrade to per-proxy.** `POST /feeds` (3/min), `POST /system/cleanup` (1/h), `DELETE /system/queue` (6/h), and the rest key on the proxy as a single client. One user can exhaust them for everyone.
 3. **Audit logs contain the incorrect IP.** Every `[ip]` bracket in the access log is the proxy hop.
 4. **Auth-failure webhooks send the incorrect IP** in the `clientIp` field.
 
@@ -171,7 +171,7 @@ MinusPod includes the rest by default: CSRF, login lockout, SSRF guards, artwork
 
 Compose requires a password before normal API use.
 
-- First-time setup: from a direct connection (no `X-Forwarded-For`, `Forwarded`, `X-Forwarded-Proto`, `X-Forwarded-Host`, `X-Forwarded-Port`, `X-Real-IP`, or `Via` header, and a `Host` of `localhost` or a loopback IP such as `127.0.0.1` or `[::1]`) on loopback, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, `::1`, `fc00::/7`, or `fe80::/10`, the page requires no token. Open it and set a password. A setup token is required when the page is reached via a reverse proxy, by a LAN or public host name, or from any other address, including the `100.64.0.0/10` range that Tailscale uses, or when `MINUSPOD_SETUP_TOKEN_REQUIRED=true`. Enter it on the setup page or send it in the `X-MinusPod-Setup-Token` header.
+- First-time setup: from a direct connection (no `X-Forwarded-For`, `Forwarded`, `X-Forwarded-Proto`, `X-Forwarded-Host`, `X-Forwarded-Port`, `X-Real-IP`, or `Via` header, and a `Host` of `localhost` or a loopback IP such as `127.0.0.1` or `[::1]`) on loopback, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, `::1`, `fc00::/7`, or `fe80::/10`, the page requires no token. Open it and set a password. A setup token is required when the page is reached via a reverse proxy, by a LAN or public host name, or from any other address, including the `100.64.0.0/10` range that Tailscale uses. It is also required when `MINUSPOD_SETUP_TOKEN_REQUIRED=true`. Enter it on the setup page or send it in the `X-MinusPod-Setup-Token` header.
   - With no `MINUSPOD_SETUP_TOKEN` set, MinusPod generates a one-time token when auth is required and no password exists. It logs the token once per start, so read it with `docker compose logs minuspod` (macOS app: Show Log in the menu bar item; CPU file: `docker compose -f docker-compose.cpu.yml logs minuspod`). The token is deleted once the password is set.
   - `MINUSPOD_SETUP_TOKEN` in the environment still works and takes precedence over the generated one. When it is set, the token is required from every caller except a direct loopback connection, even if `MINUSPOD_REQUIRE_AUTH` is off. Remove it after setup.
   - Until a password is set, anyone who can reach the page on the local network can set it, so set one immediately after the first start. With Docker Desktop, a port forwarded from the internet looks like a local connection, so do not expose port 8000 before the password is set.
@@ -181,7 +181,7 @@ Compose requires a password before normal API use.
 - A normal session lasts a number of hours from its last use (Default: 24). A sign-in that selects "Remember me" lasts a number of days from its last use (Default: 30). Set both lengths in Settings > Data and security > Security. Leave "Remember me" unselected on a shared device.
 - Setting or changing a password revokes older sessions and signs the caller into a new one. Removing it revokes every session, including the caller's.
 - Signing out clears the session in this browser only, and a copied cookie remains usable until its idle limit. Changing the password signs out every device and every copy of a cookie.
-- Increasing a session length can make a session that exceeded the old limit valid again while it is within the new one.
+- Increasing a session length can make a session that exceeded the old limit valid again when it is within the new one.
 
 **Cloudflare WAF example.** Allow only Pocket Casts on the feed host and block admin paths. The path-blocking part is not required for a hostname that reaches only the [feed-only port](#feed-only-port); the User-Agent part remains optional:
 
@@ -228,7 +228,7 @@ The resolved address is pinned: a hostname is resolved once per hop, every retur
 - If a connect fails, the remaining validated addresses are tried, each at most once.
 - TLS trust is unchanged: the URL, `Host` header, SNI, and certificate verification remain on the original hostname.
 - With an outbound HTTP proxy configured, the proxy resolves the name and the pin does not apply.
-- Set `SSRF_IP_PINNING=false` to disable the pin while isolating a fetch failure.
+- Set `SSRF_IP_PINNING=false` to disable the pin when isolating a fetch failure.
 
 LLM completion traffic is the exception. A configured base URL is checked when you save it and on the calls MinusPod makes directly, but the provider SDKs' own connections are not pinned. Point base URLs to hosts that you control.
 
@@ -275,10 +275,10 @@ Request and gunicorn access logs omit query strings. Source URLs shown in the UI
 
 Queue Control > Provider admission can reserve a daily allowance and limit concurrent provider runs.
 
-- Workers cannot both claim the final slot. An expired lease still holds its concurrency slot while its run has a live owner.
+- Workers cannot both claim the final slot. An expired lease still holds its concurrency slot when its run has a live owner.
 - Unknown-cost requests can be denied, admitted without a reservation, or charged a fixed reservation.
 - A timed-out or lost response remains charged as uncertain until a subsequent result reconciles it.
-- This is an admission limit, not a guaranteed provider spending cap, because a final charge can exceed its estimate.
+- This is an admission limit, not a guaranteed provider spending cap because a final charge can exceed its estimate.
 
 Custom model prices apply when completed calls are added to usage and cost history. Admission still uses the unknown-cost policy because there is no token estimate before provider work starts.
 
@@ -292,7 +292,7 @@ Compose deployments disable unauthenticated just-in-time processing (`MINUSPOD_A
 
 ### Getting the feeds into an app
 
-The OPML export controls (Settings > Data and security > Data management) save an `.opml` file that you import from your device, for modified feeds (MinusPod ad-free URLs) or original feeds (upstream source URLs). Both require a signed-in session. The feed domain serves no OPML address, so a feed key cannot fetch your feed list.
+The OPML export controls (Settings > Data and security > Data management) save an `.opml` file that you import from your device. The file lists modified feeds (MinusPod ad-free URLs) or original feeds (upstream source URLs). Both require a signed-in session. The feed domain serves no OPML address, so a feed key cannot fetch your feed list.
 
 With the Cloudflare WAF rule above, key-gated fetching is unaffected: the cover URL still ends in `.jpg`, and query strings are not part of the matched path.
 
@@ -346,7 +346,7 @@ Encrypted downloads use the versioned `MPBK02` envelope, which contains its own 
 
 Scheduled backups copy the SQLite database to a directory you choose, on a cron schedule, for recovery after a bad upgrade or a lost volume. The feature starts disabled (Default: off). Configure it in **Settings > Data and security > Scheduled backups**, or via `GET/PUT /api/v1/settings/db-backup`. "Back up now" (`POST /api/v1/system/db-backup/run`) runs one immediately whether or not scheduling is enabled.
 
-Copies remain consistent while the app is running, and each snapshot is a single file with no `-wal` or `-shm` sidecars. Keep count controls the filenames:
+Copies remain consistent when the app is running, and each snapshot is a single file with no `-wal` or `-shm` sidecars. Keep count controls the filenames:
 
 - Keep 1 (overwrite): one fixed file, `minuspod-backup.db`, replaced on each run.
 - Keep 2 or more (rotate): timestamped files named `minuspod-backup-auto-YYYYMMDD-HHMMSS.db`, with the oldest pruned once the count is exceeded. The `-auto-` prefix keeps scheduler files distinct from operator-saved downloads (`minuspod-backup-YYYYMMDD-HHMMSS.db`), so a download parked in the same directory is never pruned.
@@ -359,7 +359,7 @@ Staging uses private directories and atomic publication, so a temporary-file sym
 
 ### Restore and passphrase rotation
 
-Prepare a new database file while MinusPod is stopped:
+Prepare a new database file when MinusPod is stopped:
 
 ```bash
 MINUSPOD_MASTER_PASSPHRASE=your-passphrase \
@@ -387,7 +387,7 @@ Rotate the provider-key passphrase offline:
 python scripts/rotate_master_passphrase.py
 ```
 
-The script refuses to run while an application worker is running, and it prompts for the current passphrase unless the install uses a generated key. It snapshots the database first, then re-encrypts and verifies every encrypted value with the new passphrase. Update `MINUSPOD_MASTER_PASSPHRASE` in the deployment before restarting all workers together.
+The script refuses to run when an application worker is running, and it prompts for the current passphrase unless the install uses a generated key. It snapshots the database first, then re-encrypts and verifies every encrypted value with the new passphrase. Update `MINUSPOD_MASTER_PASSPHRASE` in the deployment before restarting all workers together.
 
 ### Decrypting a backup
 
