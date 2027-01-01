@@ -10,11 +10,17 @@ release notes.
 
 ## [2.107.7] - 2027-01-01
 
+### Added
+
+- Four notification events are available for webhooks and email: `Feed Added`, `Feed Updated`, `Feed Removed`, and `Feeds Imported`. `Feed Updated` fires when a feed's title, description, or source URL changes, and other settings saves send nothing. `Feeds Imported` is one event for each OPML or configuration import that creates at least one feed, and it lists the feeds. All four are off by default for email, and each identifies a feed by its slug. Suggested by kousha789123 (#1344).
+- Each provider key set can now have custom request headers, for AI and transcription endpoints behind a gateway. Set them under each API key in Settings > AI and transcription, in **Custom request headers**, or with `headers` on `PUT /api/v1/settings/providers/{provider}`. Values are stored encrypted and never shown again. A header is sent only with requests that use that key and is dropped on a redirect to another origin. A key set is limited to 10 headers. A configured header replaces one that MinusPod would send under the same name, and `Host`, `Content-Length`, `Transfer-Encoding`, and `Connection` are rejected. Deleting a provider removes its headers. Suggested by kousha789123 (#1346).
+
 ### Fixed
 
 - The status bar now appears after signing in. Before, its status checks stopped for good on the sign-in page, so the bar and the count next to Queue stayed hidden in that tab until the page was reloaded (#1334). Contributed by AzazelSensei and Punkamonk (#1335). Reported by Punkamonk (#1334).
 - In Patterns > Ad Review, trimming an ad no longer removes lines that are still inside the ad from its pattern's text. Only lines more than half inside the trimmed-off part are removed. An intro or outro variant taken from the trimmed-off text is replaced with one derived from the text that remains. Before, a short variant was kept, and a variant of the same length became empty. Contributed by gavinz0228 (#1340). Reported by Punkamonk (#1338).
 - **Not ad** on the episode page now counts against the pattern that made the detection, so Pattern Cleanup can suggest disabling a pattern that keeps matching content. The AdSieve downvote is offered there as it is in Ad Review. A **Not ad** counts only if it covers more than half of what the pattern matched. This also applies in Ad Review, where a **Not ad** that covers half or less of the pattern's match is recorded but no longer counted. Reported by Punkamonk (#1337).
+- Seconds that you added to an ad by adjusting its boundary are now cut even if a neighboring part marked **Not ad** or trimmed covered them. This holds in either save order. Before, the added seconds remained in the episode, and an ad extended into a neighboring **Not ad** could be left uncut. A **Not ad** saved later that lies wholly inside the added seconds still takes precedence. Reported by Punkamonk (#1347).
 
 ## [2.107.6] - 2026-12-31
 

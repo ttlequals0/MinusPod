@@ -421,7 +421,7 @@ If a clip cannot be cut, or the provider fails or refuses a request that include
 
 ## Custom request headers
 
-A provider behind a gateway, such as Cloudflare Access, can need extra HTTP headers besides the API key. Each key set (each provider's API key, the secondary provider, the LLM failover provider, the transcription API, and the transcriber failover) has its own optional header set, for example, `CF-Access-Client-Id` and `CF-Access-Client-Secret` with their values. Set them next to the key in Settings or with `headers` on `PUT /api/v1/settings/providers/{provider}`.
+A provider behind a gateway, such as Cloudflare Access, can need extra HTTP headers besides the API key. Each key set (each provider's API key, the secondary provider, the LLM failover provider, the transcription API, and the transcriber failover) has its own optional header set, for example, `CF-Access-Client-Id` and `CF-Access-Client-Secret` with their values. Set them under the key field in Settings > AI and transcription, in **Custom request headers**, or with `headers` on `PUT /api/v1/settings/providers/{provider}`.
 
 - Values are write-only. They are stored encrypted like the API key, and only the header names are displayed afterward.
 - A header is sent only with requests made with that key set: episode processing, connection tests, model lists, and transcription. It is never sent with another key set's requests.
