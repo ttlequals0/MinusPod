@@ -208,7 +208,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 ## L
 
-**Library ID** - The `libraryId` returned by the listening sync route. It changes when all listening data is cleared with `DELETE /api/v1/listening`, so a client can tell that the server no longer holds what it sent. [API & Webhooks > Listening progress](api-and-webhooks.md#listening-progress)
+**Library ID** - The `libraryId` returned by the listening sync route. It changes when all listening data is cleared with `DELETE /api/v1/profiles/{profileId}/listening`, so a client can tell that the server no longer holds what it sent. [API & Webhooks > Listening progress](api-and-webhooks.md#listening-progress)
 
 **Light lane** - The admission lane for pass-through runs and standalone recuts, which need no transcription or AI call. It runs one job at a time and never waits behind or holds up a full job. [How It Works > Processing Queue](how-it-works.md#processing-queue)
 

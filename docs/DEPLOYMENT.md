@@ -14,6 +14,7 @@
 - [Backup and recovery](#backup-and-recovery)
 - [SQLite diagnostics](#sqlite-diagnostics)
 - [Updating](#updating)
+- [Upgrading from 2.x to 3.0](#upgrading-from-2x-to-30)
 - [Logs](#logs)
 - [Resource usage](#resource-usage)
 - [Cloudflare tunnel](#cloudflare-tunnel-optional)
@@ -217,6 +218,19 @@ Rolling back to 2.101.34 is not supported, but it does not corrupt data. If the 
 The shipped Compose files allow 360 seconds for container shutdown. Keep `MINUSPOD_STOP_GRACE_PERIOD` longer than `GUNICORN_GRACEFUL_TIMEOUT` (330 seconds), which must outlast `MINUSPOD_SHUTDOWN_DRAIN_SECONDS` (300 seconds). Shutdown stops new admission and gives active processing that drain window before workers exit. Interrupted work remains pending for recovery.
 
 Portainer and similar stack managers keep a saved Compose definition that pulling a repository file or image does not update. When an upgrade changes settings such as `stop_grace_period`, copy the change into the live stack before redeploying.
+
+## Upgrading from 2.x to 3.0
+
+This section extends [Backup and recovery](#backup-and-recovery). Listening data moves from one shared set of tables to one set per profile.
+
+Back up the database before the first start on 3.0. The automatic snapshot described below is a safeguard, not a substitute.
+
+- The first start on 3.0 takes a database snapshot before it changes the listening tables. The file is named `pre-3.0-migration-<timestamp>-<pid>-<id>.db` and is placed in the `backups` folder of the data directory.
+- Existing listening data moves to the first profile, `owner`.
+- If the migration fails, the previous tables are unchanged and the server does not start. The log names the backup file. Correct the cause and start again.
+- A database that 3.0 migrated cannot be opened by 2.x. To return to 2.x, stop the server and restore the snapshot in place of the database. Changes made on 3.0 are lost.
+- A 2.x sync client cannot sync again until a device is paired. See [Client API](api-and-webhooks.md#client-api) for pairing.
+- The web player no longer records listening. It retains its resume position in the browser only.
 
 ## Logs
 

@@ -734,23 +734,75 @@ Key endpoints:
 
 ### Listening progress
 
-Playback apps can store their position per episode and an Up next list on the server so several devices share them. MinusPod only stores and returns this data; it never changes a feed or processing because of it. An API token is sufficient for all four routes.
+Playback apps can store their position per episode and an Up next list on the server so several devices of one profile share them. MinusPod only stores and returns this data. It never changes a feed or processing because of it.
 
-- `POST /api/v1/listening/sync` - Send one device's changes and receive the other devices' changes. The body contains `deviceId` (1 to 64 characters), `clientTime` (milliseconds), `since` (the `cursor` from the last response, 0 on the first call), and `progress`. `progress` contains at most 500 entries of `slug`, `episodeId`, `positionSeconds`, `durationSeconds`, `played`, `processedVersion`, `changedAt`, and optional `deleted`. Optional fields are `upNext` (`changedAt` and at most 500 `{slug, episodeId}` items in order) and `pull` (default true). The response includes `cursor`, `serverTime`, `libraryId`, `progress` (each entry with `title` and `podcastTitle`), `upNext` (only when it changed and this device did not write it), `skipped`, and `hasMore`. With `pull` false, the changes are applied, and only `cursor`, `serverTime`, `skipped`, and `libraryId` are returned. `libraryId` is created once per database and replaced by `DELETE /api/v1/listening`, so a client can tell that the server no longer holds what it sent. Two optional blocks have their own cursors, independent of `since`, and are answered only when sent. `statistics` contains `cursor` and at most 500 `days` of `deviceId`, `day` (the device's local `YYYY-MM-DD`), `slug`, and the whole-second counters `listened`, `savedBySpeed`, `savedByTrimming`, `skipped`, and `savedByAdCuts` (missing counters are 0). A day's `deviceId` is the name the device counts under and need not match the request's `deviceId`. The server keeps the larger of the stored and sent value per counter, so a counter never goes down, and the days survive deleting the feed. `items` contains `cursor` and at most 500 `{kind, id, value, changedAt}` entries. `value` is any JSON up to 512 KiB and 64 levels of nesting that the server never reads, and `null` is a tombstone. `NaN` and `Infinity` are refused with 400. `kind` is 1 to 64 characters of `a-z0-9_-` and `id` is 1 to 512 characters. The server holds at most 50,000 live items, 64 MiB of item values, 200,000 item rows counting tombstones, and 1,000,000 statistics days. A tombstone is kept so that an older write of the same key still loses. A request that would exceed a limit is refused whole with 413, and its error names the store that is full. Nothing in it is applied, and updates, deletions of stored keys, and smaller values still succeed. `DELETE /api/v1/listening` without `slug` empties both stores. The latest corrected `changedAt` takes precedence. The response returns `statistics` and `items` as `{cursor, days or items, hasMore}`. A page contains at most 500 entries, and an items page also stops at about 1 MiB of values. Limited to 120 per minute.
-- `GET /api/v1/feeds/{slug}/episodes/{episode_id}/listening` - The stored progress for one episode, or 404 when none is stored. The episode detail response includes the same entry as `listening`, or null.
-- `GET /api/v1/listening/up-next` - The Up next list with `title` and `podcastTitle` resolved, and `changedAt`.
-- `DELETE /api/v1/listening` - Clears stored progress, and the Up next list as well when `?slug=` is omitted. With `slug`, only that feed's progress is cleared. An empty `slug` returns 400. Cleared entries are tombstones so devices learn of it on their next sync. Without `slug`, it also deletes all statistics and shared items and replaces `libraryId`. Limited to 6 per minute.
+Listening sync is on the client path. It requires a device token (`mpd_`), and the admin API and API tokens do not reach it. Data is stored per profile: a device reads and writes only the listening data of its own profile. See [Client API](#client-api) for pairing and the two credential types.
+
+- `POST /api/v1/client/listening/sync` - Send one device's changes and receive the other devices' changes. The request and response keep the field names of 2.x. `deviceId` must equal the ID of the paired device, and any other value returns 400. Limited to 120 per minute, counted per device.
+- `GET /api/v1/client/listening/up-next` - The Up next list of the profile with `title` and `podcastTitle` resolved, and `changedAt`.
+
+The request body contains `deviceId` (1 to 64 characters), `clientTime` (milliseconds), `since` (the `cursor` from the last response, 0 on the first call), and `progress`.
+
+- `progress` contains at most 500 entries of `slug`, `episodeId`, `positionSeconds`, `durationSeconds`, `played`, `processedVersion`, `changedAt`, and optional `deleted`.
+- `pull` is optional and defaults to true. With `pull` false, the changes are applied, and only `cursor`, `serverTime`, `skipped`, and `libraryId` are returned.
+- `upNext` is optional and takes either `items` or `edits`, never both. Sending both returns 400.
+- `statistics` and `items` are optional blocks with their own cursors, independent of `since`. The server answers each only when the request sends it.
+
+The response includes `cursor`, `serverTime`, `libraryId`, `progress` (each entry with `title` and `podcastTitle`), `upNext` (only when it changed and this device did not write it), `skipped`, and `hasMore`. `libraryId` is created once per database and is replaced when the profile's listening data is cleared, so a client can tell that the server no longer holds what it sent.
+
+Up Next:
+
+- `items` replaces the whole list. It contains `changedAt` and at most 500 `{slug, episodeId}` entries in order.
+- `edits` changes the list in place. Each edit has an `action` of `add`, `remove`, `move`, or `clear` and a `changedAt`. An `add` or `move` also has a placement, where `place` is `next`, `last`, or `after`, and `after` names the episode to follow.
+- The list is capped at 500 entries. A replace with more entries returns 400. An `add` that would exceed the cap returns 413 with `limit_reached`, and nothing in the request is applied.
+- An edit applies even if its `changedAt` is older than the stored list's.
+
+Statistics and shared items:
+
+- `statistics` contains `cursor` and at most 500 `days`. Each day has `deviceId`, `day` (the device's local `YYYY-MM-DD`), `slug`, and the whole-second counters `listened`, `savedBySpeed`, `savedByTrimming`, `skipped`, and `savedByAdCuts` (missing counters are 0). A day's `deviceId` is the name the device counts under and need not match the request's `deviceId`.
+- The server keeps the larger of the stored and sent value per counter, so a counter never goes down, and the days remain after a feed is deleted.
+- `items` contains `cursor` and at most 500 `{kind, id, schema, value, changedAt}` entries. `schema` is a number that the app defines. The server stores it and the `value` unchanged and never reads either.
+- `value` is any JSON up to 512 KiB and 64 levels of nesting, and `null` is a tombstone. `NaN` and `Infinity` are rejected with 400. `kind` is 1 to 64 characters of `a-z0-9_-`, and `id` is 1 to 512 characters.
+- A page contains at most 500 entries, and an items page also stops at about 1 MiB of values. The response returns `statistics` and `items` as `{cursor, days or items, hasMore}`.
+
+Limits per profile:
+
+- A profile holds at most 50,000 live items. That limit is fixed.
+- The other limits are 64 MiB of item values, 200,000 item rows counting tombstones, and 1,000,000 statistics days by default. They are the `itemBytesPerProfile`, `itemsPerProfile`, and `statisticsRowsPerProfile` fields of `limits` in `GET/PUT /api/v1/settings/client`.
+- Settings > Device Management shows Profiles per server, Devices per profile, Pairing code lifetime, and Incorrect PINs before a code is void. It does not show the listening limits, so an operator changes those via `PUT /api/v1/settings/client`.
+- A request that would exceed a limit returns 413, and its error names the store that is full. Nothing in it is applied. Updates, deletions of stored keys, and smaller values still succeed.
+- A tombstone is retained so that an older write of the same key still loses.
 
 How sync resolves changes:
 
 - For each episode, the change with the latest `changedAt` takes precedence. If `changedAt` values are equal, the higher `deviceId` takes precedence. A losing change is ignored without an error.
 - The server corrects each device's clock: it shifts every `changedAt` by the difference between its own time and `clientTime`, and clamps any corrected future time to server time.
-- The Up next list is replaced as a whole, and the latest whole-list change takes precedence by the same rule.
-- An unknown feed or episode is listed in `skipped` with a reason and does not fail the request. A malformed body, a negative position, or more than 500 items is a 400.
+- A replaced Up next list follows the same latest-change rule. Edits are applied in order against the stored list.
+- An unknown feed or episode is listed in `skipped` with a reason and does not fail the request. A malformed body, a negative position, or more than 500 entries in a batch is a 400.
 - The entire request is applied in one transaction, so a failed request changes nothing.
 - The response omits entries this device wrote in the same request. When more than 500 entries are due, `hasMore` is true: call again with the returned `cursor` until it is false.
 - Each entry includes `processedVersion` (when the position was recorded) and `currentProcessedVersion`. `stale` is true when they differ, which means a re-cut may have shifted the position.
-- Removed progress is kept as a tombstone with `deleted: true`. Deleting a feed removes its progress and Up next entries. Removing a single episode on retention keeps its progress because the episode may return.
+- Removed progress is retained as a tombstone with `deleted: true`. Deleting a feed removes its progress and Up next entries. Removing a single episode on retention keeps its progress because the episode may return.
+
+Deletion markers:
+
+- A tombstone is removed after the change feed retention period, 30 days by default. The `eventRetentionDays` field of `limits` in `GET/PUT /api/v1/settings/client` sets it (1 to 365), and the daily cleanup applies it.
+- The server records, per profile, the highest sequence number of a removed marker.
+- A device whose `since` cursor is below that number receives `resync: true` with the full state. The device then replaces its local copy rather than merging.
+
+Admin route:
+
+- `DELETE /api/v1/profiles/{profileId}/listening` - Clears one profile's progress, Up next list, statistics, and shared items, and replaces its `libraryId`. Returns 204, or 404 for an unknown profile. Accepts a session or an API token. Limited to 6 per minute. Devices of the profile learn of it on their next sync.
+
+Removed in 3.0:
+
+- `POST /api/v1/listening/sync`
+- `GET /api/v1/listening/up-next`
+- `GET /api/v1/feeds/{slug}/episodes/{episode_id}/listening`
+- `DELETE /api/v1/listening`
+- The `listening` field of the episode detail response.
+
+These routes and the field have no alias. Existing sync clients must pair a device and use the client routes.
 
 ### Queue hold state
 
@@ -843,7 +895,7 @@ Feed objects (`GET /api/v1/feeds`, feed detail, and the create and subscriber-ke
 
 ### Client API
 
-The client path, `/api/v1/client`, is for listening apps. Phase 1 of the client API is built: profiles, device tokens, pairing, addresses, and the client port. The rest of the client API in the [design spec](specs/2026-12-31-client-api-design.md) is not built yet, including listening sync, the library, playback answers, the change feed, and the gPodder routes. Its contract version is 1 and `stable` is `false` until the RFC closes. The routes are in the `Client` and `Client admin` tags of [`openapi.yaml`](../openapi.yaml).
+The client path, `/api/v1/client`, is for listening apps. Phases 1 and 2 of the client API are built: profiles, device tokens, pairing, addresses, the client port, and [listening sync](#listening-progress). The rest of the client API in the [design spec](specs/2026-12-31-client-api-design.md) is not built yet, including the library, playback answers, the change feed, and the gPodder routes. Its contract version is 1 and `stable` is `false` until the RFC closes. The routes are in the `Client` and `Client admin` tags of [`openapi.yaml`](../openapi.yaml).
 
 There are two credential types, and each side rejects the other's.
 
@@ -868,6 +920,8 @@ Client routes:
 - `GET /api/v1/client/me/devices` - The devices and gPodder apps of the profile.
 - `DELETE /api/v1/client/me/devices/{id}` - Remove one device of the profile, which revokes its token and its feed key and voids a live pairing code that it created. A device can remove itself. With `withPaired=true`, the devices that it paired are removed too. Returns `removed` and `pairedDevices`.
 - `POST /api/v1/client/me/pairing` - Create a pairing code for the profile of the token. The new device is recorded as paired by this device.
+- `POST /api/v1/client/listening/sync` - Exchange listening changes for the profile of the token. See [Listening progress](#listening-progress).
+- `GET /api/v1/client/listening/up-next` - The Up next list of the profile.
 - `GET /api/v1/client/capabilities` - The server version, the contract version, the server identity, the enabled features, and the limits.
 
 Admin routes for the client API. They accept a session or an API token unless stated.
@@ -875,6 +929,7 @@ Admin routes for the client API. They accept a session or an API token unless st
 - `GET/POST /api/v1/profiles` - List profiles, or create one with `username` and an optional `displayName`. 409 when the username is taken or the server is at its profile limit.
 - `PATCH/DELETE /api/v1/profiles/{profileId}` - Rename a profile, or delete it with its devices and listening data. The last profile cannot be deleted.
 - `GET/DELETE /api/v1/profiles/{profileId}/devices` - List a profile's devices, or remove every device and gPodder app of the profile.
+- `DELETE /api/v1/profiles/{profileId}/listening` - Clear one profile's listening data. See [Listening progress](#listening-progress).
 - `DELETE /api/v1/profiles/{profileId}/devices/{deviceId}` - Remove one device, with the same `withPaired` option and response as the client route.
 - `POST /api/v1/profiles/{profileId}/pairing` - Create a pairing code for any profile. Requires a browser session, and an API token receives 403.
 - `GET/PUT /api/v1/settings/client` - The server name, the address list, the limits, the poke allowlist, and related settings. A change applies without a restart. A change to `addresses` or `pokeAllowedHosts` requires a browser session, and an API token that changes either receives 403. An access token for a private ntfy server is stored encrypted and is never returned.
