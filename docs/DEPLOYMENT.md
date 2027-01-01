@@ -30,7 +30,7 @@ This runbook covers running MinusPod in production. For a first-time install, se
 - CUDA-capable GPU with NVIDIA driver 525 or newer (GPU image only; the CPU image requires none). An older driver surfaces as a CUDA init error on the first transcription.
   - Whisper (CTranslate2) runs on Maxwell (GTX 9xx) through Blackwell (RTX 50xx).
   - Parakeet (ONNX Runtime) runs on Maxwell through Blackwell, with RTX 50-series confirmed on one card, an RTX 5070 (#990).
-  - The GPU image pins cuDNN 9.10.2, the last release that supports cards older than Turing. Pre-Turing cards keep GPU Parakeet only while the image remains on that cuDNN line.
+  - The GPU image pins cuDNN 9.10.2, the last release that supports cards older than Turing. Pre-Turing cards keep GPU Parakeet only when the image remains on that cuDNN line.
 - An LLM API key (Anthropic, OpenRouter, OpenAI-compatible, or an Ollama instance), or `LLM_PROVIDER=none` to run without an LLM ([details](llm-providers.md#running-without-an-llm))
 
 The GPU image is `ttlequals0/minuspod:<version>` and `:latest`. The CPU image is `ttlequals0/minuspod:<version>-cpu` and `:cpu`. See [Installation](installation.md) for variant selection.

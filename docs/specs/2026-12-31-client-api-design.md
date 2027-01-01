@@ -264,7 +264,7 @@ Every migration in 3.0.0 is automatic and loses no data.
 - The rebuild of the listening tables runs in one transaction. If it fails,
   the previous tables are unchanged, and the server reports the failure at
   startup.
-- The schema migration takes the snapshot, because no backup existed before
+- The schema migration takes the snapshot because no backup existed before
   schema migrations ran.
 - If the totals differ after the copy, the server logs the mismatch and
   retains the recomputed totals.
@@ -656,7 +656,7 @@ library is its list of followed shows.
   profile, and two profiles can follow one show with different routes.
 - The feed's processing mode is a server setting, and only the web UI changes
   it.
-- The server starts to process a `direct` feed when the first profile requests
+- The server starts processing a `direct` feed when the first profile requests
   `minuspod` for it and the setting that allows a device to add an
   auto-processed show is enabled. With that setting disabled, the
   follow remains `direct`, and the response states that.

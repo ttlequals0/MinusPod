@@ -492,7 +492,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Waiting for review (pattern)** - The state of a newly learned pattern queued for its automatic Pattern Cleanup review, shown by a badge on the Patterns page. It is excluded from text and audio matching, scope promotion, and AdSieve sharing until the review has run, for up to 24 hours. [Pattern Cleanup > Fix new patterns automatically](pattern-cleanup.md#fix-new-patterns-automatically)
 
-**Watch window** - The days after a YouTube video is published during which MinusPod continues to check SponsorBlock, queues the episode when marks appear, and recuts it when the marks change. The watch ceiling ends it. [YouTube Feeds > How processing works](youtube-feeds.md#how-processing-works)
+**Watch window** - The days after a YouTube video is published during which MinusPod continues to check SponsorBlock. It queues the episode when marks appear and recuts it when the marks change. The watch ceiling ends it. [YouTube Feeds > How processing works](youtube-feeds.md#how-processing-works)
 
 **Waveform Ad Editor** - The visual editor for a single detection: waveform, transcript context, and draggable boundaries, with the original audio for reference. [Web Interface > Waveform Ad Editor](web-interface.md#waveform-ad-editor)
 
