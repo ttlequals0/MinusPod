@@ -425,3 +425,34 @@ def test_two_devices_behind_one_address_have_their_own_rate_allowance_and_a_429_
     finally:
         limiter.reset()
         limiter.enabled = False
+
+
+def item_request(device_id, kind, item_id, value, at=NOW, cursor=0):
+    return body(deviceId=device_id, progress=[],
+                items={'cursor': cursor, 'items': [{'kind': kind, 'id': item_id, 'value': value, 'changedAt': at}]})
+
+
+def read_items(client, device, device_id='reader'):
+    reply = post(client, device, body(deviceId=device_id, progress=[], items={'cursor': 0, 'items': []}))
+    assert_response_conforms('post', '/client/listening/sync', reply)
+    return {(i['kind'], i['id']): i['value'] for i in reply.get_json()['items']['items']}
+
+
+def test_an_older_app_rewrites_an_item_and_the_unknown_field_survives(client, device):
+    new = {'schema': 2, 'starredAt': 5, 'note': 'kept', 'future': {'a': [1, 2]}}
+    post(client, device, item_request('new-app', 'star', 'show/ep', new))
+    assert read_items(client, device)[('star', 'show/ep')] == new
+    received = read_items(client, device, 'old-app')[('star', 'show/ep')]
+    rewritten = {**received, 'starredAt': 9}
+    post(client, device, item_request('old-app', 'star', 'show/ep', rewritten, at=NOW + 10))
+    assert read_items(client, device)[('star', 'show/ep')] == {**new, 'starredAt': 9}
+
+
+def test_a_schema_number_and_a_prefixed_app_kind_are_stored_unchanged(client, device):
+    post(client, device, item_request('phone', 'x-example-queue-layout', 'main', {'schema': 3, 'rows': [1]}))
+    assert read_items(client, device)[('x-example-queue-layout', 'main')] == {'schema': 3, 'rows': [1]}
+
+
+def test_an_unprefixed_kind_the_spec_does_not_define_is_stored(client, device):
+    assert post(client, device, item_request('phone', 'playlist-v9', 'p1', {'schema': 1})).status_code == 200
+    assert read_items(client, device)[('playlist-v9', 'p1')] == {'schema': 1}
