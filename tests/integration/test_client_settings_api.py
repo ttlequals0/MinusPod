@@ -256,3 +256,61 @@ def test_capabilities_and_pairing_read_the_settings(session, db):
 def test_every_setting_has_a_registry_entry_and_stays_out_of_the_general_payload():
     for key in CLIENT_KEYS:
         assert key in SETTINGS_REGISTRY and SETTINGS_REGISTRY[key].payload_key is None
+
+
+HOSTS = [{'host': 'ntfy.example.com'}]
+
+
+def _store_tokens(session, db, monkeypatch):
+    monkeypatch.setenv('MINUSPOD_MASTER_PASSPHRASE', 'test-passphrase-for-poke-tokens')
+    secrets_crypto.reset_cache()
+    assert _put(session, {'pokeAllowedHosts': [{'host': 'ntfy.example.com', 'accessToken': 'tk_secret_value'}]}).status_code == 200
+    return db.get_setting('client_poke_access_tokens')
+
+
+def _lock(monkeypatch):
+    monkeypatch.setenv('MINUSPOD_MASTER_PASSPHRASE', 'some-other-wrong-passphrase')
+    secrets_crypto.reset_cache()
+
+
+def _assert_unreadable_rules(session, db, raw):
+    hosts_before = db.get_setting('client_poke_allowed_hosts')
+    ok = _put(session, {'limits': {'devicesPerProfile': 3}, 'pokeAllowedHosts': HOSTS})
+    assert ok.status_code == 200 and session.get(URL).status_code == 200
+    assert db.get_setting('client_poke_access_tokens') == raw
+    for body in ({'pokeAllowedHosts': HOSTS + [{'host': 'push.example.com'}]},
+                 {'pokeAllowedHosts': [{'host': 'ntfy.example.com', 'accessToken': 'tk_new_value'}]},
+                 {'pokeAllowedHosts': []}):
+        bad = _put(session, {'serverName': 'Changed', **body})
+        assert bad.status_code == 400 and 'cannot be read' in bad.get_json()['error']
+        assert db.get_setting('client_poke_access_tokens') == raw
+        assert db.get_setting('client_poke_allowed_hosts') == hosts_before
+    assert session.get(URL).get_json()['serverName'] == 'MinusPod'
+
+
+def test_undecryptable_poke_tokens_are_never_overwritten_or_cleared(session, db, monkeypatch):
+    raw = _store_tokens(session, db, monkeypatch)
+    _lock(monkeypatch)
+    try:
+        _assert_unreadable_rules(session, db, raw)
+    finally:
+        monkeypatch.setenv('MINUSPOD_MASTER_PASSPHRASE', 'test-passphrase-for-poke-tokens')
+        secrets_crypto.reset_cache()
+
+
+@pytest.mark.parametrize('plain', ['not json', '["a"]'])
+def test_poke_tokens_that_decrypt_to_invalid_json_are_treated_as_unreadable(session, db, monkeypatch, plain):
+    _store_tokens(session, db, monkeypatch)
+    db.set_secret('client_poke_access_tokens', plain)
+    raw = db.get_setting('client_poke_access_tokens')
+    _assert_unreadable_rules(session, db, raw)
+
+
+def test_an_unchanged_host_list_without_access_tokens_writes_no_secret(session, db, monkeypatch, token_headers):
+    raw = _store_tokens(session, db, monkeypatch)
+    calls = []
+    monkeypatch.setattr(database.Database, 'set_secret', lambda *a: calls.append(a))
+    monkeypatch.setattr(database.Database, 'clear_secret', lambda *a: calls.append(a))
+    assert _put(session, {'pokeAllowedHosts': HOSTS, 'serverName': 'Home'}).status_code == 200
+    assert app.test_client().put(URL, json={'pokeAllowedHosts': HOSTS}, headers=token_headers).status_code == 200
+    assert not calls and db.get_setting('client_poke_access_tokens') == raw

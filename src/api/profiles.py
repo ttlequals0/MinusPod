@@ -159,6 +159,7 @@ def start_profile_pairing(profileId):
 # ========== Client settings ==========
 
 POKE_TOKENS_KEY = 'client_poke_access_tokens'
+UNREADABLE_POKE_TOKENS = 'Stored poke access tokens cannot be read; unlock secret encryption with the master passphrase first'
 
 
 def _poke_entries(db) -> list[dict]:
@@ -171,13 +172,21 @@ def _poke_entries(db) -> list[dict]:
         if isinstance(stored, list) else []
 
 
+class UnreadablePokeTokens(Exception):
+    """Poke access tokens are stored but cannot be decrypted or parsed."""
+
+
 def _poke_tokens(db) -> dict[str, str]:
-    """Access tokens by host, decrypted; empty when none are stored or they cannot be read."""
-    try:
-        stored = json.loads(db.get_secret(POKE_TOKENS_KEY) or '{}')
-    except ValueError:
+    """Access tokens by host, decrypted; empty when unset. Raises UnreadablePokeTokens when stored but unreadable."""
+    if not db.get_setting(POKE_TOKENS_KEY):
         return {}
-    return {h: t for h, t in stored.items() if isinstance(t, str) and t} if isinstance(stored, dict) else {}
+    try:
+        stored = json.loads(db.get_secret(POKE_TOKENS_KEY) or '')
+    except ValueError:
+        raise UnreadablePokeTokens from None
+    if not isinstance(stored, dict):
+        raise UnreadablePokeTokens
+    return {h: t for h, t in stored.items() if isinstance(t, str) and t}
 
 
 def _settings_view(db) -> dict:
@@ -198,19 +207,31 @@ def _whole_number(value, low: int, high: int) -> bool:
 
 
 def _poke_hosts(db, value):
-    """(entries, tokens by host, None) or (None, None, message). A host without accessToken keeps its token."""
+    """(entries, tokens by host or None when the secret stays as is, None) or (None, None, message).
+    A host without accessToken keeps its token."""
     if not isinstance(value, list):
         return None, None, 'pokeAllowedHosts must be an array'
-    kept = _poke_tokens(db)
     entries: list[dict] = []
-    tokens: dict[str, str] = {}
     for item in value:
         host = normalize_host(item.get('host')) if isinstance(item, dict) and isinstance(item.get('host'), str) else ''
         if not host or len(host) > MAX_POKE_HOST_LENGTH or any(c in host for c in '/?# \t\r\n@'):
             return None, None, 'pokeAllowedHosts: each entry needs a host name or address without a scheme or path'
-        if any(e['host'] == host for e in entries):
+        if not any(e['host'] == host for e in entries):
+            entries.append({'host': host})
+    if [e['host'] for e in entries] == [e['host'] for e in _poke_entries(db)] \
+            and not any('accessToken' in item for item in value):
+        return entries, None, None
+    try:
+        kept = _poke_tokens(db)
+    except UnreadablePokeTokens:
+        return None, None, UNREADABLE_POKE_TOKENS
+    tokens: dict[str, str] = {}
+    seen: set[str] = set()
+    for item in value:
+        host = normalize_host(item['host'])
+        if host in seen:
             continue
-        entries.append({'host': host})
+        seen.add(host)
         token = item['accessToken'] if 'accessToken' in item else kept.get(host)
         if token is not None and not (isinstance(token, str) and 1 <= len(token) <= MAX_POKE_TOKEN_LENGTH):
             return None, None, f'accessToken must be null or a string of 1 to {MAX_POKE_TOKEN_LENGTH} characters'
