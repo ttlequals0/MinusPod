@@ -5,6 +5,7 @@ from itertools import chain
 
 from database.listening import CHUNK, _chunks, _pairs_sql
 from listening_sessions import session_amounts, session_parts
+from listening_time import day_bit, month_of
 from utils.source_guid import show_key
 
 _SESSION_COLUMNS = (
@@ -12,6 +13,8 @@ _SESSION_COLUMNS = (
     'media_version', 'audio', 'started_at', 'utc_offset_minutes', 'wall_seconds', 'from_position', 'to_position',
     'original_from', 'original_to', 'speed', 'trim_saved_seconds', 'skipped_seconds', 'ad_seconds_saved',
     'end_reason')
+_ROLLUP_COLUMNS = ('listened_ms', 'saved_by_speed_ms', 'saved_by_trimming_ms', 'skipped_ms',
+                   'saved_by_ad_cuts_ms', 'sessions', 'episodes_finished')
 _PART_COLUMNS = ('profile_id', 'session_id', 'part', 'day', 'hour', 'show_key', 'episode_id', 'listened_ms',
                  'saved_by_speed_ms', 'saved_by_trimming_ms', 'skipped_ms', 'saved_by_ad_cuts_ms', 'sessions',
                  'episodes_finished')
@@ -149,3 +152,51 @@ class ListeningSessionMixin:
         rows = rows[:limit]
         return {'cursor': rows[-1]['seq'] if more else top, 'sessions': [stored_session(r) for r in rows],
                 'hasMore': more}
+
+    @staticmethod
+    def listening_oldest_sessions(conn, count: int, *, profile_id: int) -> list[sqlite3.Row]:
+        """The count sessions with the earliest start, oldest first."""
+        return conn.execute(
+            "SELECT * FROM listening_sessions WHERE profile_id = ? ORDER BY started_at, session_id LIMIT ?",
+            (profile_id, count)).fetchall()
+
+    @staticmethod
+    def listening_roll_up(conn, session_ids: list[str], *, profile_id: int) -> int:
+        """Fold the sessions that are still stored into monthly rows, keep their ids and delete them; call inside a transaction."""
+        present = []
+        for chunk in _chunks(session_ids, 2 * CHUNK):
+            rows = conn.execute(
+                "SELECT session_id FROM listening_sessions "  # noqa: S608
+                f"WHERE profile_id = ? AND session_id IN ({', '.join('?' * len(chunk))})", [profile_id, *chunk])
+            present.extend(r[0] for r in rows)
+        folded: dict[tuple[str, str], dict] = {}
+        for chunk in _chunks(present, 2 * CHUNK):
+            rows = conn.execute(
+                "SELECT p.show_key, p.day, s.show_title, " + ', '.join(f'p.{c}' for c in _ROLLUP_COLUMNS) + " "  # noqa: S608
+                "FROM listening_session_parts p JOIN listening_sessions s "
+                "ON s.profile_id = p.profile_id AND s.session_id = p.session_id "
+                f"WHERE p.profile_id = ? AND p.session_id IN ({', '.join('?' * len(chunk))}) "
+                "ORDER BY s.started_at", [profile_id, *chunk])
+            for r in rows:
+                entry = folded.setdefault((r['show_key'], month_of(r['day'])),
+                                          {'title': None, 'mask': 0, **{c: 0 for c in _ROLLUP_COLUMNS}})
+                for c in _ROLLUP_COLUMNS:
+                    entry[c] += r[c]
+                entry['mask'] |= day_bit(r['day'])
+                entry['title'] = r['show_title'] or entry['title']
+        conn.executemany(
+            "INSERT INTO listening_rollups (profile_id, show_key, month, import_id, show_title, "  # noqa: S608
+            f"{', '.join(_ROLLUP_COLUMNS)}, days_mask) "
+            f"VALUES (?, ?, ?, '', ?, {', '.join('?' * len(_ROLLUP_COLUMNS))}, ?) "
+            "ON CONFLICT(profile_id, show_key, month, import_id) DO UPDATE SET "
+            "show_title = COALESCE(excluded.show_title, show_title), days_mask = days_mask | excluded.days_mask, "
+            + ', '.join(f'{c} = {c} + excluded.{c}' for c in _ROLLUP_COLUMNS),
+            [(profile_id, key, month, e['title'], *(e[c] for c in _ROLLUP_COLUMNS), e['mask'])
+             for (key, month), e in folded.items()])
+        conn.executemany("INSERT OR IGNORE INTO listening_rolled_ids (profile_id, session_id) VALUES (?, ?)",
+                         [(profile_id, sid) for sid in present])
+        for chunk in _chunks(present, 2 * CHUNK):
+            conn.execute(
+                "DELETE FROM listening_sessions "  # noqa: S608
+                f"WHERE profile_id = ? AND session_id IN ({', '.join('?' * len(chunk))})", [profile_id, *chunk])
+        return len(present)

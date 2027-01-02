@@ -11,6 +11,8 @@ from tests.integration.openapi_conformance import assert_response_conforms
 bootstrap('listening_sessions_', secret_key='listening-sessions-secret', passphrase='listening-sessions-passphrase')
 
 import database
+import listening_rollup
+import listening_sync
 from api import limiter
 from main_app import app
 
@@ -23,13 +25,15 @@ SESSION_B = '5d2e9f3c-8a41-4b7d-b2a6-1c3e7f9a0d22'
 PW = 'correct-password-123456'
 
 
-def clean(conn):
+def clean(conn, db=None):
     for table in ('listening_session_parts', 'listening_sessions', 'listening_rolled_ids', 'listening_rollups',
                   'listening_statistics'):
         conn.execute(f'DELETE FROM {table}')  # noqa: S608
     conn.execute('DELETE FROM listening_totals')
     conn.execute("DELETE FROM settings WHERE key = 'client_sessions_per_profile'")
     conn.commit()
+    if db is not None:
+        listening_rollup.remove_archive(db.data_dir, db.first_profile_id())
 
 
 @pytest.fixture
@@ -45,9 +49,9 @@ def db():
         d.create_podcast(SLUG, 'https://example.com/sessions.xml', 'Sessions Example')
         d.upsert_episode(SLUG, EPISODE, title='First episode')
     limiter.enabled = False
-    clean(conn)
+    clean(conn, d)
     yield d
-    clean(conn)
+    clean(conn, d)
     conn.execute('DELETE FROM listening_progress')
     limiter.enabled = True
     d.set_setting('app_password', '')
@@ -121,3 +125,49 @@ def test_a_bad_progress_entry_rejects_the_whole_request_with_its_sessions(db, de
 def test_a_bad_session_is_a_400_naming_its_index(device):
     reply = post(device, sessions={'sessions': [listened(), listened(SESSION_B, wallSeconds=-1)]})
     assert reply.status_code == 400 and 'sessions[1]' in reply.get_json()['error']
+
+
+def fill(db, count, start=0):
+    sessions = [{**listened(f'00000000-0000-4000-8000-{n:012d}', startedAt=1_700_000_000_000 + n * 60_000),
+                 'showKey': '9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d', 'showTitle': None, 'episodeTitle': None,
+                 'mediaVersion': None, 'audio': 'clean', 'speed': 1.0, 'trimSavedSeconds': 0.0,
+                 'skippedSeconds': 0.0, 'originalFromPositionSeconds': None, 'originalToPositionSeconds': None}
+                for n in range(start, start + count)]
+    with db.transaction(immediate=True) as conn:
+        for chunk in range(0, count, 500):
+            db.listening_add_sessions(conn, sessions[chunk:chunk + 500], profile_id=db.first_profile_id(),
+                                      device_id='seed')
+
+
+def totals(db):
+    row = db.get_connection().execute(
+        "SELECT (SELECT COALESCE(SUM(listened_ms), 0) FROM listening_session_parts) + "
+        "(SELECT COALESCE(SUM(listened_ms), 0) FROM listening_rollups), "
+        "(SELECT COALESCE(SUM(sessions), 0) FROM listening_session_parts) + "
+        "(SELECT COALESCE(SUM(sessions), 0) FROM listening_rollups)").fetchone()
+    return tuple(row)
+
+
+def test_sync_over_the_cap_stores_and_rolls(db, device):
+    db.set_setting('client_sessions_per_profile', '10000')
+    fill(db, 10_000)
+    assert post(device, sessions={'sessions': []}).status_code == 200
+    assert db.get_connection().execute('SELECT COUNT(*) FROM listening_sessions').fetchone()[0] == 10_000
+    before = totals(db)
+    reply = post(device, sessions={'sessions': [listened(f'10000000-0000-4000-8000-{n:012d}') for n in range(500)]},
+                 progress=[{'slug': SLUG, 'episodeId': EPISODE, 'positionSeconds': 33.0, 'played': False,
+                            'changedAt': NOW}])
+    assert reply.status_code == 200
+    assert db.get_connection().execute('SELECT COUNT(*) FROM listening_sessions').fetchone()[0] == 9_000
+    assert totals(db) == (before[0] + 500 * 120_000, before[1] + 500)
+    assert db.get_listening_progress(SLUG, EPISODE, profile_id=db.first_profile_id())['positionSeconds'] == 33.0
+
+
+def test_lowered_limit_stops_new_sessions(db, device):
+    db.set_setting('client_sessions_per_profile', '10000')
+    fill(db, 10_000 + listening_sync.MAX_ITEMS + 1)
+    progress = [{'slug': SLUG, 'episodeId': EPISODE, 'positionSeconds': 33.0, 'played': False, 'changedAt': NOW}]
+    reply = post(device, progress=progress, sessions={'sessions': [listened('20000000-0000-4000-8000-000000000001')]})
+    assert reply.status_code == 413 and reply.get_json()['code'] == 'limit_reached'
+    assert db.get_connection().execute('SELECT COUNT(*) FROM listening_sessions').fetchone()[0] == 10_501
+    assert db.get_listening_progress(SLUG, EPISODE, profile_id=db.first_profile_id()) is None

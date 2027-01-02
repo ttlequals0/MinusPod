@@ -1,6 +1,7 @@
 """Client routes for listening sync and Up Next."""
 from flask import g, request
 
+import listening_rollup
 import listening_sync
 from api import get_database, json_response
 from client_api import client
@@ -21,10 +22,14 @@ def sync_listening():
         return client_error(str(exc), 400)
     if req['deviceId'] != g.client_device['device_id']:
         return client_error('deviceId must be the device ID of the token', 400, 'device_mismatch')
+    db, profile_id = get_database(), g.client_profile['id']
     try:
-        return json_response(listening_sync.sync(get_database(), req, now_ms(), profile_id=g.client_profile['id']))
+        reply = listening_sync.sync(db, req, now_ms(), profile_id=profile_id)
     except listening_sync.QuotaError as exc:
         return client_error(str(exc), 413, 'limit_reached')
+    if req['sessions'] is not None:
+        listening_rollup.roll_up_if_needed(db, profile_id)
+    return json_response(reply)
 
 
 @client.route('/listening/up-next', methods=['GET'])
