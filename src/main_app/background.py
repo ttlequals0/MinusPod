@@ -347,6 +347,7 @@ def run_cleanup():
         for noun, cleanup, purge in (
             ('listening deletion marker', 'listening marker cleanup', lambda: db.listening_purge_markers(now_ms(), days)),
             ('processing request record', 'processing request cleanup', lambda: db.purge_client_requests(days)),
+            ('new feed count', 'new feed count cleanup', db.purge_new_feed_additions),
             ('change feed event', 'change feed cleanup', lambda: db.purge_client_events(days)),
         ):
             try:

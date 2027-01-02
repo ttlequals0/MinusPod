@@ -52,14 +52,16 @@ def test_each_profile_and_each_day_has_its_own_count(temp_db, monkeypatch):
     assert temp_db.reserve_new_feed(a, 1) == '2099-01-02'
 
 
-def test_old_days_are_dropped_when_a_new_count_is_taken(temp_db, monkeypatch):
+def test_old_days_are_dropped_by_the_cleanup_and_not_by_a_new_count(temp_db, monkeypatch):
     profile = _profile(temp_db)
     monkeypatch.setattr(library_mod, 'local_day', lambda zone: '2099-01-01')
     temp_db.reserve_new_feed(profile, 5)
     monkeypatch.setattr(library_mod, 'local_day', lambda zone: '2099-01-20')
     temp_db.reserve_new_feed(profile, 5)
-    days = [r['day'] for r in temp_db.get_connection().execute('SELECT day FROM client_feed_additions')]
-    assert days == ['2099-01-20']
+    days = lambda: sorted(r['day'] for r in temp_db.get_connection().execute('SELECT day FROM client_feed_additions'))  # noqa: E731
+    assert days() == ['2099-01-01', '2099-01-20']
+    assert temp_db.purge_new_feed_additions() == 1
+    assert days() == ['2099-01-20']
 
 
 def test_concurrent_reservations_never_pass_the_limit(temp_db):

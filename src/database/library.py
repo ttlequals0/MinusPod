@@ -13,6 +13,7 @@ from utils.time import utc_now_iso
 class LibraryMixin:
     def reserve_new_feed(self, profile_id: int, limit: int) -> str | None:
         """Count one new feed against the profile's day and return that day, or None when the day is full."""
+        # A ledger apart from client_processing_requests: an administrator's reset of today's requests leaves new feeds alone.
         day = local_day(instance_zone(self))
         with self.transaction(immediate=True) as conn:
             used = conn.execute(
@@ -22,8 +23,13 @@ class LibraryMixin:
             conn.execute(
                 "INSERT INTO client_feed_additions (profile_id, day, added) VALUES (?, ?, 1) "
                 "ON CONFLICT(profile_id, day) DO UPDATE SET added = added + 1", (profile_id, day))
-            conn.execute("DELETE FROM client_feed_additions WHERE day < ?", (_week_before(day),))
         return day
+
+    def purge_new_feed_additions(self) -> int:
+        """Delete ledger days more than a week old; returns the count."""
+        cutoff = _week_before(local_day(instance_zone(self)))
+        with self.transaction(immediate=True) as conn:
+            return conn.execute("DELETE FROM client_feed_additions WHERE day < ?", (cutoff,)).rowcount
 
     def release_new_feed(self, profile_id: int, day: str) -> None:
         """Give back a count taken by reserve_new_feed, for a feed that was not added after all."""

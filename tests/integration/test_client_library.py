@@ -631,6 +631,40 @@ def test_a_match_of_500_unreachable_hosts_finishes_within_the_ceiling(client, db
     assert [r['feedUrl'] for r in results] == [s['feedUrl'] for s in shows]
 
 
+def test_concurrent_matches_share_one_bound_on_fetches_and_start_none_after_the_ceiling(monkeypatch):
+    running, peak, started = [0], [0], []
+    lock = threading.Lock()
+
+    def slow_fetch(parser, url):
+        with lock:
+            started.append(url)
+            running[0] += 1
+            peak[0] = max(peak[0], running[0])
+        time.sleep(0.2)
+        with lock:
+            running[0] -= 1
+        raise feed_add.FeedAddError(feed_add.UNREACHABLE)
+
+    monkeypatch.setattr(feed_add, 'fetch_feed', slow_fetch)
+    monkeypatch.setattr(feed_add, 'check_feed_url', lambda url: url)
+
+    def match(tag):
+        with app.app_context():
+            feed_add.fetch_many(None, [f'https://{tag}-{n}.example.com/f.xml' for n in range(20)])
+
+    threads = [threading.Thread(target=match, args=(t,)) for t in ('a', 'b', 'c')]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(30)
+    assert peak[0] <= feed_add.MATCH_WORKERS and len(started) == 60
+    monkeypatch.setattr(feed_add, 'MATCH_CEILING_SECONDS', 0.1)
+    started.clear()
+    match('late')
+    time.sleep(0.6)
+    assert len(started) <= feed_add.MATCH_WORKERS
+
+
 # --- events ---------------------------------------------------------------------------
 
 def _event_types(client, headers, since):
