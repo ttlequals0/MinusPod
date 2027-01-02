@@ -678,6 +678,19 @@ same canonical URL.
   redirect, and no moved-feed notice produce two keys. The server then has two
   feeds for that show. This spec does not add a way to merge them.
 
+A feed that a device adds is keyed by a key derived from its own address. The
+GUID that the feed declares is not used for its identity, so that a device
+cannot take the key of an existing show. A feed that an administrator adds
+follows the rule above unchanged. When an app asks for a show by key, the
+server prefers a feed that the profile follows, then a feed that an
+administrator added, then the oldest. Before the server creates a feed from a
+device's address, it compares the fetched feed's 10 latest episodes with the
+episodes of its existing feeds. If at least 3 distinct audio links are the
+same as those of one existing feed, no feed is created, and the profile
+follows that feed. A fetched feed with fewer than 3 distinct links joins only
+when it has at least 1 and every one matches. The query string is part of a
+link.
+
 `POST /client/resolve` takes a list of outside references: a feed URL or a
 podcast GUID, with an item GUID or an enclosure URL. For each one, it returns
 the slug, the episode ID, the playback state, and the media version, or
