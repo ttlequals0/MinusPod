@@ -222,7 +222,7 @@ OWN_TESTS = {
     '/client/feeds/{slug}/episodes', '/client/feeds/{slug}/episodes/{episode_id}/playback',
     '/client/library', '/client/feeds/{slug}', '/client/library/latest',
     '/client/podcast-search', '/client/podcast-search/top', '/client/youtube/search', '/client/people/episodes', '/client/search',
-    '/client/feeds/{slug}/episodes/{episode_id}/share',
+    '/client/feeds/{slug}/episodes/{episode_id}/share', '/client/me/export',
 }
 
 UNCOVERED = {

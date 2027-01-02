@@ -2,8 +2,10 @@
 
 import re
 import sqlite3
+import uuid
 
 from database.client_settings import client_limit
+from database.listening import LISTENING_TABLES, SEQ_KEY
 from utils.time import utc_now_iso
 
 USERNAME_PATTERN = re.compile(r'[a-z0-9._-]{5,32}')
@@ -101,14 +103,27 @@ class ProfileMixin:
                 return False
             if conn.execute("SELECT COUNT(*) FROM profiles").fetchone()[0] <= 1:
                 raise ProfileError('last_profile', 'The last profile cannot be deleted')
-            # Explicit, not the FK cascade; items and statistics first so their totals triggers run while the profile exists.
-            for table in ('listening_items', 'listening_statistics', 'listening_totals', 'listening_progress',
-                          'listening_up_next', 'listening_up_next_state'):
+            # Explicit, not the FK cascade; the totals triggers run while the profile exists.
+            for table in LISTENING_TABLES:
                 conn.execute(f"DELETE FROM {table} WHERE profile_id = ?", (profile_id,))  # noqa: S608
             conn.execute("DELETE FROM pairing_codes WHERE profile_id = ?", (profile_id,))
             conn.execute("DELETE FROM client_processing_requests WHERE profile_id = ?", (profile_id,))
             conn.execute("DELETE FROM device_tokens WHERE profile_id = ?", (profile_id,))
             conn.execute("DELETE FROM profiles WHERE id = ?", (profile_id,))
+        return True
+
+    def erase_profile_data(self, profile_id: int) -> bool:
+        """Erase a profile's listening data, follows and change-feed events; the profile, devices and limit counters stay."""
+        with self.transaction(immediate=True) as conn:
+            if conn.execute("SELECT 1 FROM profiles WHERE id = ?", (profile_id,)).fetchone() is None:
+                return False
+            for table in (*LISTENING_TABLES, 'profile_follows', 'client_events'):
+                conn.execute(f"DELETE FROM {table} WHERE profile_id = ?", (profile_id,))  # noqa: S608
+            # No tombstones remain: a new library id and horizons above every cursor make each device resync from empty.
+            horizon = self.add_setting_int(conn, SEQ_KEY)
+            conn.execute(
+                "UPDATE profiles SET listening_library_id = ?, listening_purged_seq = ?, listening_items_purged_seq = ? "
+                "WHERE id = ?", (uuid.uuid4().hex, horizon, horizon, profile_id))
         return True
 
     def first_profile_id(self, conn=None) -> int:
