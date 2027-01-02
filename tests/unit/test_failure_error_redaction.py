@@ -27,6 +27,11 @@ ERRORS = [
 ]
 
 
+@pytest.fixture(autouse=True)
+def _fresh_alert_dedup(monkeypatch):
+    monkeypatch.setattr(webhook_service, '_last_alert_time', {})
+
+
 @pytest.fixture
 def episode():
     db.create_podcast(SLUG, 'https://example.com/feed.xml', title='Failure Redaction Test')
