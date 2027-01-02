@@ -12260,6 +12260,13 @@ paths:
         Excludes the database, episodes, patterns, history, metrics, media, and administrator
         sign-in credentials. Keep the downloaded file private. Limited to 5/hour.
         The separate config-export endpoint produces a redacted diagnostic file.
+        Each profile's listening section also holds its monthly rollups, its daily counters, a
+        countersClosed flag and its stored sessions. The session archive files on disk are not
+        part of the file; they move with the data folder. The file stays within 10 MiB: when it
+        would not, shared items are left out first, then sessions, then statistics, each named in
+        the profile's omitted list, and an import warns about them and keeps the destination's own.
+        An import adds sessions by id and folds rollups in by key, so importing a file twice, or
+        into a profile that already has some of it, counts nothing twice and lowers no total.
       operationId: downloadRuntimeConfig
       responses:
         '200':

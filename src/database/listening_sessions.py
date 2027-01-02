@@ -49,6 +49,32 @@ def stored_session(row: sqlite3.Row) -> dict:
     return out
 
 
+_BACKUP_ROLLUP_FIELDS = (('listened_ms', 'listenedMs'), ('saved_by_speed_ms', 'savedBySpeedMs'),
+                         ('saved_by_trimming_ms', 'savedByTrimmingMs'), ('skipped_ms', 'skippedMs'),
+                         ('saved_by_ad_cuts_ms', 'savedByAdCutsMs'), ('sessions', 'sessions'),
+                         ('episodes_finished', 'episodesFinished'), ('days_mask', 'daysMask'))
+BACKUP_ROLLUP_KEYS = tuple(name for _, name in _BACKUP_ROLLUP_FIELDS)
+_BACKUP_PAGE = 1000
+
+
+def backup_session(row: sqlite3.Row) -> dict:
+    """A stored session as the configuration export writes it: the sync shape with the stored show key, empty fields left out."""
+    out = stored_session(row)
+    del out['adSecondsSaved']
+    out['showKey'] = row['show_key']
+    return {k: v for k, v in out.items() if v is not None}
+
+
+def backup_rollup(row: sqlite3.Row) -> dict:
+    """A rollup row as the configuration export writes it, in exact milliseconds."""
+    out = {'showKey': row['show_key'], 'month': row['month'], **{name: row[column] for column, name in _BACKUP_ROLLUP_FIELDS}}
+    if row['import_id']:
+        out['importId'] = row['import_id']
+    if row['show_title']:
+        out['showTitle'] = row['show_title']
+    return out
+
+
 class ListeningSessionMixin:
     """Primitives take the caller's connection so one request commits or rolls back as a whole."""
 
@@ -105,6 +131,41 @@ class ListeningSessionMixin:
     def listening_export_rollups(conn, *, profile_id: int) -> list[sqlite3.Row]:
         return conn.execute("SELECT * FROM listening_rollups WHERE profile_id = ? ORDER BY month, show_key, import_id",
                             (profile_id,)).fetchall()
+
+    def listening_backup_sessions(self, conn, *, profile_id: int) -> list[dict]:
+        """Every stored session of the profile in the configuration export shape, oldest first."""
+        out: list[dict] = []
+        after = None
+        while True:
+            rows = self.listening_export_sessions_page(conn, profile_id=profile_id, after=after, limit=_BACKUP_PAGE)
+            out.extend(backup_session(r) for r in rows)
+            if len(rows) < _BACKUP_PAGE:
+                return out
+            after = (rows[-1]['started_at'], rows[-1]['session_id'])
+
+    @staticmethod
+    def listening_merge_rollups(conn, rows: list[dict], *, profile_id: int) -> int:
+        """Fold exported rollup rows in by key, keeping the larger figure of each column so a repeat changes nothing."""
+        columns = [column for column, _ in _BACKUP_ROLLUP_FIELDS if column != 'days_mask']
+        conn.executemany(
+            "INSERT INTO listening_rollups (profile_id, show_key, month, import_id, show_title, "  # noqa: S608
+            f"{', '.join(columns)}, days_mask) VALUES (?, ?, ?, ?, ?, {', '.join('?' * len(columns))}, ?) "
+            "ON CONFLICT(profile_id, show_key, month, import_id) DO UPDATE SET "
+            "show_title = COALESCE(show_title, excluded.show_title), days_mask = days_mask | excluded.days_mask, "
+            + ', '.join(f'{c} = MAX({c}, excluded.{c})' for c in columns),
+            [(profile_id, r['showKey'], r['month'], r.get('importId', ''), r.get('showTitle'),
+              *(r[name] for column, name in _BACKUP_ROLLUP_FIELDS if column != 'days_mask'), r['daysMask']) for r in rows])
+        if rows:
+            conn.execute("INSERT INTO listening_totals (profile_id, stats_version) VALUES (?, 1) "
+                         "ON CONFLICT(profile_id) DO UPDATE SET stats_version = stats_version + 1", (profile_id,))
+        return len(rows)
+
+    @staticmethod
+    def listening_close_counters(conn, *, profile_id: int) -> None:
+        """Mark the profile as past its daily counters, as storing its first session does."""
+        conn.execute("INSERT INTO listening_totals (profile_id, counters_closed, stats_version) VALUES (?, 1, 1) "
+                     "ON CONFLICT(profile_id) DO UPDATE SET counters_closed = 1, stats_version = stats_version + 1",
+                     (profile_id,))
 
     @staticmethod
     def listening_export_counters(conn, *, profile_id: int) -> list[sqlite3.Row]:

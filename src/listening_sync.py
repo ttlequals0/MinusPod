@@ -14,6 +14,7 @@ PAGE_SIZE = 500
 MAX_DEVICE_ID_CHARS = 64
 MAX_REF_CHARS = 255
 MAX_SHARED_ID_CHARS = 512
+MAX_TITLE_CHARS = 10_000
 MAX_VALUE_BYTES = 512 * 1024
 PAGE_VALUE_BYTES = 1024 * 1024
 MAX_VALUE_DEPTH = 64
@@ -240,6 +241,19 @@ def validate_session(item) -> dict:
         'skippedSeconds': _range(item, 'skippedSeconds', MAX_POSITION_SECONDS, 0.0),
         'endReason': end_reason,
     }
+
+
+def validate_backup_session(item) -> dict:
+    """A session of a configuration export: validate_session with any text as the show key, plus the device id and titles."""
+    if not isinstance(item, dict):
+        raise ValueError('must be an object')
+    checked = validate_session({**item, 'showKey': None})
+    checked['showKey'] = _text(item.get('showKey'), 'showKey')
+    checked['deviceId'] = validate_device_id(item.get('deviceId'))
+    for name, key in (('showTitle', 'showTitle'), ('title', 'episodeTitle')):
+        value = item.get(name)
+        checked[key] = None if value in (None, '') else _text(value, name, MAX_TITLE_CHARS)
+    return checked
 
 
 def _check_depth(value) -> None:
