@@ -748,7 +748,7 @@ Listening sync is on the client path. It requires a device token (`mpd_`), and t
 
 The request body contains `deviceId` (1 to 64 characters), `clientTime` (milliseconds), `since` (the `cursor` from the last response, 0 on the first call), and `progress`.
 
-- `progress` contains at most 500 entries of `slug`, `episodeId`, `positionSeconds`, `durationSeconds`, `played`, `processedVersion`, `changedAt`, and optional `deleted`.
+- `progress` contains at most 500 entries of `slug`, `episodeId`, `positionSeconds`, `durationSeconds`, `played`, `processedVersion`, `changedAt`, and optional `deleted`, `originalPositionSeconds`, `audio`, and `chapterOriginalStartSeconds`.
 - `pull` is optional and defaults to true. With `pull` false, the changes are applied, and only `cursor`, `serverTime`, `skipped`, and `libraryId` are returned.
 - `upNext` is optional and takes either `items` or `edits`, never both. Sending both returns 400.
 - `statistics` and `items` are optional blocks with their own cursors, independent of `since`. The server answers each only when the request sends it.
@@ -774,7 +774,7 @@ Limits per profile:
 
 - A profile holds at most 50,000 live items. That limit is fixed.
 - The other limits are 64 MiB of item values, 200,000 item rows counting tombstones, and 1,000,000 statistics days by default. They are the `itemBytesPerProfile`, `itemsPerProfile`, and `statisticsRowsPerProfile` fields of `limits` in `GET/PUT /api/v1/settings/client`.
-- Settings > Device Management shows eight limit fields. Four cover devices and pairing: Profiles per server, Devices per profile, Pairing code lifetime (minutes), and Incorrect PINs before a code is void. Four cover listening data: Sync items per profile, Stored item size per profile (bytes), Statistics rows per profile, and Change history retention (days).
+- Settings > Device Management shows ten limit fields. Four cover devices and pairing: Profiles per server, Devices per profile, Pairing code lifetime (minutes), and Incorrect PINs before a code is void. Four cover listening data: Sync items per profile, Stored item size per profile (bytes), Statistics rows per profile, and Change history retention (days). Two cover requests: Requests per profile per day and Latest episodes per request.
 - A request that would exceed a limit returns 413, and its error names the store that is full. Nothing in it is applied. Updates, deletions of stored keys, and smaller values still succeed.
 - A tombstone is retained so that an older write of the same key still loses.
 
@@ -786,7 +786,7 @@ How sync resolves changes:
 - An unknown feed or episode is listed in `skipped` with a reason and does not fail the request. A malformed body, a negative position, or more than 500 entries in a batch is a 400.
 - The entire request is applied in one transaction, so a failed request changes nothing.
 - The response omits entries this device wrote in the same request. When more than 500 entries are due, `hasMore` is true: call again with the returned `cursor` until it is false.
-- Each entry includes `processedVersion` (when the position was recorded) and `currentProcessedVersion`. `stale` is true when they differ, which means a re-cut may have shifted the position.
+- Each entry includes `processedVersion` (when the position was recorded) and `currentProcessedVersion`. `stale` is true when they differ, which means a re-cut may have shifted the position. Each entry also has `converted`, `approximate`, and `originalPositionSeconds`. The response converts a position to the current cut when it can. See [The original audio](#the-original-audio).
 - Removed progress is retained as a tombstone with `deleted: true`. Deleting a feed removes its progress and Up next entries. Removing a single episode on retention keeps its progress because the episode may return.
 
 Deletion markers:
@@ -900,7 +900,7 @@ Feed objects (`GET /api/v1/feeds`, feed detail, and the create and subscriber-ke
 
 ### Client API
 
-The client path, `/api/v1/client`, is for listening apps. Phases 1 and 2 of the client API are built: profiles, device tokens, pairing, addresses, the client port, and [listening sync](#listening-progress). The rest of the client API in the [design spec](specs/2026-12-31-client-api-design.md) is not built yet, including the library, playback answers, the change feed, and the gPodder routes. Its contract version is 1 and `stable` is `false` until the RFC closes. The routes are in the `Client` and `Client admin` tags of [`openapi.yaml`](../openapi.yaml).
+The client path, `/api/v1/client`, is for listening apps. Phases 1 to 3 of the client API are built. They cover profiles, device tokens, pairing, addresses, the client port, [listening sync](#listening-progress), device feed keys, playback answers, requests for processing, the original audio, the change feed, and the media address. The rest of the client API in the [design spec](specs/2026-12-31-client-api-design.md) is not built yet, including the library, search, cut feedback, and the gPodder routes. Its contract version is 1 and `stable` is `false` until the RFC closes. The routes are in the `Client` and `Client admin` tags of [`openapi.yaml`](../openapi.yaml).
 
 There are two credential types, and each side rejects the other's.
 
@@ -927,11 +927,11 @@ Client routes:
 - `POST /api/v1/client/me/pairing` - Create a pairing code for the profile of the token. The new device is recorded as paired by this device.
 - `POST /api/v1/client/listening/sync` - Exchange listening changes for the profile of the token. See [Listening progress](#listening-progress).
 - `GET /api/v1/client/listening/up-next` - The Up next list of the profile, each item with its `playback` object.
-- `GET /api/v1/client/events` - The change feed. Without `since` it returns no events and a cursor for the present. With a cursor it returns up to 100 events, a new opaque `cursor`, `more`, and `pollAfter`. An event about an episode carries the episode with its `playback` object. `resync` is true when the cursor is older than the retention period (`eventRetentionDays`). A malformed cursor returns 400. Limited to 60 per minute per device, shared with the other status routes.
-- `GET /api/v1/client/feeds/{slug}/episodes` - The episodes of one show, latest first, in pages of `limit` (default 50, at most 200) with an opaque `cursor`. Each row has its `playback` object and this profile's `progress`. Limited to 60 per minute per device, shared with the other library routes.
-- `GET /api/v1/client/feeds/{slug}/episodes/{episode_id}/playback` - The playback answer for one episode: its `state`, the feed route URLs, `mediaVersion`, and `pollAfter`. Limited to 60 per minute per device, shared with the other status routes.
-- `GET /api/v1/client/feeds/{slug}/episodes/{episode_id}/original.mp3` - The original audio that the server retains, with range requests and a device token. 404 with `original_not_retained` when it is not retained. `originalUrl` in the playback object is this URL, with the device feed key as `?key=` so that a player that cannot send a header can stream it. This route alone accepts the key, and it never serves the publisher's audio.
-- `POST /api/v1/client/episodes/prepare` - Queue episodes, given as `episodes` (up to 50 keys) or as `showKey` with `latest`. Returns 202 with each episode's playback object and `requestsRemainingToday`. An episode that is already ready, queued, or running is returned and not counted. A request that would pass the profile's daily limit queues nothing and returns 429 with `code` `daily_request_limit` and `resetAt`. Limited to 60 per minute per device, shared with the other status routes.
+- `GET /api/v1/client/events` - The change feed. Without `since` it returns no events and a cursor for the present. With a cursor it returns up to 100 events, a new opaque `cursor`, `more`, and `pollAfter`. A malformed cursor returns 400. Limited to 60 per minute per device, shared with the other status routes. See [The change feed](#the-change-feed).
+- `GET /api/v1/client/feeds/{slug}/episodes` - The episodes of one show, latest first, in pages of `limit` (default 50, at most 200). The response has an opaque `nextCursor`, `null` on the last page, and the `cursor` query parameter returns the next page. Each row has its `playback` object and this profile's `progress`. Limited to 60 per minute per device, shared with the other library routes.
+- `GET /api/v1/client/feeds/{slug}/episodes/{episode_id}/playback` - The playback answer for one episode: its `state`, the feed route URLs, `mediaVersion`, and `pollAfter`. 404 with `unknown_show` or `unknown_episode`. Limited to 60 per minute per device, shared with the other status routes. See [The playback object](#the-playback-object).
+- `GET /api/v1/client/feeds/{slug}/episodes/{episode_id}/original.mp3` - The original audio that the server retains, with range requests. It requires a device token header or the device feed key as `?key=`. 404 with `original_not_retained` when the server holds no original. See [The original audio](#the-original-audio).
+- `POST /api/v1/client/episodes/prepare` - Queue episodes, given as `episodes` (up to 50 keys) or as `showKey` with `latest`. Returns 202 with each episode's playback object and `requestsRemainingToday`. See [Requesting processing](#requesting-processing). Limited to 60 per minute per device, shared with the other status routes.
 - `GET /api/v1/client/capabilities` - The server version, the contract version, the server identity, the enabled features, and the limits.
 
 Admin routes for the client API. They accept a session or an API token unless stated.
@@ -946,6 +946,164 @@ Admin routes for the client API. They accept a session or an API token unless st
 - `GET/PUT /api/v1/settings/client` - The server name, the address list, the limits, the poke allowlist, and related settings. A change applies without a restart. A change to `addresses` or `pokeAllowedHosts` requires a browser session, and an API token that changes either receives 403. An access token for a private ntfy server is stored encrypted and is never returned.
 
 The address list is ordered, and a client uses the first address that responds. An address outside the loopback and private ranges must use `https`, and the server rejects one that does not. The server ID in the ping is a consistency check and is not authentication. With a client port, the default address uses the client port only if the feed address has an explicit port equal to the main port. See [Security and storage](security-and-storage.md#client-port) for what each port serves.
+
+#### Device feed keys
+
+A paired app fetches feeds, audio, transcripts, chapters, and covers via the feed routes, which are the same routes that podcast apps use. It needs no other credential for them.
+
+- The pairing claim returns a device feed key with the device token. The key is valid for every feed on the server, as the global feed key is.
+- The key has the same two-part form as a subscriber key, `<id>.<secret>`. The feed routes check the global key first, then a subscriber key, then a device key.
+- A device key fetches feeds and their files only. It cannot sync, report, read settings, or reach the admin API. The one client route that accepts it is the original audio route.
+- The server stores the secret encrypted, so that it can build keyed links in playback answers, and stores a SHA-256 hash that the checks use. The secret is never returned again after the claim.
+- Removing the device, or its profile, revokes the key. A revoked or unknown key returns 401. A failed key does not count toward the lockout, as for every feed key.
+- A served feed requested with a device key has that key in every link, and a Culvert request works the same way. The server never leaves the global key in such a feed and returns 503 instead.
+- When feed authentication is disabled, the feed routes need no key. A valid device key still attributes the request to its device, for the daily request limit and for Download History.
+
+#### The playback object
+
+`GET /api/v1/client/feeds/{slug}/episodes`, the playback route, `POST /api/v1/client/episodes/prepare`, the change feed, and `GET /api/v1/client/listening/up-next` return one shape for an episode: `playback`. A list of 50 episodes costs one request and a fixed number of queries.
+
+`state` is always present and states what the device can play now.
+
+| State | Meaning |
+|---|---|
+| `ready` | The cut is published. |
+| `streaming_preview` | The cut comes from Streaming JIT, and a full run will replace it. |
+| `queued` | The episode waits in the queue, and the queue is progressing. |
+| `processing` | A run is in progress. |
+| `waiting` | The episode waits for a reason outside itself. See `waitReason`. |
+| `awaiting_approval` | The cut is held until the operator approves it. |
+| `failed` | The last run failed. `retryable` is false for a permanent failure. |
+| `not_requested` | The server knows the episode and no one has requested it. |
+| `audio_removed` | The episode was processed and retention removed its audio. `canRequest` states whether the profile has requests left today. |
+| `passthrough` | The feed is served without processing. |
+| `direct` | A direct feed, where the server has no audio. No feed reports it until the library phase. |
+
+- `passthrough` and `direct` come from the feed's mode. Every episode of such a feed reports that value. The other states come from the episode.
+- When two states apply, the answer is what the device can play now. A reprocess reports `queued` or `processing` with `replacesVersion`. A preview with a full run in progress reports `streaming_preview`. A failed episode that is queued again reports `queued`.
+- A feed that uses the upstream audio has no `audioUrl` during a reprocess. A local feed still serves its previous cut, and `audioUrl` remains present.
+- `waitReason` is one of the following:
+  - `service_offline`: a self-hosted LLM or Whisper endpoint is down, and `waitUntil` is null.
+  - `rate_limited`: a provider hold, a manual hold, or a provider account change.
+  - `paused`: processing is paused.
+  - `outside_schedule`: the processing schedule is closed.
+  - `sponsorblock`: a YouTube episode waits for SponsorBlock marks.
+- `waitUntil` is in milliseconds and is null when the server does not know it.
+- `queuePosition` starts at 0. `stage` and `progress` (0 to 1) appear for `processing`.
+- `mediaVersion`, `provisional`, and `provisionalReason` (`preview` or `known_ads_only`) appear when audio exists. `replacesVersion` appears on `queued`, `processing`, and `waiting` when an earlier cut existed.
+- `audioUrl`, `transcriptUrl`, `chaptersUrl`, `durationSeconds`, and `adSecondsRemoved` appear when the files can be fetched now. Each URL is a feed route URL with the device feed key when feed authentication is enabled, and it is on the [media address](#media-versions-and-the-media-address) when one applies.
+- `publisherAudioUrl` is the publisher's audio address. It is returned for private feeds too, and it is `null` when the episode has none. `originalUrl` is present when the server retains the original. See [The original audio](#the-original-audio).
+- `pollAfter` is the number of seconds to wait before the next status request. It is 5 for an episode that this profile requested and that is processing, and 30 when it is queued. A `waiting` episode is not polled before a known `waitUntil`. Otherwise the value is 300.
+
+#### Requesting processing
+
+`POST /api/v1/client/episodes/prepare` queues episodes. Any paired device can call it. The body has either `episodes`, a list of 1 to 50 `{showKey, episodeId}` keys, or `showKey` with `latest`.
+
+- `latest` is a whole number from 1 to the `latestPerRequest` limit, 10 by default. The limit ranges from 1 to 50, and a larger value returns 400.
+- An unknown show returns 404 with `unknown_show`, and an unknown episode returns 404 with `unknown_episode`.
+- An episode that is ready, queued, or running is returned as it is and does not count. A failed episode is queued again with its retry count kept.
+- The response has status 202, the playback object of each episode, and `requestsRemainingToday`.
+
+The daily request limit caps how many requests one profile makes each day, across all its devices. It is the `requestsPerDay` limit in `GET/PUT /api/v1/settings/client`: one number for the server, 50 by default, from 1 to 1000. It is the cost control per profile beside the provider spend cap, which remains the limit on spend.
+
+- Each episode that a request would start counts as one request. An `audio_removed` episode counts like any other.
+- A request is all or nothing. When it would take the profile past the limit, the server queues nothing and returns 429 with `code` `daily_request_limit`, `resetAt` (milliseconds), `Retry-After`, and `pollAfter`.
+- The day starts and ends at midnight in the server's time zone, the one that the processing schedule uses, or UTC when none is set.
+- A request for audio with a device feed key that would start processing counts in the same way. At the limit it returns 429 with the same body, and nothing starts. A feed that serves its own audio returns the stored file instead of 429.
+- A global or subscriber key behaves as before and is never counted.
+- An administrator resets a profile's count with `POST /api/v1/profiles/{profileId}/requests/reset`. The profile can then request again at once.
+
+#### The original audio
+
+`GET /api/v1/client/feeds/{slug}/episodes/{episode_id}/original.mp3` serves the original that the server retains, with range requests. The file is always the server's stored copy, never the publisher's, because the publisher can serve different ads to each request.
+
+- The route accepts a device token header. It also accepts the device feed key as `?key=`, so that an audio player that cannot send a header can stream it. `originalUrl` in the playback object includes that key.
+- A wrong key returns 401 and does not count toward the lockout.
+- A position saved on the publisher's audio has `audio: "publisher"`. Its conversion to the cut is best effort and always marked `approximate`.
+
+Positions survive a recut. A sync request can send `originalPositionSeconds` (the same point on the original audio), `audio` (`clean` or `publisher`), and `chapterOriginalStartSeconds` for each progress entry.
+
+- A sync response converts each position to the episode's current cut. Each progress entry has `converted`, `approximate`, and `originalPositionSeconds`, and `processedVersion` is the current version after a conversion.
+- `converted` is false when the position was saved on an earlier cut with no `originalPositionSeconds`. The server then returns the stored position unchanged.
+- When an episode is recut, the server computes the original position of each stored position that lacks one, from the outgoing cut map before it discards that map.
+- A point inside a removed ad converts to the first moment after the cut, after its replacement audio.
+- When the entry has a saved chapter and the converted position falls in another chapter of the cut, the position moves to the start of the saved chapter.
+- `progress` on an episode row of the client API is converted in the same way.
+
+#### The change feed
+
+`GET /api/v1/client/events?since=<cursor>` returns the events that the profile may read, oldest first. It never holds a request open.
+
+- Without `since`, the response has no events and a `cursor` for the present. With a cursor it returns up to 100 events, a new `cursor`, `more`, and `pollAfter`. When `more` is true, request again at once.
+- The cursor is opaque. A client stores it and sends it back. A cursor that the server did not return receives 400.
+- Events are kept for `eventRetentionDays`, 30 by default. A cursor older than that, or ahead of the newest event, returns `resync: true` with no events, and the client refreshes its state in full.
+- An event about an episode includes the episode with its current `playback` object. A `version_changed` event also has `previousVersion` and `currentVersion`.
+- `pollAfter` is the shortest value among the profile's open requests, or 300.
+
+| Event type | Sent when |
+|---|---|
+| `episode_ready` | An episode becomes playable when it had no playable cut before. A profile that requested it receives `requested_ready` in its place. |
+| `requested_ready` | An episode that this profile requested becomes playable. |
+| `version_changed` | A new cut replaces one that was playable. The event has the previous and the current version. |
+| `awaiting_approval` | A finished cut is held until the operator approves it. |
+| `processing_failed` | A run ends in a failure that is not retried. A failure that will be retried sends no event. |
+| `audio_removed` | Retention, or an administrator's delete, removed the processed audio. |
+| `library_changed` | A show is added to or removed from the profile's library. Not sent yet, because the library does not exist. |
+| `wrap_ready` | A yearly summary is ready. Not sent yet. |
+
+A client ignores an event type that it does not know.
+
+#### Media versions and the media address
+
+The playback object, and the episode detail and list rows of the admin API, have `mediaVersion`, the version of the processed audio. Its value is opaque, and only a change matters.
+
+- The audio, transcript, and chapters responses on the feed routes have the header `X-MinusPod-Media-Version`. A client that downloads all three compares the headers and fetches again if they differ. A response that does not come from the server may omit it, and the client then uses `mediaVersion`.
+- A request for a version that no longer exists still receives the current cut.
+
+The media address is a second base URL for episode files. See [Security and storage](security-and-storage.md#media-address-and-feed-keys) for the key rules and [Deployment](DEPLOYMENT.md#media-address-for-a-proxy-or-cdn) for a setup.
+
+- It moves the audio, transcript, chapters, chapter image, and channel cover links in a feed, and the file URLs in a playback answer. Feed URLs, GUIDs, and episode IDs do not change.
+- `MEDIA_BASE_URL` takes precedence over the saved address. `PUT /api/v1/settings/media-address` then returns 409 with `media_address_from_env` when it tries to change the address.
+- A feed overrides it with `mediaAddressOverride` (`true`, `false`, or `null` to inherit) on `POST` and `PATCH /api/v1/feeds/{slug}`. In an aggregating feed, each link follows the override of the feed it belongs to.
+- A feed served via Culvert keeps its relay links, and the media address does not apply there.
+
+#### Rate limits of the client path
+
+A limit on the client path is counted per device, by device token. The devices of one household share an address, and a reverse proxy may hide the real one. Each device has a separate allowance for each group, so a burst of status requests does not block a sync.
+
+| Group | Routes | Limit per device per minute |
+|---|---|---|
+| Status | The playback answer, `POST /client/episodes/prepare`, the change feed | 60 |
+| Sync | `POST /client/listening/sync`, `GET /client/listening/up-next` | 120 |
+| Search | The search routes, not built yet | 30 |
+| Feedback | The cut feedback routes, not built yet | 30 |
+| Library | The episode list of a show, and the library and show routes when they exist | 60 |
+
+- The ping and the pairing claim have no token. They are counted per IP address: the claim at 10 per minute, and the ping at the default of 200 per minute. The other client routes without a group use that default per IP address.
+- A 429 includes the `Retry-After` header and `pollAfter` in the body, both in seconds. An app reads either one.
+- A 429 never counts toward the lockout.
+- Polling sooner than `pollAfter` has no separate clock. Only the status group's limit of 60 per minute limits it.
+- Counters are kept in each worker process unless `RATE_LIMIT_STORAGE_URI` points to a shared store, so the effective limit can be higher with several workers.
+
+#### Admin additions for the client API
+
+- Each profile in `GET /api/v1/profiles` has `requestsToday`, the counted requests since midnight or the last reset.
+- `POST /api/v1/profiles/{profileId}/requests/reset` sets `requestsToday` back to 0 and returns the profile, or 404.
+- `GET/PUT /api/v1/settings/client` has two more limits: `requestsPerDay` and `latestPerRequest`. It also has `retentionProtectInUse` (default on) and `retentionProtectDays` (default 30, 1 to 365) for [Retention and episodes in use](#retention-and-episodes-in-use).
+- `GET /api/v1/settings/media-address`, `PUT /api/v1/settings/media-address`, and `POST /api/v1/settings/media-address/test` manage the media address. They are listed with the other settings routes.
+- Feeds have `mediaAddressOverride`, and episode detail and list rows have `mediaVersion`.
+- Rows of `GET /api/v1/history/downloads` have `device` (`id`, `name`, and `profileUsername`) when a device feed key made the download, and `null` otherwise. Such a row has no subscriber key.
+
+#### Retention and episodes in use
+
+The retention cleanup skips the processed audio of an episode that a profile uses, unless `retentionProtectInUse` is off.
+
+- An episode is in use in three cases:
+  - It is in any profile's Up Next.
+  - A profile has partly played it and changed the position within the last `retentionProtectDays` days.
+  - A profile requested it, and it is still queued or running.
+- The rule applies to processed audio. It does not apply to the sweep that removes retained originals.
+- An episode that retention does remove reports `audio_removed` and sends an `audio_removed` event. A copy on a device still plays.
 
 ### Public feed-domain routes
 

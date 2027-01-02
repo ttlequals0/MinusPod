@@ -10,7 +10,7 @@ The History page has a Downloads tab (`/ui/history?tab=downloads`) that lists ea
 | Episode, Podcast | What was downloaded |
 | Client IP | The address the request came from, after the trusted-proxy setting (`MINUSPOD_TRUSTED_PROXY_COUNT`) is applied |
 | Location | City, region, and country when geo lookup is enabled; "Local network" for private addresses; "Unknown" when a lookup failed or the provider could not resolve the address |
-| Subscriber | The label of the subscriber key used, blank when the global feed key or no key was used |
+| Subscriber | The label of the subscriber key used, or the device name and profile, for example `Phone (alex-k)`, when a device feed key was used. Blank when the global feed key or no key was used |
 | Client | The app name, the first product token of the user agent (the full string is in the tooltip) |
 | Requests | Request bursts merged into the row; requests within 60 seconds of the last recorded one are not counted |
 

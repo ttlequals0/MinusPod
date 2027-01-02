@@ -271,6 +271,41 @@ Enabling or rotating the global key changes every global URL, so podcast apps us
 
 Request and gunicorn access logs omit query strings. Source URLs shown in the UI or written to logs also drop user information and query strings. Legacy credential-bearing artwork paths are redacted, and public feed responses use `Referrer-Policy: no-referrer`. `LOG_DOWNLOAD_QUERY=true` (Default: `false`) is a diagnostic override and can expose signed CDN or listener tokens.
 
+### Device feed keys
+
+A paired app receives a device feed key in the pairing claim, beside its device token. See [API and webhooks > Device feed keys](api-and-webhooks.md#device-feed-keys).
+
+- The key is valid for every feed on the server, as the global key is. It has the scoped form: a 16-character key ID, a dot, and a 64-character secret.
+- It can fetch feeds, audio, transcripts, chapters, and covers, and the original audio of the client path. It cannot sync, report, read settings, or reach the admin API.
+- An app that casts to a Chromecast gives the receiver a URL with the key, because the receiver fetches the audio itself. The key is exposed to that receiver. Removing the device revokes it.
+- The secret is stored encrypted, so that the server can build keyed links for the app. A SHA-256 hash of the secret is what a request is checked against. The secret is shown once, in the claim.
+- Removing the device, or deleting its profile, revokes the key at once. Rotating the global key does not affect it.
+- A wrong key does not count toward the lockout, as for every feed key.
+- With Authenticated feeds disabled, a feed needs no key. A valid device key still attributes the request to its device.
+
+### Media address and feed keys
+
+The media address is a second base URL for episode file links. Set it under Settings > Authenticated feeds > Media address, or with `MEDIA_BASE_URL`. A proxy or CDN that you run answers on it and forwards to the feed routes. See [Deployment](DEPLOYMENT.md#media-address-for-a-proxy-or-cdn).
+
+- With Authenticated feeds enabled, every file link holds a feed key. Keys stay on the feed address unless **Send feed keys to the media address** is enabled. A feed that needs a key then keeps its file links on the feed address.
+- Enabling the switch sends every feed key in the links it serves to the media host. Enable it only for a host that you control. The settings page and the confirmation dialog say so.
+- The switch applies to the address origin (scheme, host, and port) that it was enabled for. Changing the address to a different origin, or clearing it, turns the switch off. Saving a path-only change keeps it.
+- A `MEDIA_BASE_URL` that changes to another origin turns the switch off at the next read, for the same reason.
+- The decision is made for each link from what the link holds. A link with a key stays on the feed address when the switch is off, and a link without a key moves. A feed override of disabled keeps that feed's links on the feed address.
+- The server refuses to serve a feed with 503 if a key would reach the media address when the switch is off. It never sends the key there in that case.
+- A feed served via Culvert keeps its relay links. The media address does not apply to it.
+- The save route accepts a browser session only, and an API token receives 403. The media address, the switch, and the origin are not part of a configuration export. See [Configuration import and export](configuration-import-export.md).
+- The **Test media address** button sends a feed key only when the switch is enabled.
+
+### Daily request limit
+
+A paired app can ask the server to process episodes. Each profile has a daily request limit, which is the cost control per profile beside the provider spend cap.
+
+- The limit is one number for the server, 50 by default, in Settings > Device Management > Requests per profile per day. It counts each episode that a request would start, across all devices of the profile.
+- A request over the limit is refused as a whole with 429 and the time of the reset. The count resets at midnight in the server's time zone.
+- An audio request with a device feed key that would start processing counts in the same way. Global and subscriber keys are not counted.
+- An administrator can reset one profile's count from the profile list. The provider spend cap remains the limit on spend.
+
 ### Provider admission controls
 
 Queue Control > Provider admission can reserve a daily allowance and limit concurrent provider runs.
