@@ -376,9 +376,19 @@ _PROLOGUE_RE = re.compile(
     _LEGACY_PROLOGUE + r'(?P<marker><!-- minuspod-rss-render: base=(?P<base>\S+) key=(?P<key>none|[0-9a-f]{16}) -->)\s*')
 
 
+# The salt is fixed on purpose: every worker and every restart must compute the same fingerprint.
+_KEY_STATE_SALT = b'minuspod-feed-key-state'
+_KEY_STATE_ITERATIONS = 100_000
+
+
+@lru_cache(maxsize=8)
+def _key_fingerprint(key: str) -> str:
+    return hashlib.pbkdf2_hmac('sha256', key.encode(), _KEY_STATE_SALT, _KEY_STATE_ITERATIONS).hex()[:16]
+
+
 def feed_key_id(key: str | None) -> str:
     """A short fingerprint of the feed auth key, or 'none'; names the key state without holding the key."""
-    return hashlib.sha256(key.encode()).hexdigest()[:16] if key else 'none'
+    return _key_fingerprint(key) if key else 'none'
 
 
 def render_marker(base_url: str, feed_auth_key: str | None) -> str:

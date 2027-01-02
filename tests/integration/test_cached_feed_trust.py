@@ -1006,6 +1006,19 @@ def test_rebuilding_a_local_feed_clears_the_early_repair_claim(db):
     assert db.claim_unmarked_repair(SLUG) is True
 
 
+def test_a_cache_marked_with_an_older_fingerprint_is_corrected_locally_with_no_fetch(db):
+    import hashlib
+    from rss_parser import extract_cached_feed_key_id, feed_key_id
+    cached = _marked(f'<item><enclosure url="{BASE}/episodes/{SLUG}/{EP}.mp3?key={GLOBAL_KEY}"/></item>')
+    old = hashlib.sha256(GLOBAL_KEY.encode()).hexdigest()[:16]
+    assert old != feed_key_id(GLOBAL_KEY)
+    routes_mod.storage.save_rss(SLUG, cached.replace(f'key={feed_key_id(GLOBAL_KEY)} -->', f'key={old} -->', 1))
+    _hold(db)
+    with app.test_client() as client:
+        text = _served(client, f'/{SLUG}?key={GLOBAL_KEY}').get_data(as_text=True)
+    assert f'{EP}.mp3?key={GLOBAL_KEY}"' in text
+    assert extract_cached_feed_key_id(routes_mod.storage.get_rss(SLUG)) == feed_key_id(GLOBAL_KEY)
+
 # --- the 3.0 features on the same mechanism: device keys, the media address, direct feeds -------------
 
 MEDIA = 'https://media.example.org'
