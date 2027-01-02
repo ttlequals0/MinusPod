@@ -8,6 +8,13 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [Unreleased]
+
+### Fixed
+
+- A feed key could be added to a third-party link inside a feed when the publisher's text contained this server's address. Only the links that MinusPod writes itself now receive a key, and a cached feed records its own address and key state in a comment at the top.
+- A cached feed that could not be repaired was fetched from the publisher on every request. A repair now waits for the refresh hold and for at least 60 seconds after the last attempt. In the meantime, a feed rendered for an earlier key state returns 503 instead of outdated links. Each cached feed is rebuilt once after the update.
+
 ## [2.107.7] - 2027-01-01
 
 ### Added
