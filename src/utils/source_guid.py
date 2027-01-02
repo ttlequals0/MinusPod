@@ -206,3 +206,10 @@ def resolve_source_guid(feed_url: str, *, permanent_url: str | None = None, move
     if not guid or guid == served_guid:
         return None, STATUS_SELF
     return guid, status
+
+
+def device_feed_identity(feed_url: str, resolved_status: str) -> tuple[str | None, str]:
+    """(stored guid, status) of a feed a device added: the key of its own address when the resolver judged it shareable, else no key and the resolver's status."""
+    if resolved_status in (STATUS_DECLARED, STATUS_DERIVED):
+        return derived_guid(feed_url), STATUS_DERIVED
+    return None, resolved_status

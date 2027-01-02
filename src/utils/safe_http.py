@@ -23,7 +23,6 @@ Layered defenses:
 
 from __future__ import annotations
 
-import contextlib
 import contextvars
 import enum
 import logging
@@ -221,23 +220,17 @@ def _validate_for_tier(url: str, trust: URLTrust, private_hosts=None) -> None:
         validate_url(url)
 
 
-_strict_feed_trust: contextvars.ContextVar[bool] = contextvars.ContextVar('_strict_feed_trust', default=False)
+# The row stand-in for an address a device supplies before any feed row exists.
+DEVICE_ADDED_FEED = {'device_added': 1}
 
 
-@contextlib.contextmanager
-def strict_feed_trust():
-    """Within the block, feed_trust() is the public-only tier whatever the operator allowed, for addresses a device supplies."""
-    token = _strict_feed_trust.set(True)
-    try:
-        yield
-    finally:
-        _strict_feed_trust.reset(token)
-
-
-def feed_trust() -> URLTrust:
+def feed_trust(podcast: dict | None = None) -> URLTrust:
     """SSRF tier for feed URLs: strict by default, MINUSPOD_ALLOW_PRIVATE_FEED_HOSTS opens all,
-    MINUSPOD_PRIVATE_FEED_HOSTS only the listed hosts and ranges."""
-    if _strict_feed_trust.get():
+    MINUSPOD_PRIVATE_FEED_HOSTS only the listed hosts and ranges.
+
+    A feed row marked device_added always gets the strict tier: the operator's allowance is for the administrator's own feeds.
+    """
+    if podcast and podcast.get('device_added'):
         return URLTrust.FEED_CONTENT
     opt_in = os.environ.get('MINUSPOD_ALLOW_PRIVATE_FEED_HOSTS', '').strip().lower()
     if opt_in in ('1', 'true', 'yes', 'on'):
@@ -247,9 +240,9 @@ def feed_trust() -> URLTrust:
     return URLTrust.FEED_CONTENT
 
 
-def validate_feed_source_url(url: str) -> str:
-    """Validate a feed source URL against the tier feed_trust() selects."""
-    _validate_for_tier(url, feed_trust())
+def validate_feed_source_url(url: str, podcast: dict | None = None) -> str:
+    """Validate a feed source URL against the tier feed_trust() selects for the feed row."""
+    _validate_for_tier(url, feed_trust(podcast))
     return url.strip()
 
 

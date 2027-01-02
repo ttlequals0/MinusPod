@@ -1,29 +1,18 @@
-"""Which existing feed a device's follow binds to: the address first, then a shared show key only when something corroborates it."""
+"""Which existing feed a device's follow binds to: the feed at the address it asked for, and nothing else."""
 from client_api.feed_add import FetchedFeed
 from utils.source_guid import derived_guid
 
 
-def corroborated_cheaply(row: dict) -> bool:
-    """A key match that can be trusted: the administrator added the feed. A redirect or moved-feed notice is evidence only about the feed that emits it."""
-    return not row.get('device_added')
-
-
-def lookup_before_fetch(url: str, client_key: str | None, by_address: dict, by_key: dict) -> tuple[dict | None, dict | None]:
-    """(bound, candidate): the feed at the address, or a key match that is cheaply corroborated; else the key match that a fetch may still corroborate."""
-    found = by_address.get(derived_guid(url))
-    if found is not None:
-        return found, None
-    candidate = by_key.get(client_key.strip().lower()) if client_key and client_key.strip() else None
-    if candidate is not None and corroborated_cheaply(candidate):
-        return candidate, None
-    return None, candidate
+def lookup_before_fetch(url: str, by_address: dict) -> dict | None:
+    """The feed at the address, when the server already has it; no fetch is needed."""
+    return by_address.get(derived_guid(url))
 
 
 def bind_after_fetch(db, fetched: FetchedFeed) -> dict | None:
-    """The existing feed a fetched feed binds to: one at its address or canonical address, else the first feed of its key that corroborates it; None means add a separate feed."""
+    """The feed at the fetched address, or at the address its own fetch permanently redirected to; None means add a feed.
+
+    A guid, a moved-feed notice or a redirect is evidence only about the feed that declares it, so none of them binds
+    a follow to another feed's key.
+    """
     by_address = db.get_podcast_rows_by_addresses([fetched.url, fetched.canonical])
-    found = by_address.get(derived_guid(fetched.url)) or by_address.get(derived_guid(fetched.canonical))
-    if found is not None:
-        return found
-    sharing = db.get_podcast_rows_sharing_show_keys([fetched.show_key]).get(fetched.show_key.lower(), [])
-    return next((row for row in sharing if corroborated_cheaply(row)), None)
+    return by_address.get(derived_guid(fetched.url)) or by_address.get(derived_guid(fetched.canonical))

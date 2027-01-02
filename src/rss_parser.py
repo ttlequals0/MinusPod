@@ -502,7 +502,7 @@ class RSSParser:
             # Some feed hosts (e.g. feeds.podcastindex.org) 403 the default python-requests UA.
             response = safe_get(
                 url,
-                trust=feed_trust(),
+                trust=feed_trust(podcast),
                 timeout=timeout,
                 max_redirects=HTTP_MAX_REDIRECTS_FEED,
                 stream=True,
@@ -540,7 +540,7 @@ class RSSParser:
             try:
                 response = safe_get(
                     url,
-                    trust=feed_trust(),
+                    trust=feed_trust(podcast),
                     timeout=timeout,
                     max_redirects=HTTP_MAX_REDIRECTS_FEED,
                     stream=True,
@@ -613,7 +613,7 @@ class RSSParser:
         try:
             response = safe_get(
                 url,
-                trust=feed_trust(),
+                trust=feed_trust(podcast),
                 timeout=timeout,
                 max_redirects=HTTP_MAX_REDIRECTS_FEED,
                 stream=True,
@@ -666,7 +666,7 @@ class RSSParser:
             try:
                 response = safe_get(
                     url,
-                    trust=feed_trust(),
+                    trust=feed_trust(podcast),
                     timeout=timeout,
                     max_redirects=HTTP_MAX_REDIRECTS_FEED,
                     stream=True,

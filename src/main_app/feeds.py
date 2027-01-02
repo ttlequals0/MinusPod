@@ -38,7 +38,7 @@ import recents_feed
 from utils.feed_guid import compute_feed_guid
 from utils.paths import ONEOFFS_ARTWORK_PATH, RECENTS_ARTWORK_PATH
 from utils.http import redact_exc_urls, safe_url_for_log
-from utils.source_guid import STATUS_DERIVED, derived_guid, resolve_source_guid
+from utils.source_guid import device_feed_identity, resolve_source_guid
 from utils.retry import calculate_backoff
 from utils.time import ISO_FORMAT, parse_iso_utc, utc_now_iso
 from utils.validation import is_http_url
@@ -390,9 +390,9 @@ def _refresh_source_guid(slug, prev, feed_url, meta, channel_elem):
         declared=identity['declared_guid'], blocked=identity['blocked'], served_guid=served,
         generator=identity['generator'],
         public_hosts=[sig for _, sigs in db.get_ad_scope_signatures('platforms') for sig in sigs])
-    if guid and prev.get('device_added'):
+    if prev.get('device_added'):
         # A feed a device added keeps the key of its own address, whatever guid or redirect it claims.
-        guid, status = derived_guid(feed_url), STATUS_DERIVED
+        guid, status = device_feed_identity(feed_url, status)
     if (guid, status) == (prev.get('source_guid'), prev.get('source_guid_status')):
         return
     db.update_podcast(slug, source_guid=guid, source_guid_status=status)

@@ -270,7 +270,7 @@ def _validate_source_url(value, podcast=None):
         return None, 'sourceUrl must be a non-empty string'
     try:
         reject_url_whitespace(url)
-        validate_feed_source_url(url)
+        validate_feed_source_url(url, podcast)
     except SSRFError as e:
         log_ssrf_failure(logger, 'update_feed', e, url)
         return None, ssrf_reject_text(e, 'feed URL')
@@ -2602,10 +2602,12 @@ def update_feed(slug):
         if is_youtube_feed(podcast):
             return error_response('sourceUrl is fixed for YouTube feeds', 400)
         new_url, url_err = _validate_source_url(
-            data['sourceUrl'], podcast={**podcast, **updates})
+            data['sourceUrl'], podcast={**podcast, **updates, 'device_added': 0})
         if url_err:
             return error_response(url_err, 400)
+        # An administrator who sets the address takes the feed over from the device that added it.
         updates['source_url'] = new_url
+        updates['device_added'] = 0
 
     if not updates:
         return error_response('No valid fields to update', 400)

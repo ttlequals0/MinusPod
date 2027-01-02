@@ -23,7 +23,7 @@ from client_api import feed_add  # noqa: E402
 from main_app import app  # noqa: E402
 from database.client_requests import next_reset  # noqa: E402
 from database.settings import instance_zone  # noqa: E402
-from utils.safe_http import URLTrust, feed_trust, strict_feed_trust, validate_feed_source_url  # noqa: E402
+from utils.safe_http import DEVICE_ADDED_FEED, URLTrust, feed_trust, validate_feed_source_url  # noqa: E402
 from utils.source_guid import derived_guid  # noqa: E402
 
 PW = 'correct-password-123456'
@@ -67,7 +67,7 @@ class FakeWeb:
 def web(monkeypatch):
     fake = FakeWeb()
     monkeypatch.setattr(rss_parser.RSSParser, 'fetch_feed_conditional', fake)
-    monkeypatch.setattr(feed_add, 'validate_feed_source_url', lambda url: url)
+    monkeypatch.setattr(feed_add, 'validate_feed_source_url', lambda url, podcast=None: url)
     monkeypatch.setattr(feed_add, 'start_refresh', lambda slug: None)
     return fake
 
@@ -523,7 +523,7 @@ def test_errors_and_logs_carry_no_token_key_or_internal_address(client, db, devi
         raise RuntimeError(f'failed for {url} with {token} at 10.1.2.3')
 
     monkeypatch.setattr(rss_parser.RSSParser, 'fetch_feed_conditional', boom)
-    monkeypatch.setattr(feed_add, 'validate_feed_source_url', lambda url: url)
+    monkeypatch.setattr(feed_add, 'validate_feed_source_url', lambda url, podcast=None: url)
     caplog.set_level(logging.DEBUG)
     url = 'https://example.com/secret.xml?key=feedkey123456'
     response = put_show(client, derived_guid(url), headers, feedUrl=url)
@@ -543,7 +543,7 @@ def test_a_match_follows_existing_feeds_and_adds_unknown_ones_as_direct(client, 
     unknown = 'https://example.com/unknown.xml'
     web.feeds[unknown] = feed_xml('Unknown Show')
     response = client.post(f'{BASE}/library/match', headers=device(), json={'shows': [
-        {'showKey': key, 'feedUrl': 'https://other.example.com/has-it.xml'},
+        {'showKey': key, 'feedUrl': 'https://example.com/has-it.xml'},
         {'feedUrl': 'https://example.com/by-url.xml'},
         {'showKey': 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'feedUrl': unknown},
         {'feedUrl': 'https://example.com/dead.xml', 'showKey': 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'},
@@ -800,9 +800,8 @@ def test_a_device_gets_the_public_tier_while_the_admin_add_keeps_the_operators(c
     fetched = []
     monkeypatch.setattr(rss_parser.RSSParser, 'fetch_feed_conditional', lambda *a, **k: fetched.append(a) or (None, None, None))
     assert feed_trust() is URLTrust.OPERATOR_CONFIGURED and validate_feed_source_url(PRIVATE_URL) == PRIVATE_URL
-    with strict_feed_trust():
-        assert feed_trust() is URLTrust.FEED_CONTENT
-    assert feed_trust() is URLTrust.OPERATOR_CONFIGURED
+    assert feed_trust({'device_added': 0}) is URLTrust.OPERATOR_CONFIGURED
+    assert feed_trust(DEVICE_ADDED_FEED) is URLTrust.FEED_CONTENT
     with patch('socket.create_connection') as connect:
         put = put_show(client, '31313131-3131-4313-8313-313131313131', device(), feedUrl=PRIVATE_URL)
         match = client.post(f'{BASE}/library/match', json={'shows': [{'feedUrl': PRIVATE_URL}]}, headers=device())
@@ -810,22 +809,112 @@ def test_a_device_gets_the_public_tier_while_the_admin_add_keeps_the_operators(c
     assert match.get_json()['results'][0]['error'] == 'blocked_address'
     assert fetched == [] and not connect.called
     assert db.get_connection().execute('SELECT COUNT(*) FROM podcasts').fetchone()[0] == 0
-    assert feed_trust() is URLTrust.OPERATOR_CONFIGURED
 
 
-def test_the_fetch_of_a_device_feed_revalidates_every_hop_with_the_public_tier(client, db, device, monkeypatch,
-                                                                               operator_allows_private_hosts):
+def test_the_fetch_of_a_device_feed_is_made_under_the_public_tier(client, db, device, monkeypatch,
+                                                                  operator_allows_private_hosts):
     seen = []
-    real = feed_trust
 
-    def spy(*a, **k):
-        seen.append(real())
+    def spy(self, url, *a, podcast=None, **k):
+        seen.append(feed_trust(podcast))
         return None, None, None
 
     monkeypatch.setattr(rss_parser.RSSParser, 'fetch_feed_conditional', spy)
-    monkeypatch.setattr(feed_add, 'validate_feed_source_url', lambda url: url)
+    monkeypatch.setattr(feed_add, 'validate_feed_source_url', lambda url, podcast=None: url)
     put_show(client, '32323232-3232-4323-8323-323232323232', device(), feedUrl='https://example.com/x.xml')
     assert seen == [URLTrust.FEED_CONTENT]
+
+
+# --- every later fetch of a device-added feed keeps the public tier --------------------------------------------
+
+LATE = 'http://late.example.test/feed.xml'
+
+
+@pytest.fixture
+def late_private(monkeypatch, operator_allows_private_hosts):
+    """A host that resolves to a private address, with the operator's private-host allowance on."""
+    import socket
+    import utils.url as url_mod
+    monkeypatch.setattr(url_mod, '_resolve_with_retry',
+                        lambda host, port, **k: [(socket.AF_INET, socket.SOCK_STREAM, 6, '', ('10.0.0.5', port or 80))])
+    sent = []
+    monkeypatch.setattr('requests.adapters.HTTPAdapter.send', lambda self, request, **k: sent.append(request.url))
+    return sent
+
+
+def _seed_late(db, slug, *, device_added):
+    seed_feed(db, slug, url=LATE)
+    db.update_podcast(slug, device_added=int(device_added))
+
+
+def _refresh_failure(db, slug):
+    row = db.get_podcast_row(slug)
+    return row['last_refresh_error_kind'], bool(row['last_refresh_error'])
+
+
+def test_a_device_added_feed_on_a_host_that_later_resolves_private_is_refused_on_single_refresh(db, late_private):
+    _seed_late(db, 'late-device', device_added=True)
+    outcome = feeds_mod.refresh_rss_feed('late-device', LATE, force=True)
+    assert not outcome.success and late_private == []
+    assert _refresh_failure(db, 'late-device')[1] is True
+
+
+def test_a_device_added_feed_is_refused_on_the_scheduled_refresh_and_an_administrators_is_not(db, late_private):
+    _seed_late(db, 'late-device', device_added=True)
+    _seed_late(db, 'late-admin', device_added=False)
+    db.update_podcast('late-device', next_refresh_at='2001-01-01T00:00:00Z')
+    feeds_mod._run_refresh_batch(False, slugs=['late-device'], label='test')
+    assert late_private == [] and _refresh_failure(db, 'late-device')[1] is True
+    feeds_mod.refresh_rss_feed('late-admin', LATE, force=True)
+    assert late_private and late_private[0].startswith('http://late.example.test')
+
+
+def test_a_device_added_feed_that_redirects_to_a_private_host_is_refused_on_refresh(db, monkeypatch,
+                                                                                    operator_allows_private_hosts):
+    import requests
+    sent = []
+
+    def send(self, request, **kwargs):
+        sent.append(request.url)
+        response = requests.Response()
+        response.request, response.url = request, request.url
+        if request.url.startswith('http://8.8.4.4'):
+            response.status_code = 302
+            response.headers['Location'] = 'http://10.0.0.5/private.xml'
+        else:
+            response.status_code = 404
+        response.raw = SimpleNamespace(read=lambda *a, **k: b'', close=lambda: None, release_conn=lambda: None)
+        return response
+
+    monkeypatch.setattr('requests.adapters.HTTPAdapter.send', send)
+    seed_feed(db, 'hop-device', url='http://8.8.4.4/feed.xml')
+    seed_feed(db, 'hop-admin', url='http://8.8.4.4/other.xml')
+    db.update_podcast('hop-device', device_added=1)
+    assert not feeds_mod.refresh_rss_feed('hop-device', 'http://8.8.4.4/feed.xml', force=True).success
+    assert sent == ['http://8.8.4.4/feed.xml']
+    sent.clear()
+    feeds_mod.refresh_rss_feed('hop-admin', 'http://8.8.4.4/other.xml', force=True)
+    assert 'http://10.0.0.5/private.xml' in sent
+
+
+def test_the_on_demand_fetch_and_the_direct_audio_redirect_use_the_public_tier_for_a_device_added_feed(db, late_private):
+    _seed_late(db, 'late-direct', device_added=True)
+    row = db.get_podcast_row('late-direct')
+    with pytest.raises(Exception, match='.'):
+        validate_feed_source_url('http://late.example.test/a.mp3', row)
+    validate_feed_source_url('http://late.example.test/a.mp3', {**row, 'device_added': 0})
+
+
+def test_an_administrator_edit_of_the_address_lifts_the_public_tier(db, monkeypatch, late_private):
+    import api.feeds as feeds_api
+    _seed_late(db, 'late-edit', device_added=True)
+    db.set_setting('app_password', '')
+    monkeypatch.setattr(feeds_api, '_validate_source_url', lambda value, podcast=None: (value, None))
+    with patch.object(feeds_mod, 'refresh_rss_feed', return_value=None):
+        response = app.test_client().patch('/api/v1/feeds/late-edit', json={'sourceUrl': 'http://late.example.test/new.xml'})
+    assert response.status_code == 200
+    row = db.get_podcast_row('late-edit')
+    assert row['device_added'] == 0 and feed_trust(row) is URLTrust.OPERATOR_CONFIGURED
 
 
 # --- the 429 over the allowance ------------------------------------------------------------------
@@ -910,7 +999,7 @@ def test_the_follow_and_match_answers_mask_the_address_too(client, db, device, w
     db.get_connection().execute("UPDATE podcasts SET source_guid_status = NULL WHERE slug = 'masked-follow'")
     db.get_connection().commit()
     put = put_show(client, key, device()).get_json()
-    match = client.post(f'{BASE}/library/match', json={'shows': [{'showKey': key, 'feedUrl': 'https://x.example.com/a.xml'}]},
+    match = client.post(f'{BASE}/library/match', json={'shows': [{'showKey': key, 'feedUrl': TOKEN_URL}]},
                         headers=device()).get_json()['results'][0]['show']
     library = client.get(f'{BASE}/library', headers=device()).get_json()['shows'][0]
     assert put['publisherFeedUrl'] is None and match['publisherFeedUrl'] is None and library['publisherFeedUrl'] is None
@@ -968,7 +1057,7 @@ def test_a_key_alone_never_resolves_to_the_newest_feed(client, db, device, web):
     assert put_show(client, GUID, device()).get_json()['slug'] == 'first-holder'
 
 
-def test_a_redirect_or_a_moved_feed_notice_corroborates_a_shared_key(client, db, device, second, web):
+def test_a_permanent_redirect_binds_to_the_feed_at_its_target_and_a_moved_feed_notice_does_not(client, db, device, second, web):
     old, new = 'https://old.example.com/a.xml', 'https://new.example.org/b.xml'
     web.feeds[old] = feed_xml('Moving', guid=GUID)
     web.feeds[new] = feed_xml('Moving', guid=GUID)
@@ -978,7 +1067,7 @@ def test_a_redirect_or_a_moved_feed_notice_corroborates_a_shared_key(client, db,
     moved = 'https://moved.example.net/c.xml'
     web.feeds[moved] = feed_xml('Moving', guid=GUID).replace(
         '</channel>', f'<itunes:new-feed-url>{old}</itunes:new-feed-url></channel>')
-    assert put_show(client, GUID, second, feedUrl=moved).get_json()['slug'] == first['slug']
+    assert put_show(client, GUID, second, feedUrl=moved).get_json()['slug'] != first['slug']
 
 
 def test_a_match_with_a_colliding_guid_adds_a_separate_feed(client, db, device, second, web):
@@ -1166,3 +1255,49 @@ def test_a_device_added_feed_is_keyed_by_its_own_address_even_with_a_declared_gu
     assert db.get_podcast_row(show['slug'])['source_guid'] == derived_guid(REAL)
     seed_feed(db, 'admin-version', guid=GUID, url='https://admin.example.com/a.xml')
     assert put_show(client, GUID, device()).get_json()['slug'] == 'admin-version'
+
+
+def test_a_device_added_feed_judged_private_is_stored_without_a_key_and_masked_everywhere(client, db, device, web):
+    tokenised = 'https://example.com/members/feed.xml?auth=Zk3jQ9xL2mP7vB4nT8wR1yC6dH5sA0eG'
+    blocked = 'https://example.com/blocked.xml'
+    web.feeds[tokenised] = feed_xml('Members')
+    web.feeds[blocked] = feed_xml('Blocked').replace('</channel>', '<itunes:block>yes</itunes:block></channel>')
+    for url in (tokenised, blocked):
+        show = put_show(client, derived_guid(url), device(), feedUrl=url).get_json()
+        row = db.get_podcast_row(show['slug'])
+        assert row['source_guid'] is None and row['source_guid_status'] == 'private'
+        assert show['publisherFeedUrl'] is None and show['private'] is True and show['showKey'] == derived_guid(url)
+        listed = next(s for s in client.get(f'{BASE}/library', headers=device()).get_json()['shows'] if s['slug'] == show['slug'])
+        match = client.post(f'{BASE}/library/match', json={'shows': [{'feedUrl': url}]}, headers=device()).get_json()['results'][0]
+        assert listed['publisherFeedUrl'] is None and match['show']['publisherFeedUrl'] is None
+        assert client.get(f'{BASE}/feeds/{show["slug"]}', headers=device()).get_json()['publisherFeedUrl'] is None
+
+
+def test_a_device_added_feed_that_starts_declaring_a_guid_or_anothers_key_keeps_its_own(client, db, device, web):
+    web.feeds[REAL] = feed_xml('Real Show')
+    show = put_show(client, derived_guid(REAL), device(), feedUrl=REAL).get_json()
+    claimed = feed_xml('Real Show', guid=derived_guid(FAKE))
+    with patch.object(feeds_mod.rss_parser, 'fetch_feed_conditional', return_value=(claimed, None, None)), \
+            patch.object(feeds_mod.storage, 'download_artwork'):
+        feeds_mod.refresh_rss_feed(show['slug'], REAL, force=True)
+    row = db.get_podcast_row(show['slug'])
+    assert row['source_guid'] == derived_guid(REAL) and row['source_guid_status'] == 'derived'
+    assert client.get(f'{BASE}/feeds/{show["slug"]}', headers=device()).get_json()['showKey'] == derived_guid(REAL)
+
+
+def test_two_profiles_following_one_new_address_at_once_make_one_feed(db, device, second, web):
+    web.feeds[REAL] = feed_xml('Real Show')
+    web.delay = 0.05
+    barrier, statuses = threading.Barrier(2), []
+
+    def follow(headers):
+        barrier.wait()
+        statuses.append(app.test_client().put(f'{BASE}/library/shows/{derived_guid(REAL)}', json={'feedUrl': REAL},
+                                              headers=headers).status_code)
+
+    threads = [threading.Thread(target=follow, args=(h,)) for h in (device(), second)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(30)
+    assert statuses == [200, 200] and db.get_connection().execute('SELECT COUNT(*) FROM podcasts').fetchone()[0] == 1

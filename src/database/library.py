@@ -83,12 +83,12 @@ class LibraryMixin:
                 f"ORDER BY {PREFERRED_FEED_ORDER}", chunk)
             for r in rows:
                 found.setdefault(r['source_guid'].lower(), []).append(dict(r))
-        rest = set(wanted) - set(found)
-        if rest:
-            for row in (unkeyed_rows or self.get_podcast_rows_without_source_guid)():
-                shown = (derived_guid(row.get('source_url')) or '').lower()
-                if shown in rest:
-                    found.setdefault(shown, []).append(row)
+        for row in (unkeyed_rows or self.get_podcast_rows_without_source_guid)():
+            shown = (derived_guid(row.get('source_url')) or '').lower()
+            if shown in wanted:
+                found.setdefault(shown, []).append(row)
+        for rows in found.values():
+            rows.sort(key=lambda r: (bool(r.get('device_added')), r.get('created_at') or '', r['id']))
         return found
 
     def get_podcast_rows_by_addresses(self, urls) -> dict[str, dict]:

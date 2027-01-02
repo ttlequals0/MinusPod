@@ -15,7 +15,7 @@ from client_api.feed_add import (
     route_for_feed,
 )
 from client_api.limits import library_limit
-from client_api.playback import client_episodes, device_feed_key, resolve_show_key, resolve_show_keys, show_key
+from client_api.playback import client_episodes, device_feed_key, resolve_show_key, show_key
 from config import PROCESSING_MODE_DIRECT, resolve_feed_processing_mode
 from database.client_settings import client_limit
 from database.follows import ROUTES
@@ -177,8 +177,7 @@ def follow_show(showKey):
         return client_error('feedUrl must be a string', 400)
     url = feed_url.strip() if feed_url else ''
     if url:
-        podcast, _ = lookup_before_fetch(url, showKey, db.get_podcast_rows_by_addresses([url]),
-                                         resolve_show_keys(db, [showKey], profile_id))
+        podcast = lookup_before_fetch(url, db.get_podcast_rows_by_addresses([url]))
     else:
         podcast = resolve_show_key(db, showKey, profile_id)
     if podcast is None:
@@ -253,7 +252,6 @@ def match_library():
         return client_error(f'shows must be a list of at most {MAX_MATCH_SHOWS}', 400)
     items = [_match_item(raw) for raw in shows]
     asked = [item for item in items if item]
-    by_key = resolve_show_keys(db, [key for _, key in asked if key], profile_id)
     by_address = db.get_podcast_rows_by_addresses([url for url, _ in asked])
     exempt = db.claim_first_match(profile_id)
     limit = client_limit(db, 'newFeedsPerDay')
@@ -262,7 +260,7 @@ def match_library():
         if item is None:
             continue
         url, client_key = item
-        found, _ = lookup_before_fetch(url, client_key, by_address, by_key)
+        found = lookup_before_fetch(url, by_address)
         if found is not None:
             existing[index] = found
         elif exempt:

@@ -19,8 +19,8 @@ from database.follows import ROUTE_DIRECT, ROUTE_MINUSPOD
 from database.podcasts import BUILTIN_FEED_SLUGS
 from rss_parser import RSSParser
 from utils.http import log_ssrf_failure, safe_url_for_log
-from utils.safe_http import strict_feed_trust, validate_feed_source_url
-from utils.source_guid import STATUS_DERIVED, derived_guid, resolve_source_guid
+from utils.safe_http import DEVICE_ADDED_FEED, validate_feed_source_url
+from utils.source_guid import derived_guid, device_feed_identity, resolve_source_guid
 from utils.url import SSRFError, classify_ssrf, reject_url_whitespace
 from utils.validation import is_valid_slug
 
@@ -85,8 +85,7 @@ def check_feed_url(url) -> str:
     url = url.strip()
     try:
         reject_url_whitespace(url)
-        with strict_feed_trust():
-            validate_feed_source_url(url)
+        validate_feed_source_url(url, DEVICE_ADDED_FEED)
     except SSRFError as exc:
         log_ssrf_failure(logger, 'client feed add', exc, None, with_reason=False)
         kind = classify_ssrf(str(exc))[0]
@@ -97,8 +96,8 @@ def check_feed_url(url) -> str:
 def fetch_feed(parser: RSSParser, url: str) -> FetchedFeed:
     """Fetch a checked address once and work out the show's title and key; raises FeedAddError."""
     meta: dict = {}
-    with strict_feed_trust():
-        content, _, _ = parser.fetch_feed_conditional(url, timeout=FETCH_TIMEOUT_S, meta=meta, log_ssrf_reason=False)
+    content, _, _ = parser.fetch_feed_conditional(
+        url, timeout=FETCH_TIMEOUT_S, podcast=DEVICE_ADDED_FEED, meta=meta, log_ssrf_reason=False)
     if not content:
         kind = meta.get('kind')
         if kind == 'timeout':
@@ -116,7 +115,7 @@ def fetch_feed(parser: RSSParser, url: str) -> FetchedFeed:
         url, permanent_url=meta.get('permanent_url'), moved_url=identity['moved_url'],
         declared=identity['declared_guid'], blocked=identity['blocked'], generator=identity['generator'])
     title = (parsed.feed.get('title') or '').strip()
-    canonical = (identity['moved_url'] or '').strip() or meta.get('permanent_url') or url
+    canonical = meta.get('permanent_url') or url
     return FetchedFeed(url, title, guid, status, guid or derived_guid(url), canonical)
 
 
@@ -155,7 +154,8 @@ def create_feed(db, fetched: FetchedFeed, requested: str | None, profile_id: int
     """Create the fetched feed as a direct feed, or a standard auto-processed one when the device asked and may; (row, route, refused)."""
     processed = requested == ROUTE_MINUSPOD and client_bool_setting(db, 'deviceCanAddProcessedShow')
     # A feed a device adds is keyed by its own address, never by a guid or a redirect it claims.
-    updates = {'source_guid': derived_guid(fetched.url), 'source_guid_status': STATUS_DERIVED}
+    guid, status = device_feed_identity(fetched.url, fetched.source_guid_status)
+    updates = {'source_guid': guid, 'source_guid_status': status}
     updates.update(PROCESSING_MODE_COLUMN_UPDATES[PROCESSING_MODE_STANDARD] if processed else {'direct_enabled': 1})
     if processed:
         updates['auto_process_override'] = 'true'
