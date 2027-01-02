@@ -1127,6 +1127,8 @@ def _render_and_save_served_rss(slug, feed_content, parsed_feed, podcast):
                                           podcasting2_flags=details.flags,
                                           podcast_row=podcast,
                                           declared_sizes=declared_sizes)
+    if modified_rss is feed_content:
+        raise ValueError('feed could not be rendered; the stored copy is kept')
     storage.save_rss(slug, modified_rss)
 
 
@@ -1187,6 +1189,9 @@ def rebuild_served_rss(slug, podcast=None):
             if not feed_content:
                 return False
             parsed_feed = rss_parser.parse_feed(feed_content, source=slug)
+            if not parsed_feed or (not parsed_feed.feed and not parsed_feed.entries
+                                   and getattr(parsed_feed, 'bozo', False)):
+                return False
             _build_and_save_served_rss(slug, feed_content, parsed_feed, podcast)
         return True
     except Exception as e:

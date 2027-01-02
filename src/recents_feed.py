@@ -36,7 +36,7 @@ def build_recents_feed_xml(podcast: dict, episodes: list[dict], *, storage, db) 
     channel_link = f"{base}/{RECENTS_SLUG}"
     replacement_duration = get_replacement_duration()
 
-    lines = local_feed_builder._channel_open(title, channel_link, podcast.get('description') or '',
+    lines = local_feed_builder._channel_open(title, channel_link, podcast.get('description') or '', base, feed_auth_key,
                           itunes_block=feed_itunes_block_enabled(db))
     local_feed_builder._append_channel_image(lines, local_feed_builder._channel_artwork_url(RECENTS_SLUG, base, feed_auth_key, storage),
                           title, channel_link)
@@ -62,7 +62,7 @@ def build_recents_feed_xml(podcast: dict, episodes: list[dict], *, storage, db) 
                                        ep.get('source_review_links_in_notes'), review_default),
                                    processing_summary=_processing_summary_for(ep, processing_summary_default))
     lines += ['</channel>', '</rss>']
-    return '\n'.join(lines)
+    return local_feed_builder.strip_marker_lookalikes('\n'.join(lines))
 
 
 def rebuild_recents_feed(podcast: dict | None = None) -> bool:

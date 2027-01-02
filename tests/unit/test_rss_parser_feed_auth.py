@@ -1,7 +1,7 @@
 """Served-RSS URL emission for authenticated feeds.
 
 modify_feed(feed_auth_key=...) keys every fetchable URL (enclosure, vtt, chapters, badged cover) but not the
-podcast:guid seed, and extract_cached_feed_auth_key round-trips the rendered feed.
+podcast:guid seed, and extract_cached_feed_key_id round-trips the rendered feed.
 """
 import os
 import re
@@ -9,7 +9,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
 
-from rss_parser import RSSParser, extract_cached_feed_auth_key
+from rss_parser import RSSParser, extract_cached_feed_key_id, feed_key_id
 
 BASE = 'https://mp.example.com'
 KEY = 'c' * 64
@@ -109,19 +109,15 @@ def test_podcast_guid_identical_with_and_without_key():
     assert keyless.group(0) == keyed.group(0)  # feed identity never changes
 
 
-def test_extract_cached_feed_auth_key_roundtrip():
-    assert extract_cached_feed_auth_key(_serve(key=KEY)) == KEY
-    assert extract_cached_feed_auth_key(_serve(key=None)) is None
+def test_extract_cached_feed_key_id_roundtrip():
+    assert extract_cached_feed_key_id(_serve(key=KEY)) == feed_key_id(KEY)
+    assert extract_cached_feed_key_id(_serve(key=None)) == 'none'
+    assert KEY not in extract_cached_feed_key_id(_serve(key=KEY))
 
 
-def test_extract_key_falls_back_to_cover_token_for_episode_less_feeds():
-    # A feed with zero enclosures still reports its key state via the badged
-    # cover path token, so serve_rss's self-heal covers episode-less feeds.
-    cover_only = (f'<rss><channel><image><url>{BASE}/authfeed/'
-                  f'cover-minuspod-{VERSION}-{KEY}.jpg</url></image>'
-                  f'</channel></rss>')
-    assert extract_cached_feed_auth_key(cover_only) == KEY
-    no_key_cover = (f'<rss><channel><image><url>{BASE}/authfeed/'
-                    f'cover-minuspod-{VERSION}.jpg</url></image>'
-                    f'</channel></rss>')
-    assert extract_cached_feed_auth_key(no_key_cover) is None
+def test_key_state_reads_only_the_marker():
+    # A publisher URL shaped like ours, or a cover path token, says nothing about the key state.
+    lookalike = (f'<rss><channel><image><url>{BASE}/authfeed/cover-minuspod-{VERSION}-{KEY}.jpg</url></image>'
+                 f'<item><enclosure url="https://cdn.example.com/episodes/authfeed/a.mp3?key={KEY}"/></item>'
+                 f'</channel></rss>')
+    assert extract_cached_feed_key_id(lookalike) is None

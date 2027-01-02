@@ -1,0 +1,304 @@
+"""A publisher's URLs inside a cached feed never decide the server's base address, key state or any re-keying."""
+import re
+from datetime import timedelta
+from unittest.mock import patch
+
+import pytest
+
+from tests.app_bootstrap import bootstrap
+from utils.time import utc_now, utc_now_iso
+
+bootstrap('cached_feed_trust_', secret_key='cached-feed-trust-secret', passphrase='cached-feed-trust-passphrase')
+
+import culvert_urls  # noqa: E402
+import database  # noqa: E402
+import main_app.feeds as feeds_mod  # noqa: E402
+import main_app.routes as routes_mod  # noqa: E402
+from api import limiter  # noqa: E402
+from config import PROCESSING_MODE_COLUMN_UPDATES  # noqa: E402
+from main_app import app, db as app_db  # noqa: E402
+from rss_parser import RSS_RENDER_VERSION, extract_cached_base_url  # noqa: E402
+
+BASE = 'https://your-server.example.com:8000'
+GLOBAL_KEY = 'e' * 64
+FAKE_KEY = 'a' * 64
+SLUG = 'example-podcast'
+EP = 'a1b2c3d4e5f6'
+NESTED_OWN = f'https://tracker.example.net/redirect?u={BASE}/episodes/{SLUG}/{EP}.mp3?key={FAKE_KEY}'
+PATH_SHAPED = f'https://cdn.example.com/episodes/{SLUG}/{EP}.mp3?key={FAKE_KEY}'
+URL = re.compile(r'https?://[^\s"\'<>\]]+')
+RFC822 = '%a, %d %b %Y %H:%M:%S +0000'
+
+pytestmark = pytest.mark.usefixtures('no_feed_fetch')
+
+
+def _rss(enclosure, item_link='https://example.com/ep', description='plain', extra_item=''):
+    when = (utc_now() - timedelta(hours=1)).strftime(RFC822)
+    return (
+        '<?xml version="1.0"?><rss version="2.0" xmlns:podcast="https://podcastindex.org/namespace/1.0" '
+        'xmlns:content="http://purl.org/rss/1.0/modules/content/">'
+        '<channel><title>Show</title><link>https://example.com/show</link>'
+        '<description>d</description>'
+        f'<item><title>Ep</title><guid>g1</guid><link>{item_link}</link><pubDate>{when}</pubDate>'
+        f'<description><![CDATA[{description}]]></description>'
+        f'<content:encoded><![CDATA[{description}]]></content:encoded>'
+        f'{extra_item}'
+        f'<enclosure url="{enclosure.replace("&", "&amp;")}" length="5" type="audio/mpeg"/></item></channel></rss>')
+
+
+@pytest.fixture
+def db(preserve_setting):
+    database.Database._instance = app_db
+    for key in ('base_url', 'feed_auth_enabled', 'feed_auth_key', 'app_password'):
+        preserve_setting(key)
+    app_db.set_setting('base_url', BASE, is_default=False)
+    app_db.set_setting('feed_auth_enabled', 'true', is_default=False)
+    app_db.set_setting('feed_auth_key', GLOBAL_KEY, is_default=False)
+    app_db.set_setting('app_password', '')
+    if app_db.get_podcast_row(SLUG):
+        app_db.delete_podcast(SLUG)
+    app_db.create_podcast(SLUG, f'https://example.com/{SLUG}.xml', 'Show')
+    app_db.upsert_episode(SLUG, EP, title='Ep', original_url='https://cdn.example.com/x.mp3', status='discovered')
+    feeds_mod.invalidate_feed_cache()
+    app.config['TESTING'] = True
+    limiter.enabled = False
+    yield app_db
+    limiter.enabled = True
+    limiter.reset()
+    app_db.delete_podcast(SLUG)
+    feeds_mod.invalidate_feed_cache()
+
+
+def _render(db, body, *, mode='standard'):
+    db.update_podcast(SLUG, **PROCESSING_MODE_COLUMN_UPDATES[mode], last_checked_at=utc_now_iso())
+    podcast = db.get_podcast_by_slug(SLUG)
+    feeds_mod._render_and_save_served_rss(SLUG, body, feeds_mod.rss_parser.parse_feed(body, source=SLUG), podcast)
+    db.update_podcast(SLUG, last_checked_at=utc_now_iso())
+    feeds_mod.invalidate_feed_cache()
+    return routes_mod.storage.get_rss(SLUG)
+
+
+def _keys(db):
+    return {'global': GLOBAL_KEY, 'subscriber': db.create_feed_subscriber_key(SLUG, 'Phone')['token']}
+
+
+def _keyed_foreign_urls(body, key):
+    """URLs outside this server that carry a feed key."""
+    return [u for u in URL.findall(body.replace('&amp;', '&'))
+            if (key in u or GLOBAL_KEY in u) and not u.startswith(BASE + '/')]
+
+
+def _serve_all(client, db):
+    served = {}
+    for kind, key in _keys(db).items():
+        response = client.get(f'/{SLUG}?key={key}')
+        assert response.status_code == 200, (kind, response.status_code)
+        served[kind] = (key, response.get_data(as_text=True))
+    return served
+
+
+NESTED = [('nested-own-base', NESTED_OWN)]
+LOCATIONS = {
+    'item-link': lambda n: dict(item_link=n),
+    'description': lambda n: dict(description=f'<a href="{n}">listen</a> {n}'),
+    'podcast-chapters': lambda n: dict(extra_item=f'<podcast:chapters url="{n}" type="application/json"/>'),
+    'podcast-transcript': lambda n: dict(extra_item=f'<podcast:transcript url="{n}" type="text/vtt"/>'),
+}
+
+
+@pytest.mark.parametrize('location', list(LOCATIONS))
+def test_a_nested_own_base_url_gets_no_key(db, location):
+    body = _rss('https://cdn.example.com/audio/ep.mp3', **LOCATIONS[location](NESTED_OWN))
+    with app.test_client() as client:
+        _render(db, body)
+        for kind, (key, served) in _serve_all(client, db).items():
+            assert not _keyed_foreign_urls(served, key), (kind, _keyed_foreign_urls(served, key))
+            assert NESTED_OWN.replace(FAKE_KEY, key) not in served.replace('&amp;', '&'), kind
+
+
+@pytest.mark.parametrize('mode', ['standard', 'passthrough'])
+def test_a_path_shaped_publisher_enclosure_cannot_steer_the_base(db, mode):
+    with app.test_client() as client:
+        cached = _render(db, _rss(PATH_SHAPED), mode=mode)
+        for kind, (key, body) in _serve_all(client, db).items():
+            assert not _keyed_foreign_urls(body, key), kind
+        assert extract_cached_base_url(cached) in (BASE, None)
+
+
+def test_a_hostile_link_cannot_move_the_served_address(db):
+    body = _rss('https://cdn.example.com/audio/ep.mp3', item_link=NESTED_OWN)
+    with app.test_client() as client, patch('main_app.routes.served_base_url', return_value='https://other.example.org'):
+        _render(db, body)
+        served = client.get(f'/{SLUG}?key={GLOBAL_KEY}').get_data(as_text=True)
+    assert 'tracker.example.net/redirect?u=' + BASE in served.replace('&amp;', '&')
+    assert 'https://other.example.org/episodes/' in served
+
+
+def test_the_culvert_rewrite_leaves_nested_urls_alone(db):
+    rss = (f'<rss><channel><link>{NESTED_OWN}</link><item>'
+           f'<enclosure url="{BASE}/episodes/{SLUG}/{EP}.mp3?key={GLOBAL_KEY}" type="audio/mpeg" />'
+           f'<description><![CDATA[<a href="{NESTED_OWN}">x</a>]]></description></item></channel></rss>')
+    address = culvert_urls.RemoteAddress('https://relay.example.org', 't' * 16, 'abcdef')
+    with app.app_context():
+        out = culvert_urls.rewrite_feed_links(rss, BASE, address)
+    assert f'<link>{NESTED_OWN}</link>' in out
+    assert f'<a href="{NESTED_OWN}">' in out
+    assert f'url="{BASE}/episodes' not in out
+
+
+def test_the_marker_states_the_render_base_and_key_state(db):
+    cached = _render(db, _rss('https://cdn.example.com/a.mp3'))
+    assert f'minuspod-rss-render-version:{RSS_RENDER_VERSION}' in cached
+    assert extract_cached_base_url(cached) == BASE
+    assert GLOBAL_KEY not in re.search(r'<!-- minuspod-rss-render:[^>]*-->', cached).group(0)
+
+
+def test_a_relayed_copy_does_not_carry_the_local_address_marker(db):
+    from rss_parser import strip_render_marker
+    cached = _render(db, _rss('https://cdn.example.com/a.mp3'))
+    assert BASE in cached and BASE not in strip_render_marker(cached).split('<channel>')[0]
+
+
+def test_a_cached_feed_without_the_marker_is_rendered_again(db):
+    cached = _render(db, _rss('https://cdn.example.com/a.mp3'))
+    routes_mod.storage.save_rss(SLUG, re.sub(r'<!-- minuspod-rss-render:[^>]*-->\n?', '', cached))
+    with app.test_client() as client, patch('main_app.feeds.refresh_rss_feed') as refresh:
+        client.get(f'/{SLUG}?key={GLOBAL_KEY}')
+    refresh.assert_called_once()
+
+
+# --- a mismatch that cannot heal never fetches once per request ---------------------------
+
+def _stale_base_cache(db):
+    cached = _render(db, _rss('https://cdn.example.com/a.mp3'))
+    routes_mod.storage.save_rss(SLUG, cached.replace(f'base={BASE.replace("-", "%2D")}', 'base=https://old.example.org')
+                                .replace(BASE + '/episodes', 'https://old.example.org/episodes'))
+    feeds_mod.invalidate_feed_cache()
+
+
+def test_a_feed_in_step_with_its_marker_never_fetches(db):
+    _render(db, _rss('https://cdn.example.com/a.mp3'))
+    with app.test_client() as client, patch('main_app.feeds.refresh_rss_feed') as refresh:
+        for _ in range(10):
+            assert client.get(f'/{SLUG}?key={GLOBAL_KEY}').status_code == 200
+    refresh.assert_not_called()
+
+
+def test_a_real_base_change_still_heals_on_the_first_request(db):
+    _stale_base_cache(db)
+    with app.test_client() as client, patch('main_app.feeds.refresh_rss_feed') as refresh:
+        client.get(f'/{SLUG}?key={GLOBAL_KEY}')
+    assert refresh.call_count == 1 and refresh.call_args.kwargs['force'] is True
+
+
+# --- the marker is read only from the server-written prologue ---------------------------------
+
+FORGED = '<!-- minuspod-rss-render: base=https://evil.example.net key=none -->'
+FORGED_KEYED = f'<!-- minuspod-rss-render: base={BASE} key=0000000000000000 -->'
+
+
+def test_a_forged_marker_in_the_channel_or_an_item_is_dropped(db):
+    body = _rss('https://cdn.example.com/a.mp3', description=f'text {FORGED} more',
+                extra_item=f'{FORGED}').replace('<channel>', f'<channel>{FORGED}', 1)
+    cached = _render(db, body)
+    assert extract_cached_base_url(cached) == BASE
+    assert cached.count('minuspod-rss-render:') == 1
+
+
+def test_a_forged_marker_at_the_start_of_the_upstream_document_is_never_the_served_prologue(db):
+    body = _rss('https://cdn.example.com/a.mp3').replace(
+        '<?xml version="1.0"?>',
+        f'<?xml version="1.0"?><!-- minuspod-rss-render-version:{RSS_RENDER_VERSION} -->{FORGED}', 1)
+    cached = _render(db, body)
+    assert extract_cached_base_url(cached) == BASE
+    assert cached.count('minuspod-rss-render:') == 1
+
+
+def test_unparsed_upstream_content_is_never_stored_as_the_served_feed(db):
+    junk = f'<?xml version="1.0"?>\n<!-- minuspod-rss-render-version:{RSS_RENDER_VERSION} -->\n{FORGED}\nnot a feed'
+    good = _render(db, _rss('https://cdn.example.com/a.mp3'))
+    with patch('main_app.feeds.rss_parser.fetch_feed', return_value=junk):
+        assert feeds_mod.rebuild_served_rss(SLUG, db.get_podcast_by_slug(SLUG)) is False
+    assert routes_mod.storage.get_rss(SLUG) == good
+
+
+def test_a_marker_outside_the_prologue_is_not_read(db):
+    from rss_parser import render_marker
+    planted = f'<?xml version="1.0"?><rss><channel>{render_marker(BASE, None)}</channel></rss>'
+    assert extract_cached_base_url(planted) is None
+    assert extract_cached_base_url(f'<!-- x -->\n{render_marker(BASE, None)}') is None
+
+
+def test_a_marker_naming_a_foreign_base_is_never_used_to_re_key(db):
+    cached = _render(db, _rss('https://cdn.example.com/a.mp3'))
+    forged = cached.replace(f'base={BASE.replace("-", "%2D")}', 'base=https://evil.example.net')
+    routes_mod.storage.save_rss(SLUG, forged)
+    sub = db.create_feed_subscriber_key(SLUG, 'Phone')['token']
+    with app.test_client() as client, patch('main_app.feeds.refresh_rss_feed'):
+        body = client.get(f'/{SLUG}?key={sub}')
+    assert sub not in body.get_data(as_text=True)
+
+
+# --- only the links the renderer writes are re-keyed ------------------------------------------
+
+def _served_as_subscriber(db, cached):
+    routes_mod.storage.save_rss(SLUG, cached)
+    feeds_mod.invalidate_feed_cache()
+    sub = db.create_feed_subscriber_key(SLUG, 'Phone')['token']
+    with app.test_client() as client:
+        return sub, client.get(f'/{SLUG}?key={sub}').get_data(as_text=True)
+
+
+def _with_publisher_text(db, text_in_item):
+    cached = _render(db, _rss('https://cdn.example.com/a.mp3'))
+    return _served_as_subscriber(db, cached.replace('<item>', f'<item>{text_in_item}', 1))
+
+
+OWN_URL = f'{BASE}/episodes/{SLUG}/{EP}.mp3?key={FAKE_KEY}'
+
+
+@pytest.mark.parametrize('name,text', [
+    ('cdata-start', f'<description><![CDATA[{OWN_URL}]]></description>'),
+    ('apostrophe', f'<foo:x xmlns:foo="urn:x" a=\'https://t.example.net/?u=\'{OWN_URL}\'\'/>'),
+    ('publisher-link', f'<link>{OWN_URL}</link>'),
+    ('plain-text', f'<foo:x xmlns:foo="urn:x">{OWN_URL}</foo:x>'),
+], ids=lambda v: v if isinstance(v, str) and len(v) < 20 else None)
+def test_publisher_text_equal_to_a_server_url_is_not_re_keyed(db, name, text):
+    sub, served = _with_publisher_text(db, text)
+    assert OWN_URL.replace('&', '&amp;') in served or OWN_URL in served
+    assert f'{SLUG}/{EP}.mp3?key={FAKE_KEY}' in served
+
+
+def test_every_link_the_renderer_writes_is_keyed_for_a_subscriber(db):
+    cached = _render(db, _rss('https://cdn.example.com/a.mp3'))
+    sub, served = _served_as_subscriber(db, cached)
+    assert GLOBAL_KEY not in served
+    assert re.search(rf'<enclosure url="{re.escape(BASE)}/episodes/{SLUG}/\w+\.mp3\?key={re.escape(sub)}"', served)
+
+
+# --- key state is never served stale ----------------------------------------------------------
+
+
+def test_a_failed_repair_never_serves_the_stale_key_state(db):
+    _render(db, _rss('https://cdn.example.com/a.mp3'))
+    db.set_setting('feed_auth_enabled', 'false', is_default=False)
+    with app.test_client() as client, patch('main_app.feeds.refresh_rss_feed') as refresh:
+        response = client.get(f'/{SLUG}')
+    assert refresh.call_count == 1
+    assert GLOBAL_KEY not in response.get_data(as_text=True)
+
+
+def test_every_link_form_the_renderer_emits_is_re_keyed(db):
+    from rss_parser import render_marker
+    k = GLOBAL_KEY
+    cached = (f'<?xml version="1.0" encoding="UTF-8"?>\n<!-- minuspod-rss-render-version:{RSS_RENDER_VERSION} -->\n'
+              f'{render_marker(BASE, k)}\n<rss xmlns:itunes="i" xmlns:podcast="p"><channel>'
+              f'<image>\n  <url>{BASE}/{SLUG}/cover-minuspod-abcd1234-{k}.jpg</url>\n</image>'
+              f'<itunes:image href="{BASE}/{SLUG}/cover-minuspod-abcd1234-{k}.jpg" />'
+              f'<item><enclosure url="{BASE}/episodes/{SLUG}/{EP}.mp3?key={k}" type="audio/mpeg" />'
+              f'<podcast:transcript url="{BASE}/episodes/{SLUG}/{EP}.vtt?key={k}" type="text/vtt" />'
+              f'<podcast:chapters url="{BASE}/episodes/{SLUG}/{EP}/chapters.json?key={k}" type="x" />'
+              f'<itunes:image href="{BASE}/episodes/{SLUG}/{EP}/artwork?key={k}" /></item></channel></rss>')
+    sub, served = _served_as_subscriber(db, cached)
+    assert k not in served
+    assert served.count(sub) == 6
