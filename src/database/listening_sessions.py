@@ -1,0 +1,151 @@
+"""Listening sessions that playback clients upload: storage, idempotency and the sync page."""
+import sqlite3
+import uuid
+from itertools import chain
+
+from database.listening import CHUNK, _chunks, _pairs_sql
+from listening_sessions import session_amounts, session_parts
+from utils.source_guid import show_key
+
+_SESSION_COLUMNS = (
+    'profile_id', 'session_id', 'seq', 'device_id', 'slug', 'show_key', 'episode_id', 'show_title', 'episode_title',
+    'media_version', 'audio', 'started_at', 'utc_offset_minutes', 'wall_seconds', 'from_position', 'to_position',
+    'original_from', 'original_to', 'speed', 'trim_saved_seconds', 'skipped_seconds', 'ad_seconds_saved',
+    'end_reason')
+_PART_COLUMNS = ('profile_id', 'session_id', 'part', 'day', 'hour', 'show_key', 'episode_id', 'listened_ms',
+                 'saved_by_speed_ms', 'saved_by_trimming_ms', 'skipped_ms', 'saved_by_ad_cuts_ms', 'sessions',
+                 'episodes_finished')
+
+
+def _is_uuid(value: str) -> bool:
+    try:
+        uuid.UUID(value)
+    except ValueError:
+        return False
+    return True
+
+
+def stored_session(row: sqlite3.Row) -> dict:
+    """A StoredSession as the sync returns it."""
+    out = {
+        'sessionId': row['session_id'], 'slug': row['slug'], 'episodeId': row['episode_id'],
+        'mediaVersion': row['media_version'], 'audio': row['audio'], 'startedAt': row['started_at'],
+        'utcOffsetMinutes': row['utc_offset_minutes'], 'wallSeconds': row['wall_seconds'],
+        'fromPositionSeconds': row['from_position'], 'toPositionSeconds': row['to_position'],
+        'originalFromPositionSeconds': row['original_from'], 'originalToPositionSeconds': row['original_to'],
+        'speed': row['speed'], 'trimSavedSeconds': row['trim_saved_seconds'],
+        'skippedSeconds': row['skipped_seconds'], 'endReason': row['end_reason'], 'deviceId': row['device_id'],
+        'adSecondsSaved': row['ad_seconds_saved'], 'title': row['episode_title'], 'showTitle': row['show_title'],
+    }
+    if _is_uuid(row['show_key']):
+        out['showKey'] = row['show_key']
+    return out
+
+
+class ListeningSessionMixin:
+    """Primitives take the caller's connection so one request commits or rolls back as a whole."""
+
+    @staticmethod
+    def listening_known_session_ids(conn, ids, *, profile_id: int) -> set[str]:
+        """The ids among `ids` that are stored or already rolled up."""
+        known: set[str] = set()
+        for chunk in _chunks(list(ids), 2 * CHUNK):
+            marks = ', '.join('?' * len(chunk))
+            for table in ('listening_sessions', 'listening_rolled_ids'):
+                rows = conn.execute(
+                    f"SELECT session_id FROM {table} WHERE profile_id = ? AND session_id IN ({marks})",  # noqa: S608
+                    [profile_id, *chunk])
+                known.update(r[0] for r in rows)
+        return known
+
+    @staticmethod
+    def listening_session_count(conn, *, profile_id: int) -> int:
+        row = conn.execute("SELECT session_rows FROM listening_totals WHERE profile_id = ?", (profile_id,)).fetchone()
+        return row[0] if row else 0
+
+    @staticmethod
+    def listening_session_context(conn, refs: list[tuple[str, str]]) -> dict:
+        """Map (slug, episodeId) to showKey, showTitle and episodeTitle; a feed or episode that is gone has no entry or a None title."""
+        out: dict[tuple[str, str], dict] = {}
+        refs = list(dict.fromkeys(refs))
+        slugs = list(dict.fromkeys(slug for slug, _ in refs))
+        shows: dict[str, dict] = {}
+        for chunk in _chunks(slugs, 2 * CHUNK):
+            rows = conn.execute(
+                "SELECT slug, title, source_guid, source_url FROM podcasts "  # noqa: S608
+                f"WHERE slug IN ({', '.join('?' * len(chunk))})", chunk)
+            shows.update({r['slug']: dict(r) for r in rows})
+        titles: dict[tuple[str, str], str | None] = {}
+        for chunk in _chunks(refs):
+            rows = conn.execute(
+                "SELECT p.slug, e.episode_id, e.title FROM podcasts p JOIN episodes e ON e.podcast_id = p.id "  # noqa: S608
+                f"WHERE (p.slug, e.episode_id) IN (VALUES {_pairs_sql(len(chunk))})",
+                list(chain.from_iterable(chunk)))
+            titles.update({(r['slug'], r['episode_id']): r['title'] for r in rows})
+        for slug, episode_id in refs:
+            podcast = shows.get(slug)
+            if podcast is not None:
+                out[(slug, episode_id)] = {'showKey': show_key(podcast), 'showTitle': podcast['title'],
+                                           'episodeTitle': titles.get((slug, episode_id))}
+        return out
+
+    @staticmethod
+    def listening_counters_closed(conn, *, profile_id: int) -> bool:
+        """True once the profile has stored a session, after which daily counters are no longer used."""
+        row = conn.execute("SELECT counters_closed FROM listening_totals WHERE profile_id = ?", (profile_id,)).fetchone()
+        return bool(row and row[0])
+
+    @staticmethod
+    def listening_touch_statistics(conn, *, profile_id: int) -> None:
+        """Bump the version that a cached statistics answer is keyed on."""
+        conn.execute("INSERT INTO listening_totals (profile_id, stats_version) VALUES (?, 1) "
+                     "ON CONFLICT(profile_id) DO UPDATE SET stats_version = stats_version + 1", (profile_id,))
+
+    def listening_add_sessions(self, conn, sessions: list[dict], *, profile_id: int, device_id: str) -> int:
+        """Store the sessions whose id is new, with their parts; sessions carry showKey, showTitle and episodeTitle."""
+        known = self.listening_known_session_ids(conn, [s['sessionId'] for s in sessions], profile_id=profile_id)
+        fresh = []
+        for entry in sessions:
+            if entry['sessionId'] not in known:
+                known.add(entry['sessionId'])
+                fresh.append(entry)
+        if not fresh:
+            return 0
+        base = self._listening_next_seq(conn, len(fresh))
+        session_rows, part_rows = [], []
+        for number, entry in enumerate(fresh, 1):
+            amounts = session_amounts(entry)
+            session_rows.append((
+                profile_id, entry['sessionId'], base + number, device_id, entry['slug'], entry['showKey'],
+                entry['episodeId'], entry.get('showTitle'), entry.get('episodeTitle'), entry['mediaVersion'],
+                entry['audio'], entry['startedAt'], entry['utcOffsetMinutes'], entry['wallSeconds'],
+                entry['fromPositionSeconds'], entry['toPositionSeconds'], entry['originalFromPositionSeconds'],
+                entry['originalToPositionSeconds'], entry['speed'], entry['trimSavedSeconds'],
+                entry['skippedSeconds'], amounts['ad_seconds_saved'], entry['endReason']))
+            for part in session_parts(entry):
+                part_rows.append((profile_id, entry['sessionId'], part['part'], part['day'], part['hour'],
+                                  entry['showKey'], entry['episodeId'], part['listened_ms'],
+                                  part['saved_by_speed_ms'], part['saved_by_trimming_ms'], part['skipped_ms'],
+                                  part['saved_by_ad_cuts_ms'], part['sessions'], part['episodes_finished']))
+        conn.executemany(
+            f"INSERT INTO listening_sessions ({', '.join(_SESSION_COLUMNS)}) "  # noqa: S608
+            f"VALUES ({', '.join('?' * len(_SESSION_COLUMNS))})", session_rows)
+        conn.executemany(
+            f"INSERT INTO listening_session_parts ({', '.join(_PART_COLUMNS)}) "  # noqa: S608
+            f"VALUES ({', '.join('?' * len(_PART_COLUMNS))})", part_rows)
+        conn.execute("INSERT INTO listening_totals (profile_id, counters_closed, stats_version) VALUES (?, 1, 1) "
+                     "ON CONFLICT(profile_id) DO UPDATE SET counters_closed = 1, stats_version = stats_version + 1",
+                     (profile_id,))
+        return len(fresh)
+
+    def listening_sessions_page(self, conn, cursor: int, device_id: str, own_floor: int, limit: int,
+                                *, profile_id: int) -> dict:
+        """Sessions with seq past the cursor, leaving out this device's writes newer than own_floor."""
+        top, since = self._listening_page_bounds(conn, 'listening_sessions', cursor, profile_id)
+        rows = conn.execute(
+            "SELECT * FROM listening_sessions WHERE profile_id = ? AND seq > ? AND NOT (device_id = ? AND seq > ?) "
+            "ORDER BY seq LIMIT ?", (profile_id, since, device_id, own_floor, limit + 1)).fetchall()
+        more = len(rows) > limit
+        rows = rows[:limit]
+        return {'cursor': rows[-1]['seq'] if more else top, 'sessions': [stored_session(r) for r in rows],
+                'hasMore': more}

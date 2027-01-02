@@ -1016,3 +1016,63 @@ def test_validate_up_next_takes_items_or_edits_not_both():
         listening_sync.validate_up_next({'changedAt': 1, 'items': [], 'edits': []})
     with pytest.raises(ValueError):
         listening_sync.validate_up_next({'changedAt': 1})
+
+
+SESSION_ID = '0b7c1a52-3f0e-4d6e-9c1a-5a8e2f4d7b10'
+
+
+def raw_session(**extra):
+    return {'sessionId': SESSION_ID, 'slug': 'example-podcast', 'episodeId': 'a1b2c3d4e5f0', 'startedAt': NOW,
+            'utcOffsetMinutes': 60, 'wallSeconds': 60, 'fromPositionSeconds': 0, 'toPositionSeconds': 90,
+            'endReason': 'paused', **extra}
+
+
+def sessions_request(*entries, **block):
+    return {'deviceId': 'd', 'clientTime': NOW, 'sessions': {'sessions': list(entries), **block}}
+
+
+def test_a_session_is_normalised_with_defaults():
+    got = validate_request(sessions_request(raw_session(sessionId=SESSION_ID.upper())))['sessions']
+    assert got['cursor'] == 0
+    entry = got['sessions'][0]
+    assert entry['sessionId'] == SESSION_ID and entry['skippedSeconds'] == 0.0 and entry['speed'] == 1.0
+    assert entry['trimSavedSeconds'] == 0.0 and entry['audio'] == 'clean' and entry['showKey'] is None
+    assert entry['mediaVersion'] is None and entry['originalFromPositionSeconds'] is None
+
+
+def test_no_sessions_block_is_none():
+    assert validate_request({'deviceId': 'd', 'clientTime': NOW})['sessions'] is None
+
+
+@pytest.mark.parametrize('field,value', [
+    ('sessionId', 'not-a-uuid'), ('sessionId', 5), ('slug', ''), ('showKey', 'nope'), ('episodeId', None),
+    ('mediaVersion', -1), ('audio', 'other'), ('startedAt', -1), ('startedAt', 4_102_444_800_001),
+    ('startedAt', 1.5), ('utcOffsetMinutes', 841), ('utcOffsetMinutes', -841), ('wallSeconds', -1),
+    ('wallSeconds', 86_401), ('wallSeconds', '5'), ('fromPositionSeconds', -1),
+    ('toPositionSeconds', 10_000_001), ('originalFromPositionSeconds', -1), ('speed', 0), ('speed', 16.5),
+    ('trimSavedSeconds', -1), ('skippedSeconds', -1), ('skippedSeconds', True), ('endReason', 'stopped'),
+    ('endReason', None),
+])
+def test_a_bad_session_field_names_its_index(field, value):
+    with pytest.raises(ValueError, match=rf'sessions: sessions\[1\]: .*{field}'):
+        validate_request(sessions_request(raw_session(), raw_session(**{field: value})))
+
+
+def test_a_session_missing_a_required_field_is_rejected():
+    entry = raw_session()
+    del entry['endReason']
+    with pytest.raises(ValueError, match=r'sessions\[0\]: endReason'):
+        validate_request(sessions_request(entry))
+
+
+def test_501_sessions_are_rejected_and_500_accepted():
+    with pytest.raises(ValueError):
+        validate_request(sessions_request(*[raw_session()] * 501))
+    assert validate_request(sessions_request(*[raw_session()] * 500))
+
+
+def test_a_sessions_block_must_be_an_object_with_a_valid_cursor():
+    with pytest.raises(ValueError):
+        validate_request({'deviceId': 'd', 'clientTime': NOW, 'sessions': []})
+    with pytest.raises(ValueError):
+        validate_request(sessions_request(cursor=-1))

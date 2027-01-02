@@ -2,6 +2,7 @@
 import json
 import math
 import re
+import uuid
 from functools import partial
 
 from database.client_settings import client_limit
@@ -22,6 +23,12 @@ RESYNC_BASE = 1 << 40  # added to a cursor that continues a resync, so the next 
 STAT_COUNTERS = ('listened', 'savedBySpeed', 'savedByTrimming', 'skipped', 'savedByAdCuts')
 _DAY = re.compile(r'[0-9]{4}-[0-9]{2}-[0-9]{2}')
 PROGRESS_AUDIO = ('clean', 'publisher')
+SESSION_AUDIO = ('clean', 'publisher', 'server_original')
+SESSION_END_REASONS = ('paused', 'finished', 'skipped', 'switched')
+MAX_WALL_SECONDS = 86_400
+MAX_POSITION_SECONDS = 10_000_000
+MAX_SPEED = 16
+MAX_STARTED_AT = 4_102_444_800_000
 _KIND = re.compile(r'[a-z0-9_-]{1,64}')
 
 
@@ -172,6 +179,68 @@ def validate_stat_day(item) -> dict:
     return out
 
 
+def _uuid(value, name: str) -> str:
+    try:
+        if isinstance(value, str):
+            return str(uuid.UUID(value))
+    except ValueError:
+        pass
+    raise ValueError(f'{name} must be a UUID')
+
+
+def _range(item: dict, name: str, high: float, default=None, required: bool = False) -> float | None:
+    value = item.get(name)
+    if value is None and not required:
+        return default
+    if not _is_number(value) or not 0 <= value <= high:
+        raise ValueError(f'{name} must be a number from 0 to {high}')
+    return float(value)
+
+
+def validate_session(item) -> dict:
+    """Return the normalised session with defaults applied; ValueError names the first bad field."""
+    if not isinstance(item, dict):
+        raise ValueError('must be an object')
+    show_key = item.get('showKey')
+    media_version = item.get('mediaVersion')
+    if media_version is not None and (not _is_int(media_version) or not 0 <= media_version <= MAX_SQLITE_INT):
+        raise ValueError(f'mediaVersion must be a whole number from 0 to {MAX_SQLITE_INT}')
+    audio = item.get('audio', 'clean')
+    if audio not in SESSION_AUDIO:
+        raise ValueError(f"audio must be one of {', '.join(SESSION_AUDIO)}")
+    started_at = item.get('startedAt')
+    if not _is_int(started_at) or not 0 <= started_at <= MAX_STARTED_AT:
+        raise ValueError(f'startedAt must be a whole number of milliseconds from 0 to {MAX_STARTED_AT}')
+    offset = item.get('utcOffsetMinutes')
+    if not _is_int(offset) or not -840 <= offset <= 840:
+        raise ValueError('utcOffsetMinutes must be a whole number from -840 to 840')
+    speed = item.get('speed', 1)
+    if not _is_number(speed) or not 0 < speed <= MAX_SPEED:
+        raise ValueError(f'speed must be a number above 0 and at most {MAX_SPEED}')
+    end_reason = item.get('endReason')
+    if end_reason not in SESSION_END_REASONS:
+        raise ValueError(f"endReason must be one of {', '.join(SESSION_END_REASONS)}")
+    return {
+        'sessionId': _uuid(item.get('sessionId'), 'sessionId'),
+        'slug': _text(item.get('slug'), 'slug'),
+        'showKey': None if show_key is None else _uuid(show_key, 'showKey'),
+        'episodeId': _text(item.get('episodeId'), 'episodeId'),
+        'mediaVersion': media_version,
+        'audio': audio,
+        'startedAt': started_at,
+        'utcOffsetMinutes': offset,
+        'wallSeconds': _range(item, 'wallSeconds', MAX_WALL_SECONDS, required=True),
+        'fromPositionSeconds': _range(item, 'fromPositionSeconds', MAX_POSITION_SECONDS, required=True),
+        'toPositionSeconds': _range(item, 'toPositionSeconds', MAX_POSITION_SECONDS, required=True),
+        'originalFromPositionSeconds': _range(item, 'originalFromPositionSeconds', MAX_POSITION_SECONDS),
+        'originalToPositionSeconds': _range(item, 'originalToPositionSeconds', MAX_POSITION_SECONDS),
+        'speed': float(speed),
+        'trimSavedSeconds': _range(item, 'trimSavedSeconds', MAX_POSITION_SECONDS, 0.0),
+        'skippedSeconds': _range(item, 'skippedSeconds', MAX_POSITION_SECONDS, 0.0),
+        'endReason': end_reason,
+    }
+
+
 def _check_depth(value) -> None:
     """Raise ValueError when containers nest deeper than MAX_VALUE_DEPTH; walks with a stack, not recursion."""
     stack = [(value, 1)] if isinstance(value, (list, dict)) else []
@@ -247,6 +316,7 @@ def validate_request(body) -> dict:
         'upNext': _at('upNext', validate_up_next, body['upNext']) if body.get('upNext') is not None else None,
         'statistics': _at('statistics', _validate_batch, body.get('statistics'), 'days', validate_stat_day),
         'items': _at('items', _validate_batch, body.get('items'), 'items', validate_shared_item),
+        'sessions': _at('sessions', _validate_batch, body.get('sessions'), 'sessions', validate_session),
     }
 
 
@@ -363,6 +433,17 @@ def fit_statistics(db, conn, days: list[dict], *, profile_id: int) -> tuple[list
     return fit, rejected
 
 
+def with_context(db, conn, sessions: list[dict]) -> list[dict]:
+    """Sessions with the show key and the titles known now; the key falls back to the slug."""
+    context = db.listening_session_context(conn, [(s['slug'], s['episodeId']) for s in sessions])
+    out = []
+    for entry in sessions:
+        found = context.get((entry['slug'], entry['episodeId']), {})
+        out.append({**entry, 'showKey': entry['showKey'] or found.get('showKey') or entry['slug'],
+                    'showTitle': found.get('showTitle'), 'episodeTitle': found.get('episodeTitle')})
+    return out
+
+
 def sync(db, req: dict, now_ms: int, *, profile_id: int) -> dict:
     """Apply one device's changes in a single transaction and return what it has not seen yet."""
     offset = now_ms - req['clientTime']
@@ -377,8 +458,12 @@ def sync(db, req: dict, now_ms: int, *, profile_id: int) -> dict:
     with db.transaction(immediate=True) as conn:
         library_id, progress_horizon, items_horizon = db.listening_library_state(conn, profile_id)
         floor = db.listening_seq(conn)
-        stats, shared = req['statistics'], req['items']
-        if stats is not None and fit_statistics(db, conn, stats['days'], profile_id=profile_id)[1]:
+        stats, shared, sent_sessions = req['statistics'], req['items'], req['sessions']
+        counters_closed = db.listening_counters_closed(conn, profile_id=profile_id)
+        if sent_sessions is not None and db.listening_session_count(
+                conn, profile_id=profile_id) > client_limit(db, 'sessionsPerProfile') + MAX_ITEMS:
+            raise QuotaError('The session store is full')
+        if stats is not None and not counters_closed and fit_statistics(db, conn, stats['days'], profile_id=profile_id)[1]:
             raise QuotaError('The statistics store is full')
         shared_fit: list[dict] = []
         if shared is not None:
@@ -405,8 +490,11 @@ def sync(db, req: dict, now_ms: int, *, profile_id: int) -> dict:
             if entries or not up_next['items']:  # nothing resolved: keep the stored list
                 db.listening_replace_up_next(conn, entries, device_id=device_id, profile_id=profile_id,
                                              changed_at=corrected(up_next['changedAt']))
-        if stats is not None:
+        if stats is not None and not counters_closed:
             db.listening_apply_statistics(conn, stats['days'], profile_id=profile_id)
+        if sent_sessions is not None:
+            db.listening_add_sessions(conn, with_context(db, conn, sent_sessions['sessions']),
+                                      profile_id=profile_id, device_id=device_id)
         if shared is not None:
             db.listening_apply_items(conn, shared_fit, planned=True, profile_id=profile_id)
         top = db.listening_seq(conn)
@@ -439,6 +527,9 @@ def sync(db, req: dict, now_ms: int, *, profile_id: int) -> dict:
         if stats is not None:
             response['statistics'] = db.listening_statistics_page(
                 conn, stats['cursor'], device_id, floor, PAGE_SIZE, profile_id=profile_id)
+        if sent_sessions is not None:
+            response['sessions'] = db.listening_sessions_page(
+                conn, sent_sessions['cursor'], device_id, floor, PAGE_SIZE, profile_id=profile_id)
         if shared is not None:
             page = db.listening_items_page(
                 conn, items_cursor, device_id, floor, PAGE_SIZE, PAGE_VALUE_BYTES, profile_id=profile_id)

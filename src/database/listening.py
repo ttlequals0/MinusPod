@@ -238,6 +238,7 @@ class ListeningMixin:
                 to_write.append((day, incoming))
         if not to_write:
             return
+        self.listening_touch_statistics(conn, profile_id=profile_id)
         base = self._listening_next_seq(conn, len(to_write))
         changed = ' OR '.join(f'excluded.{c} > {c}' for c in names)
         conn.executemany(

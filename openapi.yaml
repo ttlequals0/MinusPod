@@ -18289,8 +18289,17 @@ paths:
         upNext takes items (replace the list) or edits (400 when both). Edits apply in order of
         corrected changedAt, ties in the order sent, and an older edit still applies; one that names an
         episode or anchor that is not in the list is skipped. The response then holds the resulting
-        list. An edit that would grow the list past 500 entries is refused with 413. The sessions block
-        is not read yet. Deletion markers older than the change feed retention are removed; a cursor
+        list. An edit that would grow the list past 500 entries is refused with 413.
+        sessions stores listening sessions (at most 500 a request, validated as a whole, 400 names
+        sessions[i]). A session whose sessionId is already stored or rolled up is ignored, whatever its
+        content or device. A profile stops using daily statistics counters once it has stored a
+        session: counters sent after that are accepted, not stored and not counted, and counters sent
+        in the request that stores the first session still count. A session for a feed or episode the
+        server does not have is stored, never skipped. When the request carried the block and pull is
+        true, the response returns the other devices' sessions after the cursor, 500 a page. At
+        sessionsPerProfile sessions the oldest are archived to a file and rolled up after the request,
+        which never changes a total and never fails the request. A request with a sessions block is
+        refused with 413 when the stored count is more than 500 above a lowered limit. Deletion markers older than the change feed retention are removed; a cursor
         older than what the server can still serve completely gets resync true and the full state,
         paged as usual.
       security: [{ deviceToken: [] }]
@@ -19559,6 +19568,7 @@ components:
         originalToPositionSeconds: { type: [number, 'null'], minimum: 0 }
         speed: { type: number, exclusiveMinimum: 0, default: 1 }
         trimSavedSeconds: { type: number, minimum: 0, default: 0 }
+        skippedSeconds: { type: number, minimum: 0, default: 0 }
         endReason: { type: string, enum: [paused, finished, skipped, switched] }
     StoredSession:
       allOf:
