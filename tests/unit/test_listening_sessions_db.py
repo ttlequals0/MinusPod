@@ -211,19 +211,56 @@ def test_a_session_in_a_failing_request_is_not_kept(db, monkeypatch):
     assert rows(db, 'listening_sessions') == []
 
 
-def test_a_full_store_refuses_new_sessions_and_keeps_progress_out(db):
-    limit = 10_000
+def over_the_limit(db, limit=10_000):
     db.set_setting('client_sessions_per_profile', str(limit))
     conn = db.get_connection()
     conn.execute("INSERT INTO listening_totals (profile_id, session_rows) VALUES (1, ?) "
                  "ON CONFLICT(profile_id) DO UPDATE SET session_rows = excluded.session_rows",
                  (limit + listening_sync.MAX_ITEMS + 1,))
     conn.commit()
+
+
+def reset_limit(db):
+    conn = db.get_connection()
+    conn.execute("UPDATE listening_totals SET session_rows = 0 WHERE profile_id = 1")
+    conn.execute("DELETE FROM settings WHERE key = 'client_sessions_per_profile'")
+    conn.commit()
+
+
+def test_a_full_store_refuses_new_sessions_lists_them_and_keeps_progress(db):
+    over_the_limit(db)
     try:
-        with pytest.raises(listening_sync.QuotaError):
-            sync(db, sessions=block(session()))
-        sync(db, statistics={'cursor': 0, 'days': [day()]})
+        reply = sync(db, sessions=block(session(SESSION_A), session(SESSION_B)),
+                     progress=[{'slug': 'example-podcast', 'episodeId': 'a1b2c3d4e5f0', 'positionSeconds': 33.0,
+                                'played': False, 'changedAt': NOW}])
+        assert reply['statisticsRejected'] == {'sessions': [0, 1]}
+        assert rows(db, 'listening_sessions') == []
+        assert db.get_listening_progress('example-podcast', 'a1b2c3d4e5f0', profile_id=1)['positionSeconds'] == 33.0
     finally:
-        conn.execute("UPDATE listening_totals SET session_rows = 0 WHERE profile_id = 1")
-        conn.execute("DELETE FROM settings WHERE key = 'client_sessions_per_profile'")
-        conn.commit()
+        reset_limit(db)
+
+
+def test_a_session_that_is_already_stored_is_not_listed_as_refused(db):
+    sync(db, sessions=block(session(SESSION_A)))
+    over_the_limit(db)
+    try:
+        reply = sync(db, sessions=block(session(SESSION_B), session(SESSION_A)))
+        assert reply['statisticsRejected'] == {'sessions': [0]}
+    finally:
+        reset_limit(db)
+
+
+def test_a_refused_session_block_leaves_the_counters_open(db):
+    over_the_limit(db)
+    try:
+        reply = sync(db, sessions=block(session()), statistics={'cursor': 0, 'days': [day()]})
+        assert reply['statisticsRejected'] == {'sessions': [0]}
+        assert len(rows(db, 'listening_statistics')) == 1
+        assert db.listening_counters_closed(db.get_connection(), profile_id=1) is False
+    finally:
+        reset_limit(db)
+
+
+def test_a_request_with_nothing_refused_has_no_statistics_rejected(db):
+    assert 'statisticsRejected' not in sync(db, sessions=block(session()), statistics={'cursor': 0, 'days': [day()]})
+    assert 'statisticsRejected' not in sync(db, sessions=block(session(SESSION_B)), pull=False)

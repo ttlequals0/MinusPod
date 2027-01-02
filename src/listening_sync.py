@@ -433,6 +433,21 @@ def fit_statistics(db, conn, days: list[dict], *, profile_id: int) -> tuple[list
     return fit, rejected
 
 
+def fit_sessions(db, conn, sessions: list[dict], *, profile_id: int) -> tuple[list[dict], list[int]]:
+    """(sessions to store, indexes refused); a store over its lowered limit by more than MAX_ITEMS refuses new ids."""
+    if not sessions or db.listening_session_count(conn, profile_id=profile_id) <= client_limit(db, 'sessionsPerProfile') + MAX_ITEMS:
+        return sessions, []
+    known = db.listening_known_session_ids(conn, [s['sessionId'] for s in sessions], profile_id=profile_id)
+    fit, rejected = [], []
+    for index, entry in enumerate(sessions):
+        if entry['sessionId'] in known:
+            fit.append(entry)
+        else:
+            known.add(entry['sessionId'])
+            rejected.append(index)
+    return fit, rejected
+
+
 def with_context(db, conn, sessions: list[dict]) -> list[dict]:
     """Sessions with the show key and the titles known now; the key falls back to the slug."""
     context = db.listening_session_context(conn, [(s['slug'], s['episodeId']) for s in sessions])
@@ -460,11 +475,15 @@ def sync(db, req: dict, now_ms: int, *, profile_id: int) -> dict:
         floor = db.listening_seq(conn)
         stats, shared, sent_sessions = req['statistics'], req['items'], req['sessions']
         counters_closed = db.listening_counters_closed(conn, profile_id=profile_id)
-        if sent_sessions is not None and db.listening_session_count(
-                conn, profile_id=profile_id) > client_limit(db, 'sessionsPerProfile') + MAX_ITEMS:
-            raise QuotaError('The session store is full')
-        if stats is not None and not counters_closed and fit_statistics(db, conn, stats['days'], profile_id=profile_id)[1]:
-            raise QuotaError('The statistics store is full')
+        rejected_days: list[int] = []
+        stats_fit: list[dict] = []
+        if stats is not None and not counters_closed:
+            stats_fit, rejected_days = fit_statistics(db, conn, stats['days'], profile_id=profile_id)
+        sessions_fit: list[dict] = []
+        rejected_sessions: list[int] = []
+        if sent_sessions is not None:
+            sessions_fit, rejected_sessions = fit_sessions(db, conn, sent_sessions['sessions'], profile_id=profile_id)
+        refused = {key: found for key, found in (('days', rejected_days), ('sessions', rejected_sessions)) if found}
         shared_fit: list[dict] = []
         if shared is not None:
             shared_rows = [{**entry, 'changedAt': corrected(entry['changedAt']), 'deviceId': device_id}
@@ -490,10 +509,10 @@ def sync(db, req: dict, now_ms: int, *, profile_id: int) -> dict:
             if entries or not up_next['items']:  # nothing resolved: keep the stored list
                 db.listening_replace_up_next(conn, entries, device_id=device_id, profile_id=profile_id,
                                              changed_at=corrected(up_next['changedAt']))
-        if stats is not None and not counters_closed:
-            db.listening_apply_statistics(conn, stats['days'], profile_id=profile_id)
-        if sent_sessions is not None:
-            db.listening_add_sessions(conn, with_context(db, conn, sent_sessions['sessions']),
+        if stats_fit:
+            db.listening_apply_statistics(conn, stats_fit, profile_id=profile_id)
+        if sessions_fit:
+            db.listening_add_sessions(conn, with_context(db, conn, sessions_fit),
                                       profile_id=profile_id, device_id=device_id)
         if shared is not None:
             db.listening_apply_items(conn, shared_fit, planned=True, profile_id=profile_id)
@@ -510,8 +529,11 @@ def sync(db, req: dict, now_ms: int, *, profile_id: int) -> dict:
         elif since > top:
             since = 0
         if not req['pull']:
-            return {'cursor': req['since'] if paging else since, 'serverTime': now_ms, 'skipped': skipped,
-                    'libraryId': library_id}
+            out = {'cursor': req['since'] if paging else since, 'serverTime': now_ms, 'skipped': skipped,
+                   'libraryId': library_id}
+            if refused:
+                out['statisticsRejected'] = refused
+            return out
         entries, last_seq, has_more = db.listening_changes(conn, since, device_id, floor, PAGE_SIZE, profile_id=profile_id)
         cursor = last_seq if has_more else top
         state = db.listening_up_next_state(conn, profile_id=profile_id)
@@ -522,6 +544,8 @@ def sync(db, req: dict, now_ms: int, *, profile_id: int) -> dict:
             response['upNext'] = {'changedAt': state['changedAt'], 'deviceId': state['deviceId'],
                                   'items': db.listening_up_next_items(conn, profile_id=profile_id)}
         response['libraryId'] = library_id
+        if refused:
+            response['statisticsRejected'] = refused
         if resync:
             response['resync'] = True
         if stats is not None:

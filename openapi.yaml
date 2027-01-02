@@ -18282,9 +18282,10 @@ paths:
         value nests at most 64 levels deep and cannot hold NaN or Infinity. Each profile stores at most
         50000 live items, 64 MiB of item values, 200000 item rows counting tombstones and 1000000
         statistics days. Tombstones are kept and count toward the row total, and DELETE /profiles/{profileId}/listening
-        empties both stores. A request that would go past one of these limits is refused
+        empties both stores. A request with items that would go past the item limits is refused
         whole with 413 and applies nothing; updates, deletions of stored keys and smaller values
-        still succeed. A single request body is limited to 10 MiB.
+        still succeed. A statistics day or a session that a limit refuses never fails the request:
+        everything else is saved, and the response lists the refused rows by index in statisticsRejected. A single request body is limited to 10 MiB.
         Every block applies to the profile of the device token. deviceId must equal the device ID of
         the token, or the response is 400 with code device_mismatch.
         upNext takes items (replace the list) or edits (400 when both). Edits apply in order of
@@ -18299,8 +18300,8 @@ paths:
         server does not have is stored, never skipped. When the request carried the block and pull is
         true, the response returns the other devices' sessions after the cursor, 500 a page. At
         sessionsPerProfile sessions the oldest are archived to a file and rolled up after the request,
-        which never changes a total and never fails the request. A request with a sessions block is
-        refused with 413 when the stored count is more than 500 above a lowered limit. Deletion markers older than the change feed retention are removed; a cursor
+        which never changes a total and never fails the request. When the stored count is more than 500 above a lowered
+        limit, new sessions are not stored and are listed in statisticsRejected. Deletion markers older than the change feed retention are removed; a cursor
         older than what the server can still serve completely gets resync true and the full state,
         paged as usual.
       security: [{ deviceToken: [] }]
@@ -18338,7 +18339,7 @@ paths:
               schema: { $ref: '#/components/schemas/ClientError' }
         '401': { $ref: '#/components/responses/ClientUnauthorized' }
         '413':
-          description: The profile is at a storage limit and nothing in the request was applied. code is limit_reached.
+          description: The request would take the shared item store or the Up Next list past its limit, and nothing in it was applied. code is limit_reached.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ClientError' }

@@ -146,9 +146,9 @@ def test_statistics_limits_apply_per_profile(db):
 
     sync(db, db.profile_one, 'd', statistics=day(1))
     sync(db, db.profile_two, 'd', statistics=day(2))
-    with pytest.raises(listening_sync.QuotaError):
-        sync(db, db.profile_one, 'd', statistics={'cursor': 0, 'days': [
-            {'deviceId': 'd', 'day': '2026-12-31', 'slug': SLUG, 'listened': 1}]})
+    reply = sync(db, db.profile_one, 'd', statistics={'cursor': 0, 'days': [
+        {'deviceId': 'd', 'day': '2026-12-31', 'slug': SLUG, 'listened': 1}]})
+    assert reply['statisticsRejected'] == {'days': [0]}
 
 
 def test_every_method_needs_an_explicit_profile(db):

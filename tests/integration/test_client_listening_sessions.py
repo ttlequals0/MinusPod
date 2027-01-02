@@ -163,11 +163,15 @@ def test_sync_over_the_cap_stores_and_rolls(db, device):
     assert db.get_listening_progress(SLUG, EPISODE, profile_id=db.first_profile_id())['positionSeconds'] == 33.0
 
 
-def test_lowered_limit_stops_new_sessions(db, device):
+def test_lowered_limit_stops_new_sessions_and_lists_them(db, device):
     db.set_setting('client_sessions_per_profile', '10000')
     fill(db, 10_000 + listening_sync.MAX_ITEMS + 1)
     progress = [{'slug': SLUG, 'episodeId': EPISODE, 'positionSeconds': 33.0, 'played': False, 'changedAt': NOW}]
     reply = post(device, progress=progress, sessions={'sessions': [listened('20000000-0000-4000-8000-000000000001')]})
-    assert reply.status_code == 413 and reply.get_json()['code'] == 'limit_reached'
-    assert db.get_connection().execute('SELECT COUNT(*) FROM listening_sessions').fetchone()[0] == 10_501
-    assert db.get_listening_progress(SLUG, EPISODE, profile_id=db.first_profile_id()) is None
+    assert reply.status_code == 200 and reply.get_json()['statisticsRejected'] == {'sessions': [0]}
+    assert_response_conforms('post', '/client/listening/sync', reply)
+    conn = db.get_connection()
+    assert conn.execute('SELECT COUNT(*) FROM listening_sessions').fetchone()[0] == 9_000  # the roll after the request
+    assert conn.execute("SELECT COUNT(*) FROM listening_sessions WHERE session_id = '20000000-0000-4000-8000-000000000001'"
+                        ).fetchone()[0] == 0
+    assert db.get_listening_progress(SLUG, EPISODE, profile_id=db.first_profile_id())['positionSeconds'] == 33.0

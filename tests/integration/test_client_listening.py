@@ -325,12 +325,17 @@ def test_a_full_item_store_is_413_with_nothing_applied_and_deleting_still_works(
                     ).status_code == 200
 
 
-def test_a_full_statistics_store_is_413(db, client, device):
+def test_a_full_statistics_store_saves_the_rest_and_lists_the_refused_days(db, client, device):
     db.set_setting('client_statistics_rows_per_profile', '1')
     ok = post(client, device, body(progress=[], statistics={'days': [stat_day(listened=1)]}))
-    assert ok.status_code == 200
-    more = post(client, device, body(statistics={'days': [stat_day(day='2026-12-24')]}))
-    assert more.status_code == 413 and 'full' in more.get_json()['error']
+    assert ok.status_code == 200 and 'statisticsRejected' not in ok.get_json()
+    more = post(client, device, body(statistics={'cursor': 0, 'days': [stat_day(day='2026-12-24'), stat_day(listened=5)]}))
+    assert more.status_code == 200
+    assert more.get_json()['statisticsRejected'] == {'days': [0]}
+    assert_response_conforms('post', '/client/listening/sync', more)
+    assert stored(db)['positionSeconds'] == 12.5
+    pulled = post(client, device, {'deviceId': 'tablet', 'clientTime': NOW, 'since': 0}).get_json()
+    assert [p['positionSeconds'] for p in pulled['progress']] == [12.5]
 
 
 def test_the_quota_413_names_the_store_and_is_not_the_body_size_error(db, client, device):

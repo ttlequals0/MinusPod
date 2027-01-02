@@ -32,8 +32,8 @@ def item(number=0, position=10.0, at=NOW, **extra):
 
 
 def sync(db, device='device-a', progress=(), since=0, client_time=NOW, up_next=None, now=NOW, statistics=None,
-         items=None):
-    body = {'deviceId': device, 'clientTime': client_time, 'since': since, 'progress': list(progress)}
+         items=None, pull=True):
+    body = {'deviceId': device, 'clientTime': client_time, 'since': since, 'progress': list(progress), 'pull': pull}
     if up_next is not None:
         body['upNext'] = up_next
     if statistics is not None:
@@ -830,14 +830,17 @@ def test_item_byte_quota_rejects_growth_but_allows_shrinking_while_over(db, monk
     sync(db, items=batch(0, shared(ident='b', value='y')))
 
 
-def test_statistics_row_quota_rejects_new_days_but_allows_updates(db, monkeypatch):
+def test_statistics_row_quota_refuses_new_days_lists_them_and_saves_the_rest(db, monkeypatch):
     db.set_setting('client_statistics_rows_per_profile', '1')
-    sync(db, statistics=stats(0, day(listened=5)))
-    with pytest.raises(listening_sync.QuotaError):
-        sync(db, progress=[item(0)], statistics=stats(0, day(date='2026-12-24', listened=1)))
-    assert plain_row_count(db, 'listening_progress') == 0
-    sync(db, statistics=stats(0, day(listened=9)))
+    assert 'statisticsRejected' not in sync(db, statistics=stats(0, day(listened=5)))
+    reply = sync(db, progress=[item(0)], statistics=stats(
+        0, day(date='2026-12-24', listened=1), day(listened=9), day(date='2026-12-23', listened=1)))
+    assert reply['statisticsRejected'] == {'days': [0, 2]}
+    assert plain_row_count(db, 'listening_progress') == 1
     assert db.get_connection().execute('SELECT listened FROM listening_statistics').fetchone()[0] == 9
+    assert plain_row_count(db, 'listening_statistics') == 1
+    assert sync(db, statistics=stats(0, day(date='2026-12-24', listened=1)), pull=False)['statisticsRejected'] == {'days': [0]}
+    assert 'statisticsRejected' not in sync(db, statistics=stats(0, day(listened=10)))
 
 
 def test_item_total_row_quota_counts_tombstones_and_refuses_only_new_keys(db, monkeypatch):
