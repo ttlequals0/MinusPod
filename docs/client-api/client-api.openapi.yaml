@@ -1699,7 +1699,7 @@ components:
 
   headers:
     MediaVersion:
-      description: The media version that this audio, transcript, or chapter response belongs to. Sent on the feed routes. A response that does not originate from the server may omit it, and a client then uses mediaVersion from the playback object.
+      description: The media version that this audio, transcript, or chapter response belongs to. The header name is `X-MinusPod-Media-Version`. Sent on the feed routes. A response that does not originate from the server may omit it, and a client then uses mediaVersion from the playback object.
       schema: { type: integer, minimum: 0 }
 
   responses:

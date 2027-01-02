@@ -22,7 +22,7 @@ def episode_version_suffix(version: int | None) -> str:
 
 
 # Names the media version of an audio, transcript or chapters response.
-MEDIA_VERSION_HEADER = 'Media-Version'
+MEDIA_VERSION_HEADER = 'X-MinusPod-Media-Version'
 _VERSION_SUFFIX_RE = re.compile(r'-v(\d+)\.mp3$')
 
 

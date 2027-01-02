@@ -21895,7 +21895,7 @@ components:
         mediaVersion:
           type: [integer, 'null']
           minimum: 0
-          description: The version of the published cut as stored, or null when there is none. The audio, transcript and chapter responses of the feed routes state the same number in the Media-Version header.
+          description: The version of the published cut as stored, or null when there is none. The audio, transcript and chapter responses of the feed routes state the same number in the X-MinusPod-Media-Version header.
         adsRemoved:
           type: integer
           description: Rendered cuts in the output audio. Markers merged into one cut count once.
@@ -28788,7 +28788,7 @@ components:
         type: integer
         minimum: 1
     MediaVersion:
-      description: The Media-Version header. The media version that this audio, transcript, or chapter response belongs to. Sent on the feed routes. A response that does not originate from the server may omit it, and a client then uses mediaVersion from the playback object.
+      description: The X-MinusPod-Media-Version header. The media version that this audio, transcript, or chapter response belongs to. Sent on the feed routes. A response that does not originate from the server may omit it, and a client then uses mediaVersion from the playback object.
       schema: { type: integer, minimum: 0 }
 
   responses:
