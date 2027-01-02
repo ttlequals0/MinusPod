@@ -8,6 +8,37 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [Unreleased]
+
+### Breaking
+
+- The four 2.x listening routes are removed with no alias: `POST /api/v1/listening/sync`, `GET /api/v1/listening/up-next`, `DELETE /api/v1/listening`, and `GET /api/v1/feeds/{slug}/episodes/{episode_id}/listening`. The `listening` field of episode detail is removed too (#1318).
+- Listening sync now requires a paired device. An existing sync client cannot sync again until it is paired, and an API token no longer works for sync.
+- The web player no longer records listening on the server. It retains its resume position in the browser only.
+- The listening data of a single feed can no longer be cleared. Clearing removes everything for one profile.
+- A database that 3.0 has migrated cannot be opened by 2.x. To return to 2.x, restore the snapshot that the first 3.0 start took.
+
+### Upgrade
+
+- Back up the database before the first start on 3.0. The first start takes a snapshot named `pre-3.0-migration-<timestamp>-<pid>-<id>.db` in the `backups` folder of the data directory before it rebuilds the listening tables.
+- Existing listening data moves to the first profile, `owner`.
+- If the migration fails, nothing is changed and the server does not start. The log names the snapshot file.
+
+### Added
+
+- Profiles separate listening data. Each profile has its own playback positions, Up Next list, statistics, and shared items. A server has one profile, `owner`, until more are created.
+- A device pairs with a code. A profile's owner creates the code with a 6-digit PIN and a QR token. The code expires after 10 minutes by default, and a profile has a single live code.
+- A paired device receives a device token that is displayed once, is stored hashed, and is required on the client path even if the instance has no password.
+- Settings > Device Management includes profiles, devices, and pairing. It also includes the server name, the address list, and eight limits: four for devices and pairing, and four for listening data.
+- The client API under `/api/v1/client`: ping, pairing claim, devices, capabilities, listening sync, and Up Next. The routes are listed in `openapi.yaml`, and the contract version is 1.
+- `MINUSPOD_CLIENT_PORT` is an optional third port for listening apps. It serves the feed routes and the client path, and everything else on it returns an empty 404. The client path is not served via Culvert.
+- Up Next can be changed with `edits` (`add`, `remove`, `move`, and `clear`) as well as replaced whole. The list is limited to 500 entries.
+- Items in listening sync have a `schema` number that the app defines. The server stores it unchanged.
+- Deletion markers are removed after the retention period, 30 days by default (`eventRetentionDays`). A device whose cursor is older than a removed marker receives `resync: true` and replaces its local copy.
+- The configuration export stores listening data for each profile. A 2.x export still imports, and its listening data goes to the first profile.
+- **Clear profile listening data** in Settings > Data and security > Data management clears one profile's data after prompting for a profile. Its paired apps learn of this on their next sync.
+- **Clear web player positions** in the same place removes the resume positions that the web player saved in the browser. It changes nothing on the server.
+
 ## [2.107.7] - 2027-01-01
 
 ### Added
