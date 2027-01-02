@@ -5,6 +5,8 @@ import uuid
 from itertools import chain
 
 from listening_position import convert_progress, to_original
+from listening_rollup import remove_show_from_archive
+from utils.source_guid import show_key
 from utils.time import parse_applied_cuts
 
 logger = logging.getLogger('podcast.database')
@@ -553,7 +555,8 @@ class ListeningMixin:
                 'items': self.listening_up_next_items(conn, profile_id=profile_id)}
 
     def listening_clear(self, now_ms: int, slug: str | None = None, *, profile_id: int) -> int:
-        """Tombstone stored progress (and empty Up next when no slug is given); return entries cleared."""
+        """Tombstone stored progress and remove the listening data of the profile or, with a slug, of one feed; return entries cleared."""
+        archive_key = None
         with self.transaction(immediate=True) as conn:
             live = conn.execute(
                 "SELECT podcast_id, episode_id, changed_at FROM listening_progress WHERE profile_id = ? AND deleted = 0 "
@@ -573,8 +576,43 @@ class ListeningMixin:
                 # clients that still hold this data learn of it from the new library id
                 conn.execute("DELETE FROM listening_statistics WHERE profile_id = ?", (profile_id,))
                 conn.execute("DELETE FROM listening_items WHERE profile_id = ?", (profile_id,))
+                for table in ('listening_session_parts', 'listening_sessions', 'listening_rollups',
+                              'listening_rolled_ids', 'listening_wraps'):
+                    conn.execute(f"DELETE FROM {table} WHERE profile_id = ?", (profile_id,))  # noqa: S608
+                # Counters count again until the profile sends a session.
+                conn.execute("INSERT INTO listening_totals (profile_id, stats_version) VALUES (?, 1) "
+                             "ON CONFLICT(profile_id) DO UPDATE SET counters_closed = 0, stats_version = stats_version + 1",
+                             (profile_id,))
                 self.listening_set_library_id(conn, uuid.uuid4().hex, profile_id=profile_id)
+            else:
+                archive_key = self._listening_clear_show(conn, slug, profile_id)
+        if slug is None:
+            self.listening_remove_archive(profile_id, 'a clear')
+        else:
+            try:
+                remove_show_from_archive(self.data_dir, profile_id, archive_key)
+            except Exception:
+                logger.warning('Could not remove a feed from the session archive files of profile %s', profile_id,
+                               exc_info=True)
         return len(live)
+
+    def _listening_clear_show(self, conn, slug: str, profile_id: int) -> str:
+        """Remove one feed's sessions, parts and rollup rows; their ids are kept so a device upload stays ignored."""
+        podcast = conn.execute("SELECT source_guid, source_url FROM podcasts WHERE slug = ?", (slug,)).fetchone()
+        key = (show_key(dict(podcast)) if podcast else None) or slug
+        mine = "profile_id = ? AND (show_key = ? OR slug = ?)"
+        args = (profile_id, key, slug)
+        conn.execute(
+            "INSERT OR IGNORE INTO listening_rolled_ids (profile_id, session_id) "  # noqa: S608
+            f"SELECT profile_id, session_id FROM listening_sessions WHERE {mine}", args)
+        conn.execute(
+            "DELETE FROM listening_session_parts WHERE profile_id = ? AND session_id IN "  # noqa: S608
+            f"(SELECT session_id FROM listening_sessions WHERE {mine})", (profile_id, *args))
+        conn.execute(f"DELETE FROM listening_sessions WHERE {mine}", args)  # noqa: S608
+        conn.execute("DELETE FROM listening_rollups WHERE profile_id = ? AND show_key = ?", (profile_id, key))
+        conn.execute("INSERT INTO listening_totals (profile_id, stats_version) VALUES (?, 1) "
+                     "ON CONFLICT(profile_id) DO UPDATE SET stats_version = stats_version + 1", (profile_id,))
+        return key
 
     @staticmethod
     def listening_purge_horizons(conn, *, profile_id: int) -> tuple[int, int]:

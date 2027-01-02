@@ -96,9 +96,28 @@ def remove_show_from_archive(data_dir: Path, profile_id: int, show_key: str) -> 
     return removed
 
 
-def remove_archive(data_dir: Path, profile_id: int) -> None:
-    """Delete every archive file of the profile."""
-    shutil.rmtree(archive_dir(data_dir, profile_id), ignore_errors=True)
+def remove_archive(data_dir: Path, profile_id: int) -> bool:
+    """Delete every archive file of the profile; True when something could not be removed."""
+    failures: list[str] = []
+
+    def note(_function, _path, error):
+        if not isinstance(error, FileNotFoundError):
+            failures.append(type(error).__name__)
+
+    shutil.rmtree(archive_dir(data_dir, profile_id), onexc=note)
+    if failures:
+        logger.warning('Could not remove every session archive file of profile %s (%s)', profile_id,
+                       ', '.join(sorted(set(failures))))
+    return bool(failures)
+
+
+def _discard(path: Path) -> None:
+    """Delete an archive file that no database change backs, and its folder when that is empty."""
+    path.unlink(missing_ok=True)
+    try:
+        path.parent.rmdir()
+    except OSError:
+        pass  # other archive files remain
 
 
 def roll_up_if_needed(db, profile_id: int) -> int:
@@ -116,9 +135,15 @@ def roll_up_if_needed(db, profile_id: int) -> int:
             rows = db.listening_oldest_sessions(conn, min(count - target, ROLLUP_BATCH_MAX), profile_id=profile_id)
             if not rows:
                 break
-            archive_sessions(db.data_dir, profile, rows)
+            path = archive_sessions(db.data_dir, profile, rows)
+            ids = [r['session_id'] for r in rows]
             with db.transaction(immediate=True) as tx:
-                done = db.listening_roll_up(tx, [r['session_id'] for r in rows], profile_id=profile_id)
+                # Rows missing now mean a clear or erase came first: the file holds data that was removed.
+                stale = db.listening_stored_session_count(tx, ids, profile_id=profile_id) != len(ids)
+                done = 0 if stale else db.listening_roll_up(tx, ids, profile_id=profile_id)
+            if stale:
+                _discard(path)
+                break
             rolled += done
             count = db.listening_session_count(conn, profile_id=profile_id)
             if not done:

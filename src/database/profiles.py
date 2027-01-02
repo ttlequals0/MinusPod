@@ -110,6 +110,7 @@ class ProfileMixin:
             conn.execute("DELETE FROM client_processing_requests WHERE profile_id = ?", (profile_id,))
             conn.execute("DELETE FROM device_tokens WHERE profile_id = ?", (profile_id,))
             conn.execute("DELETE FROM profiles WHERE id = ?", (profile_id,))
+        self.listening_remove_archive(profile_id, 'the profile was deleted')
         return True
 
     def erase_profile_data(self, profile_id: int) -> bool:
@@ -124,6 +125,7 @@ class ProfileMixin:
             conn.execute(
                 "UPDATE profiles SET listening_library_id = ?, listening_purged_seq = ?, listening_items_purged_seq = ? "
                 "WHERE id = ?", (uuid.uuid4().hex, horizon, horizon, profile_id))
+        self.listening_remove_archive(profile_id, 'an erase')
         return True
 
     def first_profile_id(self, conn=None) -> int:

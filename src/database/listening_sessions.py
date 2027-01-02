@@ -1,12 +1,16 @@
 """Listening sessions that playback clients upload: storage, idempotency and the sync page."""
+import logging
 import sqlite3
 import uuid
 from itertools import chain
 
 from database.listening import CHUNK, _chunks, _pairs_sql
+from listening_rollup import remove_archive
 from listening_sessions import session_amounts, session_parts
 from listening_time import day_bit, month_of
 from utils.source_guid import show_key
+
+logger = logging.getLogger('podcast.database')
 
 _SESSION_COLUMNS = (
     'profile_id', 'session_id', 'seq', 'device_id', 'slug', 'show_key', 'episode_id', 'show_title', 'episode_title',
@@ -60,6 +64,22 @@ class ListeningSessionMixin:
                     [profile_id, *chunk])
                 known.update(r[0] for r in rows)
         return known
+
+    @staticmethod
+    def listening_stored_session_count(conn, ids: list[str], *, profile_id: int) -> int:
+        """How many of the ids are stored sessions of the profile."""
+        found = 0
+        for chunk in _chunks(ids, 2 * CHUNK):
+            found += conn.execute(
+                "SELECT COUNT(*) FROM listening_sessions "  # noqa: S608
+                f"WHERE profile_id = ? AND session_id IN ({', '.join('?' * len(chunk))})",
+                [profile_id, *chunk]).fetchone()[0]
+        return found
+
+    def listening_remove_archive(self, profile_id: int, action: str) -> None:
+        """Remove the profile's archive files after a committed change; a file left behind is logged, never raised."""
+        if remove_archive(self.data_dir, profile_id):
+            logger.warning('Session archive files of profile %s were left behind after %s', profile_id, action)
 
     @staticmethod
     def listening_session_count(conn, *, profile_id: int) -> int:

@@ -529,7 +529,7 @@ def sync(db, req: dict, now_ms: int, *, profile_id: int) -> dict:
                 conn, stats['cursor'], device_id, floor, PAGE_SIZE, profile_id=profile_id)
         if sent_sessions is not None:
             response['sessions'] = db.listening_sessions_page(
-                conn, sent_sessions['cursor'], device_id, floor, PAGE_SIZE, profile_id=profile_id)
+                conn, 0 if resync else sent_sessions['cursor'], device_id, floor, PAGE_SIZE, profile_id=profile_id)
         if shared is not None:
             page = db.listening_items_page(
                 conn, items_cursor, device_id, floor, PAGE_SIZE, PAGE_VALUE_BYTES, profile_id=profile_id)
