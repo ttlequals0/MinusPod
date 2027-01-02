@@ -194,6 +194,16 @@ def _stale_base_cache(db, direct):
     feeds_mod.invalidate_feed_cache()
 
 
+@pytest.mark.parametrize('direct', [True, False], ids=['direct', 'standard'])
+def test_a_mismatch_that_cannot_heal_fetches_at_most_once_in_the_hold_window(db, direct):
+    _stale_base_cache(db, direct)
+    with app.test_client() as client, patch('main_app.feeds.refresh_rss_feed') as refresh:
+        for _ in range(10):
+            assert client.get(f'/{SLUG}?key={GLOBAL_KEY}').status_code == 200
+            db.update_podcast(SLUG, last_refresh_attempt_at=utc_now_iso())
+    assert refresh.call_count <= 1
+
+
 def test_a_feed_in_step_with_its_marker_never_fetches(db):
     _render(db, _rss('https://cdn.example.com/a.mp3'), direct=True)
     with app.test_client() as client, patch('main_app.feeds.refresh_rss_feed') as refresh:
@@ -207,3 +217,12 @@ def test_a_real_base_change_still_heals_on_the_first_request(db):
     with app.test_client() as client, patch('main_app.feeds.refresh_rss_feed') as refresh:
         client.get(f'/{SLUG}?key={GLOBAL_KEY}')
     assert refresh.call_count == 1 and refresh.call_args.kwargs['force'] is True
+
+
+def test_a_failing_refresh_under_a_hold_is_not_retried(db):
+    _stale_base_cache(db, False)
+    db.update_podcast(SLUG, retry_after_until=(utc_now() + timedelta(hours=1)).strftime('%Y-%m-%dT%H:%M:%SZ'))
+    with app.test_client() as client, patch('main_app.feeds.refresh_rss_feed') as refresh:
+        for _ in range(5):
+            client.get(f'/{SLUG}?key={GLOBAL_KEY}')
+    refresh.assert_not_called()

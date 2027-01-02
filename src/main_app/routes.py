@@ -221,6 +221,17 @@ def _on_remote_address(rss: str, cached_base: str | None) -> str:
     return rewrite_feed_links(strip_render_marker(rss), cached_base or get_base_url(), _remote_address_or_503())
 
 
+REPAIR_MIN_GAP_SECONDS = 60
+
+
+def _repair_allowed(slug: str, last_attempt: str | None) -> bool:
+    """False while the feed's refresh hold is active or its last refresh attempt is newer than the minimum gap."""
+    if db.get_refresh_hold_until(slug):
+        return False
+    attempted = parse_iso_utc(last_attempt)
+    return attempted is None or (datetime.now(timezone.utc) - attempted).total_seconds() >= REPAIR_MIN_GAP_SECONDS
+
+
 def _personalize_rss_for_key(cached_rss: str) -> str:
     """Re-key the cached feed's MinusPod links with the request's subscriber or device key; 503 if the global key would remain."""
     supplied = request.args.get('key') or ''
@@ -946,6 +957,8 @@ def register_routes(app):
             force_refresh = True  # No cache, must get full content (can't use 304)
             feed_logger.info(f"[{slug}] No RSS cache, refreshing")
         else:
+            # Repairs re-render from the upstream feed, so each one waits out the refresh hold and a
+            # minimum gap after the last attempt: a mismatch a refresh cannot fix never fetches per request.
             repair = None
             cached_base = extract_cached_base_url(cached_rss)
             if extract_cached_render_version(cached_rss) != RSS_RENDER_VERSION:
@@ -958,10 +971,12 @@ def register_routes(app):
             elif extract_cached_feed_key_id(cached_rss) != feed_key_id(active_feed_key(db)):
                 # An enable, disable or rotation of the feed auth key.
                 repair = "feed-auth key state mismatch"
-            if repair:
+            if repair and _repair_allowed(slug, last_attempt):
                 should_refresh = True
                 force_refresh = True
                 feed_logger.info(f"[{slug}] cached RSS {repair}, forcing refresh")
+            elif repair:
+                feed_logger.debug(f"[{slug}] cached RSS {repair}; repair waits for the refresh hold")
         if not should_refresh and (last_checked or last_attempt):
             checked_at = parse_iso_utc(last_checked)
             if last_checked and checked_at is None:
