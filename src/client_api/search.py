@@ -19,8 +19,9 @@ from utils.transcript_position import first_match_seconds
 PERSON_SCAN_LIMIT = 500
 MAX_NAME_LENGTH = 200
 MAX_QUERY_LENGTH = 200
-# Transcript hits whose stored transcript one request reads to find the position.
+# Transcript hits one request returns, and how many of those it reads the stored transcript of to find a position.
 TRANSCRIPT_HIT_LIMIT = 25
+POSITION_LIMIT = 10
 
 
 def _person_matches(persons: list[dict], name: str | None, href: str | None) -> bool:
@@ -43,32 +44,29 @@ def get_person_episodes():
         return error
     profile_id = g.client_profile['id']
     candidates = db.get_followed_person_candidates(profile_id, PERSON_SCAN_LIMIT, after)
-    rows = db.get_client_episodes_by_row_ids([c['id'] for c in candidates])
     wanted = name.casefold() if name else None
     matched, cursor = [], None
     for candidate in candidates:
-        row = rows.get(candidate['id'])
-        if row is None or not _person_matches(item_persons(row.get('item_extras')), wanted, href):
+        if not _person_matches(item_persons(candidate['item_extras']), wanted, href):
             continue
-        matched.append(row)
+        matched.append(candidate['id'])
         if len(matched) == limit:
             cursor = encode_cursor(candidate['sort_key'], candidate['id'])
             break
     else:
         if len(candidates) == PERSON_SCAN_LIMIT:
             cursor = encode_cursor(candidates[-1]['sort_key'], candidates[-1]['id'])
-    episodes = client_episodes(db, matched)
+    rows = db.get_client_episodes_by_row_ids(matched)
+    episodes = client_episodes(db, [rows[i] for i in matched if i in rows])
     return json_response({'episodes': episodes, 'nextCursor': cursor})
 
 
-def _position(row: dict, stored: tuple[str, str | None] | None, query: str) -> float | None:
+def _position(row: dict, text: str, cuts_json: str | None, query: str) -> float | None:
     """Where the query is first spoken, in seconds on the cut the episode has now; None without a timed match."""
-    if stored is None:
-        return None
-    original = first_match_seconds(stored[0], query)
+    original = first_match_seconds(text, query)
     if original is None:
         return None
-    cuts = parse_applied_cuts(stored[1]) if row.get('processed_file') else None
+    cuts = parse_applied_cuts(cuts_json) if row.get('processed_file') else None
     return max(0.0, to_cut(original, cuts or []))
 
 
@@ -88,15 +86,18 @@ def search_library():
     hits = [('episode', h) for h in titles] + [('transcript', h) for h in spoken]
     hits = hits[:limit]
     rows = db.get_client_episodes_by_row_ids([h['row_id'] for _, h in hits])
-    stored = db.get_transcripts_for_positions([h['row_id'] for kind, h in hits if kind == 'transcript'])
     hits = [(kind, h) for kind, h in hits if h['row_id'] in rows]
+    positions = {}
+    spoken_ids = list(dict.fromkeys(h['row_id'] for kind, h in hits if kind == 'transcript'))[:POSITION_LIMIT]
+    for row_id, text, cuts in db.iter_transcripts_for_positions(spoken_ids):
+        positions[row_id] = _position(rows[row_id], text, cuts, query)
     episodes = client_episodes(db, [rows[h['row_id']] for _, h in hits])
     out = []
     for (kind, hit), episode in zip(hits, episodes, strict=True):
         row = rows[hit['row_id']]
         item = {'type': kind, 'episode': episode, 'snippet': hit['snippet']}
         if kind == 'transcript':
-            position = _position(row, stored.get(hit['row_id']), query)
+            position = positions.get(hit['row_id'])
             if position is not None:
                 item['positionSeconds'] = position
                 version = media_version(row)

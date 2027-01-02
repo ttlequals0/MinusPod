@@ -15,13 +15,13 @@ TRANSCRIPT_READ_CHARS = 2_000_000
 
 class ClientDiscoveryMixin:
     def get_followed_person_candidates(self, profile_id: int, limit: int, after: tuple[str, int] | None = None) -> list[dict]:
-        """(id, sort key) of the newest episodes of the followed shows that carry a podcast:person tag, after the previous page's last row."""
+        """(id, sort key, stored extras) of the newest episodes of the followed shows that carry a podcast:person tag, after the previous page's last row."""
         where, params = '', [profile_id]
         if after is not None:
             where = f"AND ({_SORT_KEY}, e.id) < (?, ?)"
             params += list(after)
         rows = self.get_connection().execute(
-            f"SELECT e.id, {_SORT_KEY} AS sort_key "  # noqa: S608
+            f"SELECT e.id, {_SORT_KEY} AS sort_key, e.item_extras "  # noqa: S608
             "FROM episodes e JOIN profile_follows f ON f.podcast_id = e.podcast_id AND f.profile_id = ? "
             f"WHERE e.item_extras LIKE '%podcast:person%' {where} ORDER BY {_SORT_KEY} DESC, e.id DESC LIMIT ?", [*params, limit])
         return [dict(r) for r in rows]
@@ -64,13 +64,16 @@ class ClientDiscoveryMixin:
             out.append({'row_id': row['row_id'], 'snippet': text.replace(_HL_OPEN, '').replace(_HL_CLOSE, '')})
         return out
 
-    def get_transcripts_for_positions(self, row_ids: list[int]) -> dict[int, tuple[str, str | None]]:
-        """(original transcript text, applied cuts JSON) by episodes.id; an episode with no transcript is absent."""
-        found: dict[int, tuple[str, str | None]] = {}
+    def iter_transcripts_for_positions(self, row_ids: list[int]):
+        """Yield (episodes.id, original transcript text, applied cuts JSON) one episode at a time, so one transcript is held at once.
+
+        An episode with no transcript is skipped. The caller reads no other query until the iteration ends.
+        """
         for chunk in chunked(list(dict.fromkeys(row_ids))):
             rows = self.get_connection().execute(
                 "SELECT e.id, substr(COALESCE(ed.original_transcript_text, ed.transcript_text), 1, ?) AS text, "  # noqa: S608
                 "ed.applied_cuts_json FROM episodes e JOIN episode_details ed ON ed.episode_id = e.id "
                 f"WHERE e.id IN ({','.join('?' * len(chunk))})", [TRANSCRIPT_READ_CHARS, *chunk])
-            found.update({r['id']: (r['text'], r['applied_cuts_json']) for r in rows if r['text']})
-        return found
+            for r in rows:
+                if r['text']:
+                    yield r['id'], r['text'], r['applied_cuts_json']

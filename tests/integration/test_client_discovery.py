@@ -20,7 +20,7 @@ import lookup_cache  # noqa: E402
 import main_app.feeds as feeds_mod  # noqa: E402
 from api import limiter  # noqa: E402
 from api.podcast_search import DirectorySearchError  # noqa: E402
-from client_api import charts, preview as preview_mod  # noqa: E402
+from client_api import charts, preview as preview_mod, search as search_mod  # noqa: E402
 from client_api.feed_add import CATEGORY_TEXT  # noqa: E402
 from utils.safe_http import URLTrust  # noqa: E402
 from utils.source_guid import derived_guid  # noqa: E402
@@ -862,6 +862,28 @@ def test_a_search_makes_a_fixed_number_of_queries_and_reads_the_transcripts_in_o
     large = grow('b', 8, 15)
     assert len(large) == len(small)
     assert sum('original_transcript_text' in sql for sql in large) == sum('original_transcript_text' in sql for sql in small) == 1
+
+
+def test_only_the_first_transcript_hits_get_a_position_and_each_transcript_is_read_alone(client, db, device, library, monkeypatch):
+    seed_feed(db, 'many-show', follow_for=library)
+    for n in range(30):
+        seed_episode(db, 'many-show', f'eeeeeeee{n:03x}', f'2026-02-{n % 28 + 1:02d}T00:00:00Z', title=f'Episode {n}')
+        seed_transcript(db, 'many-show', f'eeeeeeee{n:03x}', timed((5, 'the harbour lighthouse')))
+    asked, yielded = [], [0]
+    real = type(db).iter_transcripts_for_positions
+
+    def counting(self, row_ids):
+        asked.append(len(list(row_ids)))
+        for item in real(self, row_ids):
+            yielded[0] += 1
+            yield item
+
+    monkeypatch.setattr(type(db), 'iter_transcripts_for_positions', counting)
+    hits = search_get(client, device, 'q=lighthouse&limit=200').get_json()['hits']
+    hits = [h for h in hits if h['type'] == 'transcript']
+    assert len(hits) == search_mod.TRANSCRIPT_HIT_LIMIT == 25
+    assert asked == [search_mod.POSITION_LIMIT] and yielded[0] == search_mod.POSITION_LIMIT == 10
+    assert sum('positionSeconds' in h for h in hits) == 10 and all('positionSeconds' in h for h in hits[:10])
 
 
 def test_a_search_counts_toward_the_search_allowance(client, db, device, library):

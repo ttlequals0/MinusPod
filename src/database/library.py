@@ -1,5 +1,6 @@
 """Readers and ledgers behind the client library: the daily allowance of new feeds, the latest episodes, and batched lookups."""
 from datetime import date, timedelta
+from functools import lru_cache
 
 from database.client_requests import local_day
 from database.playback import _PAIR_CHUNK, _SORT_KEY, PREFERRED_FEED_ORDER, _pairs
@@ -95,13 +96,14 @@ class LibraryMixin:
     def get_podcast_rows_by_addresses(self, urls) -> dict[str, dict]:
         """{derived key of the address: preferred podcast row} for the addresses given, equal after host, port and fragment are normalised."""
         wanted = {derived_guid(u) for u in urls if u}
-        found: dict[str, dict] = {}
+        chosen: dict[str, int] = {}
         for row in self.get_connection().execute(
-                f"SELECT * FROM podcasts WHERE source_url != '' ORDER BY {PREFERRED_FEED_ORDER}"):  # noqa: S608
-            shown = derived_guid(row['source_url'])
+                f"SELECT id, source_url FROM podcasts WHERE source_url != '' ORDER BY {PREFERRED_FEED_ORDER}"):  # noqa: S608
+            shown = _derived(row['source_url'])
             if shown in wanted:
-                found.setdefault(shown, dict(row))
-        return found
+                chosen.setdefault(shown, row['id'])
+        rows = self.get_podcast_rows_by_ids(list(chosen.values()))
+        return {shown: rows[pid] for shown, pid in chosen.items() if pid in rows}
 
     def get_client_episodes_by_enclosures(self, pairs: list[tuple[int, str]]) -> dict[tuple[int, str], dict]:
         """Episode rows by (podcast_id, enclosure url); the newest episode wins an address kept by two."""
@@ -113,6 +115,12 @@ class LibraryMixin:
                 [value for pair in chunk for value in pair])
             found.update({(r['podcast_id'], r['original_url']): dict(r) for r in rows})
         return found
+
+
+@lru_cache(maxsize=8192)
+def _derived(url: str) -> str | None:
+    """derived_guid of a stored address, remembered: the normalisation is pure and the scan reads every feed."""
+    return derived_guid(url)
 
 
 def _week_before(day: str) -> str:
