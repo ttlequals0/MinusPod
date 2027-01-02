@@ -526,6 +526,11 @@ paths:
                   requestsRemainingToday: { type: integer, minimum: 0 }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '404':
+          description: An episode or show in the request is unknown. code is unknown_episode or unknown_show.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientError' }
         '429':
           description: The profile reached its daily request limit. code is daily_request_limit, and resetAt states when the count resets.
           content:
