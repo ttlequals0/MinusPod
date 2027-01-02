@@ -23,6 +23,7 @@ Layered defenses:
 
 from __future__ import annotations
 
+import contextlib
 import contextvars
 import enum
 import logging
@@ -220,9 +221,24 @@ def _validate_for_tier(url: str, trust: URLTrust, private_hosts=None) -> None:
         validate_url(url)
 
 
+_strict_feed_trust: contextvars.ContextVar[bool] = contextvars.ContextVar('_strict_feed_trust', default=False)
+
+
+@contextlib.contextmanager
+def strict_feed_trust():
+    """Within the block, feed_trust() is the public-only tier whatever the operator allowed, for addresses a device supplies."""
+    token = _strict_feed_trust.set(True)
+    try:
+        yield
+    finally:
+        _strict_feed_trust.reset(token)
+
+
 def feed_trust() -> URLTrust:
     """SSRF tier for feed URLs: strict by default, MINUSPOD_ALLOW_PRIVATE_FEED_HOSTS opens all,
     MINUSPOD_PRIVATE_FEED_HOSTS only the listed hosts and ranges."""
+    if _strict_feed_trust.get():
+        return URLTrust.FEED_CONTENT
     opt_in = os.environ.get('MINUSPOD_ALLOW_PRIVATE_FEED_HOSTS', '').strip().lower()
     if opt_in in ('1', 'true', 'yes', 'on'):
         return URLTrust.OPERATOR_CONFIGURED

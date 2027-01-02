@@ -2,7 +2,9 @@
 import logging
 import threading
 import time
+from datetime import datetime
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 from werkzeug.security import generate_password_hash
@@ -19,6 +21,9 @@ import rss_parser  # noqa: E402
 from api import limiter  # noqa: E402
 from client_api import feed_add  # noqa: E402
 from main_app import app  # noqa: E402
+from database.client_requests import next_reset  # noqa: E402
+from database.settings import instance_zone  # noqa: E402
+from utils.safe_http import URLTrust, feed_trust, strict_feed_trust, validate_feed_source_url  # noqa: E402
 from utils.source_guid import derived_guid  # noqa: E402
 
 PW = 'correct-password-123456'
@@ -79,7 +84,7 @@ def db():
     conn.commit()
     d.set_setting('app_password', generate_password_hash(PW, method='scrypt'))
     d.set_setting('feed_auth_enabled', 'false', is_default=False)
-    d.set_setting('client_new_feeds_per_profile_per_day', '50', is_default=False)
+    d.set_setting('client_new_feeds_per_day', '50', is_default=False)
     d.set_setting('client_device_can_add_show', 'true', is_default=False)
     feeds_mod.invalidate_feed_cache()
     app.config['TESTING'] = True
@@ -414,7 +419,7 @@ def test_minuspod_on_a_direct_feed_is_refused_when_the_setting_is_off(client, db
 # --- the daily allowance -----------------------------------------------------------
 
 def test_the_daily_allowance_blocks_a_new_feed_before_any_fetch(client, db, device, web):
-    db.set_setting('client_new_feeds_per_profile_per_day', '1', is_default=False)
+    db.set_setting('client_new_feeds_per_day', '1', is_default=False)
     urls = [f'https://example.com/cap-{n}.xml' for n in range(2)]
     for url in urls:
         web.feeds[url] = feed_xml(f'Cap {url[-5]}')
@@ -428,7 +433,7 @@ def test_the_daily_allowance_blocks_a_new_feed_before_any_fetch(client, db, devi
 
 
 def test_a_show_the_server_has_never_counts_against_the_allowance(client, db, device, web):
-    db.set_setting('client_new_feeds_per_profile_per_day', '1', is_default=False)
+    db.set_setting('client_new_feeds_per_day', '1', is_default=False)
     for n in range(3):
         seed_feed(db, f'have-{n}', guid=f'30303030-3030-4303-8303-30303030300{n}')
         assert put_show(client, f'30303030-3030-4303-8303-30303030300{n}', device()).status_code == 200
@@ -443,7 +448,7 @@ def test_a_failed_fetch_gives_the_count_back(client, db, device, web):
 
 
 def test_concurrent_follows_of_new_feeds_never_pass_the_allowance(db, device, web):
-    db.set_setting('client_new_feeds_per_profile_per_day', '3', is_default=False)
+    db.set_setting('client_new_feeds_per_day', '3', is_default=False)
     headers = device()
     urls = [f'https://example.com/race-{n}.xml' for n in range(8)]
     for n, url in enumerate(urls):
@@ -582,7 +587,7 @@ def test_two_addresses_of_one_show_in_a_match_end_as_one_feed(client, db, device
 
 
 def test_the_first_match_is_exempt_from_the_allowance_and_the_next_one_counts(client, db, device, web):
-    db.set_setting('client_new_feeds_per_profile_per_day', '1', is_default=False)
+    db.set_setting('client_new_feeds_per_day', '1', is_default=False)
     urls = [f'https://example.com/first-{n}.xml' for n in range(5)]
     for n, url in enumerate(urls):
         web.feeds[url] = feed_xml(f'First {n}')
@@ -776,3 +781,89 @@ def test_resolve_limits_and_query_count(client, db, device):
     many = count_selects(db, lambda: _resolve(client, headers, owner_feeds))
     assert many == few
     assert all(r['found'] for r in _resolve(client, headers, owner_feeds).get_json()['results'])
+
+
+# --- trust of an address a device supplies ---------------------------------------------------
+
+PRIVATE_URL = 'http://10.0.0.5/feed.xml'
+
+
+@pytest.fixture
+def operator_allows_private_hosts(monkeypatch):
+    monkeypatch.setenv('MINUSPOD_ALLOW_PRIVATE_FEED_HOSTS', 'true')
+
+
+def test_a_device_gets_the_public_tier_while_the_admin_add_keeps_the_operators(client, db, device, monkeypatch,
+                                                                              operator_allows_private_hosts):
+    fetched = []
+    monkeypatch.setattr(rss_parser.RSSParser, 'fetch_feed_conditional', lambda *a, **k: fetched.append(a) or (None, None, None))
+    assert feed_trust() is URLTrust.OPERATOR_CONFIGURED and validate_feed_source_url(PRIVATE_URL) == PRIVATE_URL
+    with strict_feed_trust():
+        assert feed_trust() is URLTrust.FEED_CONTENT
+    assert feed_trust() is URLTrust.OPERATOR_CONFIGURED
+    with patch('socket.create_connection') as connect:
+        put = put_show(client, '31313131-3131-4313-8313-313131313131', device(), feedUrl=PRIVATE_URL)
+        match = client.post(f'{BASE}/library/match', json={'shows': [{'feedUrl': PRIVATE_URL}]}, headers=device())
+    assert put.status_code == 400
+    assert match.get_json()['results'][0]['error'] == 'blocked_address'
+    assert fetched == [] and not connect.called
+    assert db.get_connection().execute('SELECT COUNT(*) FROM podcasts').fetchone()[0] == 0
+    assert feed_trust() is URLTrust.OPERATOR_CONFIGURED
+
+
+def test_the_fetch_of_a_device_feed_revalidates_every_hop_with_the_public_tier(client, db, device, monkeypatch,
+                                                                               operator_allows_private_hosts):
+    seen = []
+    real = feed_trust
+
+    def spy(*a, **k):
+        seen.append(real())
+        return None, None, None
+
+    monkeypatch.setattr(rss_parser.RSSParser, 'fetch_feed_conditional', spy)
+    monkeypatch.setattr(feed_add, 'validate_feed_source_url', lambda url: url)
+    put_show(client, '32323232-3232-4323-8323-323232323232', device(), feedUrl='https://example.com/x.xml')
+    assert seen == [URLTrust.FEED_CONTENT]
+
+
+# --- the 429 over the allowance ------------------------------------------------------------------
+
+def test_the_429_has_the_exact_message_and_resets_at_the_instance_zones_next_midnight(client, db, device, web):
+    db.set_setting('notification_timezone', 'Pacific/Auckland', is_default=False)
+    db.set_setting('client_new_feeds_per_day', '1', is_default=False)
+    urls = ['https://example.com/reset-a.xml', 'https://example.com/reset-b.xml']
+    for url in urls:
+        web.feeds[url] = feed_xml(url[-6:-4])
+    put_show(client, derived_guid(urls[0]), device(), feedUrl=urls[0])
+    body = put_show(client, derived_guid(urls[1]), device(), feedUrl=urls[1]).get_json()
+    zone = instance_zone(db)
+    assert body['error'] == 'The daily limit of new feeds is reached.' and body['code'] == 'daily_request_limit'
+    assert body['resetAt'] == int(next_reset(zone).timestamp() * 1000)
+    local = datetime.fromtimestamp(body['resetAt'] / 1000, tz=zone)
+    assert (local.hour, local.minute, local.second) == (0, 0, 0)
+    db.set_setting('notification_timezone', 'UTC', is_default=False)
+
+
+# --- a direct feed downloads no audio ----------------------------------------------------------------
+
+def test_a_show_followed_as_direct_is_refreshed_without_queueing_or_downloading_audio(client, db, device, web):
+    from datetime import timedelta, timezone
+    url = 'https://example.com/e2e-direct.xml'
+    recent = (datetime.now(timezone.utc) - timedelta(hours=1)).strftime('%a, %d %b %Y %H:%M:%S +0000')
+    web.feeds[url] = feed_xml('E2E Direct', items=[('One', 'g1', 'https://cdn.example.com/1.mp3')]).replace(
+        '<item>', f'<item><pubDate>{recent}</pubDate>')
+    show = put_show(client, derived_guid(url), device(), feedUrl=url).get_json()
+    assert show['feedMode'] == 'direct'
+    db.set_setting('auto_process_enabled', 'true')
+    with patch.object(feeds_mod.storage, 'download_artwork'), patch('transcriber.Transcriber.download_audio') as download, \
+            patch('main_app.processing.start_background_processing') as start:
+        outcome = feeds_mod.refresh_rss_feed(show['slug'], url, force=True)
+    assert outcome.success
+    assert db.get_episodes(show['slug'])[0]
+    assert db.get_connection().execute('SELECT COUNT(*) FROM auto_process_queue').fetchone()[0] == 0
+    assert not download.called and not start.called
+    [episode] = client.get(f'{BASE}/feeds/{show["slug"]}/episodes', headers=device()).get_json()['episodes']
+    assert episode['playback']['state'] == 'direct'
+    key = client.post(f'{BASE}/library/shows/{show["showKey"]}/route', json={'route': 'minuspod'}, headers=device())
+    assert key.get_json()['feedMode'] == 'standard'
+    assert db.get_episodes(show['slug'])[0]

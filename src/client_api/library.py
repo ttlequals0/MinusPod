@@ -120,9 +120,9 @@ def _add_feed(db, profile_id: int, url: str, requested: str | None):
         url = check_feed_url(url)
     except FeedAddError as exc:
         return _fetch_error_response(exc)
-    day = db.reserve_new_feed(profile_id, client_limit(db, 'newFeedsPerProfilePerDay'))
+    day = db.reserve_new_feed(profile_id, client_limit(db, 'newFeedsPerDay'))
     if day is None:
-        return daily_limit_response(db, 'The daily limit of new feeds is reached')
+        return daily_limit_response(db, 'The daily limit of new feeds is reached.')
     try:
         fetched = fetch_feed(RSSParser(), url)
         with _create_lock:
@@ -243,7 +243,7 @@ def match_library():
     by_key = db.get_podcast_rows_by_show_keys([key for _, key in asked if key])
     by_url = db.get_podcast_rows_by_source_urls([url for url, _ in asked])
     exempt = db.claim_first_match(profile_id)
-    limit = client_limit(db, 'newFeedsPerProfilePerDay')
+    limit = client_limit(db, 'newFeedsPerDay')
     existing, days, refused = {}, {}, {}
     for index, item in enumerate(items):
         if item is None:
