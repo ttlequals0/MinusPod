@@ -3,6 +3,7 @@ import json
 import math
 import os
 import re
+import time
 import uuid
 import logging
 from contextlib import contextmanager
@@ -1619,14 +1620,19 @@ def migration_recorded(conn, name: str) -> bool:
     return conn.execute("SELECT 1 FROM schema_migrations WHERE name = ?", (name,)).fetchone() is not None
 
 
+REQUEST_SETTINGS_MAX_AGE_SECONDS = 1.0
+
+
 def _request_settings(conn) -> dict | None:
-    """The setting values read so far in this request, dropped once any connection in the process commits a write."""
+    """Setting values read so far in this request; dropped on any in-process commit, or after 1 s for other processes' writes."""
     if not has_request_context():
         return None
     stamp = (conn.total_changes, write_generation.current())
+    now = time.monotonic()
     cached = g.get('_settings_cache')
-    if cached is None or cached[0] is not conn or cached[1] != stamp:
-        cached = g._settings_cache = (conn, stamp, {})
+    if (cached is None or cached[0] is not conn or cached[1] != stamp
+            or now - cached[3] >= REQUEST_SETTINGS_MAX_AGE_SECONDS):
+        cached = g._settings_cache = (conn, stamp, {}, now)
     return cached[2]
 
 
