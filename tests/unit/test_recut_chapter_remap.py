@@ -36,25 +36,25 @@ def _isolate_db(monkeypatch):
     yield
 
 
-# ---------- _unadjust_timestamp ----------
+# ---------- unadjust_timestamp ----------
 
 def test_unadjust_is_inverse_of_adjust_outside_cuts():
     cuts = [{'start': 100.0, 'end': 200.0}, {'start': 500.0, 'end': 560.0}]
     for t in (0.0, 50.0, 250.0, 499.0, 600.0, 1000.0):
         p = adjust_timestamp(t, cuts, BEEP)
-        assert publish._unadjust_timestamp(p, cuts, BEEP) == pytest.approx(t)
+        assert publish.unadjust_timestamp(p, cuts, BEEP) == pytest.approx(t)
 
 
 def test_unadjust_inside_beep_maps_to_cut_start():
     cuts = [{'start': 100.0, 'end': 200.0}]
     # Beep occupies [100, 102) on the processed timeline (BEEP=2).
-    assert publish._unadjust_timestamp(101.0, cuts, BEEP) == 100.0
+    assert publish.unadjust_timestamp(101.0, cuts, BEEP) == 100.0
     # End of the beep is where content resumes: original 200.
-    assert publish._unadjust_timestamp(102.0, cuts, BEEP) == pytest.approx(200.0)
+    assert publish.unadjust_timestamp(102.0, cuts, BEEP) == pytest.approx(200.0)
 
 
 def test_unadjust_no_cuts_identity():
-    assert publish._unadjust_timestamp(123.4, [], BEEP) == 123.4
+    assert publish.unadjust_timestamp(123.4, [], BEEP) == 123.4
 
 
 # ---------- _remap_chapters_for_recut ----------

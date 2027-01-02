@@ -53,9 +53,6 @@ from main_app.pipeline.shared import (db, storage)
 audio_logger = logging.getLogger('podcast.audio')
 
 
-_unadjust_timestamp = unadjust_timestamp
-
-
 def _remap_chapters_for_recut(chapters, previous_cuts, new_cuts,
                                replacement_duration, original_duration,
                                new_duration):
@@ -72,7 +69,7 @@ def _remap_chapters_for_recut(chapters, previous_cuts, new_cuts,
     sliver. Titles, urls and other keys carry through untouched."""
     ordered = sorted(chapters, key=lambda ch: float(ch.get('startTime', 0)))
     orig_starts = [
-        _unadjust_timestamp(float(ch.get('startTime', 0)), previous_cuts,
+        unadjust_timestamp(float(ch.get('startTime', 0)), previous_cuts,
                             replacement_duration)
         for ch in ordered
     ]
@@ -130,9 +127,9 @@ def _queue_chapter_trim(slug, episode_id, chapters, podcast_row, all_cuts,
         spans = []
         for start_p, end_p, title in chapter_trim_spans(
                 chapters, pattern, mode, processed_duration, skip_starts):
-            start = _unadjust_timestamp(start_p, all_cuts or [], replacement_duration)
+            start = unadjust_timestamp(start_p, all_cuts or [], replacement_duration)
             end = (original_duration if end_p >= processed_duration
-                   else _unadjust_timestamp(end_p, all_cuts or [], replacement_duration))
+                   else unadjust_timestamp(end_p, all_cuts or [], replacement_duration))
             spans.append((start, end, title))
     tol = CHAPTER_TRIM_COVER_TOLERANCE
     uncovered = [

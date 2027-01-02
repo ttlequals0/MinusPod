@@ -146,19 +146,19 @@ class TestVerificationPassMappingMixedCutList:
 
 
 class TestUnadjustTimestampMixedRecut:
-    """publish._unadjust_timestamp (recut chapter remap's inverse) must
+    """publish.unadjust_timestamp (recut chapter remap's inverse) must
     also honor per-span replacement duration, not one constant for every
     cut in the list."""
 
     def test_roundtrip_outside_cuts(self):
         for t in (50.0, 167.0, 187.0, 300.0):
             p = adjust_timestamp(t, MIXED_CUTS)
-            assert publish._unadjust_timestamp(p, MIXED_CUTS) == pytest.approx(t)
+            assert publish.unadjust_timestamp(p, MIXED_CUTS) == pytest.approx(t)
 
     def test_inside_beeped_span_maps_to_its_start(self):
         # 1s into the second (beep) span's replacement audio.
         p = adjust_timestamp(200.0, MIXED_CUTS) + 1.0
-        assert publish._unadjust_timestamp(p, MIXED_CUTS) == 200.0
+        assert publish.unadjust_timestamp(p, MIXED_CUTS) == 200.0
 
 
 class TestLegacyMetadataDefaultsToAllRemove:
@@ -174,7 +174,7 @@ class TestLegacyMetadataDefaultsToAllRemove:
 
     def test_unadjust_timestamp_uses_scalar_for_every_span(self):
         p = adjust_timestamp(250.0, self.LEGACY_CUTS, replacement_duration=BEEP)
-        assert publish._unadjust_timestamp(p, self.LEGACY_CUTS, BEEP) \
+        assert publish.unadjust_timestamp(p, self.LEGACY_CUTS, BEEP) \
             == pytest.approx(250.0)
 
     def test_persisted_legacy_cuts_round_trip_without_the_key(self, temp_db, mock_episode):
