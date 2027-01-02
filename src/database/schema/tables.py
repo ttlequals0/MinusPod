@@ -795,7 +795,16 @@ TABLE_DDL['client_events'] = """CREATE TABLE IF NOT EXISTS client_events (
     announced_ready INTEGER
 )"""
 
+TABLE_DDL['profile_follows'] = """CREATE TABLE IF NOT EXISTS profile_follows (
+    profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+    podcast_id INTEGER NOT NULL REFERENCES podcasts(id) ON DELETE CASCADE,
+    route TEXT NOT NULL CHECK(route IN ('direct', 'minuspod')),
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (profile_id, podcast_id)
+)"""
+
 CLIENT_IDENTITY_INDEX_SQL = (
+    "CREATE INDEX IF NOT EXISTS idx_profile_follows_podcast ON profile_follows(podcast_id)",
     "CREATE INDEX IF NOT EXISTS idx_client_events_profile ON client_events(profile_id, id)",
     "CREATE INDEX IF NOT EXISTS idx_client_events_covers ON client_events(covers_event_id) WHERE covers_event_id IS NOT NULL",
     "CREATE INDEX IF NOT EXISTS idx_client_events_episode ON client_events(podcast_id, episode_id, type)",
@@ -1571,6 +1580,7 @@ CREATE INDEX IF NOT EXISTS idx_feed_subscriber_keys_podcast
 """ + TABLE_DDL['pairing_codes'] + """;
 """ + TABLE_DDL['client_processing_requests'] + """;
 """ + TABLE_DDL['client_events'] + """;
+""" + TABLE_DDL['profile_follows'] + """;
 """ + ";\n".join(CLIENT_IDENTITY_INDEX_SQL) + """;
 
 """ + TABLE_DDL['episode_downloads'] + """;

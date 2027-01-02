@@ -24,6 +24,7 @@ from database.queue import QueueMixin
 from database.search import SearchMixin
 from database.api_tokens import ApiTokenMixin
 from database.profiles import ProfileMixin
+from database.follows import FollowMixin
 from database.client_requests import ClientRequestMixin
 from database.client_events import ClientEventMixin
 from database.device_tokens import DeviceTokenMixin
@@ -509,7 +510,7 @@ class Database(SchemaMixin, PodcastMixin, EpisodeMixin, SettingsMixin,
                PatternMixin, SponsorMixin, StatsMixin, MaintenanceMixin,
                FingerprintMixin, FingerprintMatchMixin, CueTemplateMixin,
                CueDetectionMixin, QueueMixin, SearchMixin, AuthLockoutMixin, PodpingHostMixin,
-               FeedSubscriberMixin, ApiTokenMixin, ProfileMixin, DeviceTokenMixin, PairingCodeMixin, ProviderAdmissionMixin,
+               FeedSubscriberMixin, ApiTokenMixin, ProfileMixin, FollowMixin, DeviceTokenMixin, PairingCodeMixin, ProviderAdmissionMixin,
                UploadReservationMixin, FailoverEventsMixin, PatternCleanupMixin, SponsorCleanupMixin,
                DownloadHistoryMixin, YouTubeMixin, AdScopeMixin, CommunitySnapshotMixin,
                CommunityOutboxMixin, CommunityStatsMixin, CommunitySponsorMixin, GpodderMixin, ListeningMixin, PlaybackMixin, ClientRequestMixin, ClientEventMixin, AudiobookshelfMixin, SponsorBlockStatsMixin,

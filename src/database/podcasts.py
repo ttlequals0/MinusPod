@@ -524,11 +524,12 @@ class PodcastMixin:
 
     def create_podcast(self, slug: str, source_url: str, title: str = None,
                         feed_type: str = 'subscribed', conn=None,
-                        backfill_pending: bool = False) -> int:
+                        backfill_pending: bool = False, follow: bool = True) -> int:
         """Create a new podcast. Returns podcast ID.
 
         New feeds get own_episode_guids=1 (#598). feed_type is immutable after
         creation (not in update_podcast's whitelist). backfill_pending marks a feed added through the add flow.
+        follow=False skips the first profile's follow, for a feed a client adds and follows itself.
         """
         own_conn = conn is None
         if own_conn:
@@ -540,6 +541,8 @@ class PodcastMixin:
                VALUES (?, ?, ?, 1, ?, NULL, NULL, ?)""",
             (slug, source_url, title, feed_type, int(backfill_pending))
         )
+        if follow:
+            self.follow_new_feed(cursor.lastrowid, conn=conn)
         self.bump_gpodder_change(conn)
         if own_conn:
             conn.commit()

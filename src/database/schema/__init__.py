@@ -310,6 +310,7 @@ class SchemaMixin(DeferredUpgradeMixin):
         'pairing_codes',
         'client_processing_requests',
         'client_events',
+        'profile_follows',
         'episode_downloads',
         'ip_geo_cache',
         'provider_spend_reservations',
@@ -3103,6 +3104,7 @@ class SchemaMixin(DeferredUpgradeMixin):
         self._run_first_profile(conn)
 
         self._run_listening_per_profile(conn)
+        self._run_first_profile_follows(conn)
         progress_cols = self._get_table_columns(conn, 'listening_progress')
         for name in ('original_position_seconds', 'chapter_original_start'):
             self._add_column_if_missing(conn, 'listening_progress', name, 'REAL', progress_cols)
@@ -3410,6 +3412,21 @@ class SchemaMixin(DeferredUpgradeMixin):
         except Exception as e:
             conn.rollback()
             logger.error(f"First profile migration failed, retrying on the next start: {e}")
+
+    def _run_first_profile_follows(self, conn, gate='first_profile_follows_v1'):
+        """One-shot: the first profile (the one the listening data went to) follows every existing feed via MinusPod; never raises."""
+        try:
+            if _migration_done(conn, gate):
+                return
+            conn.execute(
+                """INSERT OR IGNORE INTO profile_follows (profile_id, podcast_id, route, created_at)
+                   SELECT (SELECT MIN(id) FROM profiles), id, 'minuspod', ? FROM podcasts
+                   WHERE (SELECT MIN(id) FROM profiles) IS NOT NULL""", (utc_now_iso(),))
+            conn.execute("INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)", (gate,))
+            conn.commit()
+        except Exception as e:
+            conn.rollback()
+            logger.error(f"First profile follows migration failed, retrying on the next start: {e}")
 
     def _listening_is_old_shape(self, conn) -> bool:
         """True when listening_progress exists without the profile_id column (a 2.x database)."""
