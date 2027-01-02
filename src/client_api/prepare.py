@@ -49,7 +49,7 @@ def _named_episodes(db, entries) -> list[tuple[dict, dict]]:
             malformed = True
             break
         if entry['showKey'] not in shows:
-            shows[entry['showKey']] = resolve_show_key(db, entry['showKey'], g.client_profile['id'])
+            shows[entry['showKey']] = resolve_show_key(db, entry['showKey'])
         named.append((shows[entry['showKey']], entry['episodeId']))
     rows = db.get_client_episodes_by_keys([(podcast['id'], episode_id) for podcast, episode_id in named if podcast])
     found: dict[tuple[int, str], tuple[dict, dict]] = {}
@@ -71,7 +71,7 @@ def _latest_episodes(db, show_key, latest) -> list[tuple[dict, dict]]:
     allowed = client_limit(db, 'latestPerRequest')
     if latest > allowed:
         raise _Refused(client_error(f'latest is at most {allowed} on this server', 400))
-    podcast = resolve_show_key(db, show_key, g.client_profile['id'])
+    podcast = resolve_show_key(db, show_key)
     if podcast is None:
         raise _Refused(client_error('Show not found', 404, 'unknown_show'))
     return [(podcast, episode) for episode in db.get_client_episode_page(podcast['id'], latest)]
@@ -148,7 +148,7 @@ def prepare_episodes():
     found = db.get_client_episodes_by_keys([(p['id'], e['episode_id']) for p, e in named])
     remaining = db.requests_remaining_today(profile_id)
     return json_response({
-        'episodes': client_episodes(db, [found[(p['id'], e['episode_id'])] for p, e in named], profile_id=profile_id,
-                                    device=g.client_device, podcasts=podcasts, remaining=remaining),
+        'episodes': client_episodes(db, [found[(p['id'], e['episode_id'])] for p, e in named],
+                                    podcasts=podcasts, remaining=remaining),
         'requestsRemainingToday': remaining,
     }, 202)

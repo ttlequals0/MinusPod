@@ -1,5 +1,5 @@
 """Client route that turns references from outside, a feed address or podcast guid with an item guid or enclosure, into episodes."""
-from flask import g, request
+from flask import request
 
 from api import get_database, json_response
 from client_api import client
@@ -28,7 +28,7 @@ def resolve_references():
     parsed = [(_text(r, 'feedUrl'), _text(r, 'podcastGuid'), _text(r, 'itemGuid'), _text(r, 'enclosureUrl')) for r in references]
     by_url = db.get_podcast_rows_by_source_urls([url for url, _, _, _ in parsed if url])
     keys = [guid for _, guid, _, _ in parsed if guid] + [derived_guid(url) for url, _, _, _ in parsed if url]
-    by_key = resolve_show_keys(db, keys, g.client_profile['id'])
+    by_key = resolve_show_keys(db, keys)
     ids = RSSParser()
     wanted = []
     for (url, guid, item_guid, enclosure) in parsed:
@@ -51,7 +51,7 @@ def resolve_references():
             row = row or by_enclosure.get((podcast['id'], enclosure))
         found.append(row)
     unique = list({(r['podcast_id'], r['episode_id']): r for r in found if r}.values())
-    rendered = client_episodes(db, unique, profile_id=g.client_profile['id'], device=g.client_device) if unique else []
+    rendered = client_episodes(db, unique) if unique else []
     episodes = {(r['podcast_id'], r['episode_id']): e for r, e in zip(unique, rendered, strict=True)}
     return json_response({'results': [
         {'found': True, 'episode': episodes[(r['podcast_id'], r['episode_id'])]} if r else {'found': False}

@@ -32,6 +32,6 @@ def sync_listening():
 def get_up_next():
     db, profile_id = get_database(), g.client_profile['id']
     episodes = db.get_client_up_next_episodes(profile_id)
-    items = client_episodes(db, episodes, profile_id=profile_id, device=g.client_device)
+    items = client_episodes(db, episodes)
     return json_response({'changedAt': db.listening_up_next_state(db.get_connection(), profile_id=profile_id)['changedAt'],
                           'items': items})

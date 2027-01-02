@@ -202,6 +202,17 @@ def test_the_feed_address_carries_this_devices_own_key(client, db, device):
     assert '?key=' in a and '?key=' in b and a != b
 
 
+def test_a_long_or_control_character_address_is_not_passed_on(client, db, device):
+    owner = db.first_profile_id()
+    seed_feed(db, 'long-show', follow_for=owner)
+    db.update_podcast('long-show', artwork_url='https://example.com/' + 'a' * 3000)
+    [show] = client.get(f'{BASE}/library', headers=device()).get_json()['shows']
+    assert show['artworkUrl'] is None and show['publisherFeedUrl'] == 'https://example.com/long-show.xml'
+    db.update_podcast('long-show', artwork_url='https://example.com/a\x01.jpg')
+    [show] = client.get(f'{BASE}/library', headers=device()).get_json()['shows']
+    assert show['artworkUrl'] is None
+
+
 def test_the_library_query_count_does_not_grow_with_the_number_of_shows(client, db, device):
     owner = db.first_profile_id()
     for n in range(2):

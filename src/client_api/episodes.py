@@ -1,5 +1,5 @@
 """Client routes for a show's episodes and the playback answer."""
-from flask import g, request
+from flask import request
 
 from api import get_database, json_response
 from client_api import client
@@ -17,7 +17,8 @@ def _unknown_show():
     return client_error('Feed not found', 404, 'unknown_show')
 
 
-def _page_limit(args) -> int | None:
+def page_limit(args) -> int | None:
+    """The `limit` of a request, its default when absent, None when it is not a whole number in range."""
     raw = args.get('limit')
     if raw is None:
         return DEFAULT_PAGE
@@ -30,6 +31,19 @@ def _after(raw: str) -> tuple[str, int] | None:
     return (parts[0], parts[1]) if parts and isinstance(parts[0], str) and type(parts[1]) is int else None
 
 
+def paging(args) -> tuple:
+    """(limit, after, error): the page asked for, or the 400 response as `error` when the limit or the cursor is malformed."""
+    limit = page_limit(args)
+    if limit is None:
+        return None, None, client_error(f'limit must be a whole number from 1 to {MAX_PAGE}', 400)
+    after = None
+    if args.get('cursor') is not None:
+        after = _after(args['cursor'])
+        if after is None:
+            return None, None, client_error('cursor is not one this server returned', 400)
+    return limit, after, None
+
+
 @client.route('/feeds/<slug>/episodes', methods=['GET'])
 @library_limit
 def list_feed_episodes(slug):
@@ -37,18 +51,12 @@ def list_feed_episodes(slug):
     podcast = db.get_podcast_row(slug)
     if podcast is None:
         return _unknown_show()
-    limit = _page_limit(request.args)
-    if limit is None:
-        return client_error(f'limit must be a whole number from 1 to {MAX_PAGE}', 400)
-    after = None
-    if request.args.get('cursor') is not None:
-        after = _after(request.args['cursor'])
-        if after is None:
-            return client_error('cursor is not one this server returned', 400)
+    limit, after, error = paging(request.args)
+    if error is not None:
+        return error
     rows = db.get_client_episode_page(podcast['id'], limit + 1, after)
     page = rows[:limit]
-    episodes = client_episodes(db, page, profile_id=g.client_profile['id'], device=g.client_device,
-                               podcasts={podcast['id']: podcast})
+    episodes = client_episodes(db, page, podcasts={podcast['id']: podcast})
     cursor = encode_cursor(page[-1]['sort_key'], page[-1]['id']) if len(rows) > limit else None
     return json_response({'episodes': episodes, 'nextCursor': cursor})
 
@@ -63,8 +71,7 @@ def get_playback(slug, episode_id):
     episode = db.get_client_episode(podcast['id'], episode_id)
     if episode is None:
         return client_error('Episode not found', 404, 'unknown_episode')
-    [result] = client_episodes(db, [episode], profile_id=g.client_profile['id'], device=g.client_device,
-                               podcasts={podcast['id']: podcast})
+    [result] = client_episodes(db, [episode], podcasts={podcast['id']: podcast})
     return json_response(result)
 
 

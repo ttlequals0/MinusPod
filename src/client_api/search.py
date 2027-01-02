@@ -4,7 +4,7 @@ from flask import g, request
 from api import get_database, json_response
 from client_api import client
 from client_api.auth import client_error
-from client_api.episodes import MAX_PAGE, _after, _page_limit
+from client_api.episodes import MAX_PAGE, page_limit, paging
 from client_api.limits import search_limit
 from client_api.playback import client_episodes
 from listening_position import to_cut
@@ -38,14 +38,9 @@ def get_person_episodes():
         return client_error('name or href is required', 400)
     if (name and len(name) > MAX_NAME_LENGTH) or (href and len(href) > MAX_URL_LENGTH):
         return client_error('name or href is too long', 400)
-    limit = _page_limit(request.args)
-    if limit is None:
-        return client_error(f'limit must be a whole number from 1 to {MAX_PAGE}', 400)
-    after = None
-    if request.args.get('cursor') is not None:
-        after = _after(request.args['cursor'])
-        if after is None:
-            return client_error('cursor is not one this server returned', 400)
+    limit, after, error = paging(request.args)
+    if error is not None:
+        return error
     profile_id = g.client_profile['id']
     candidates = db.get_followed_person_candidates(profile_id, PERSON_SCAN_LIMIT, after)
     rows = db.get_client_episodes_by_row_ids([c['id'] for c in candidates])
@@ -62,7 +57,7 @@ def get_person_episodes():
     else:
         if len(candidates) == PERSON_SCAN_LIMIT:
             cursor = encode_cursor(candidates[-1]['sort_key'], candidates[-1]['id'])
-    episodes = client_episodes(db, matched, profile_id=profile_id, device=g.client_device)
+    episodes = client_episodes(db, matched)
     return json_response({'episodes': episodes, 'nextCursor': cursor})
 
 
@@ -84,7 +79,7 @@ def search_library():
     query = request.args.get('q', '').strip()
     if not query or len(query) > MAX_QUERY_LENGTH:
         return client_error(f'q must be 1 to {MAX_QUERY_LENGTH} characters', 400)
-    limit = _page_limit(request.args)
+    limit = page_limit(request.args)
     if limit is None:
         return client_error(f'limit must be a whole number from 1 to {MAX_PAGE}', 400)
     profile_id = g.client_profile['id']
@@ -95,7 +90,7 @@ def search_library():
     rows = db.get_client_episodes_by_row_ids([h['row_id'] for _, h in hits])
     stored = db.get_transcripts_for_positions([h['row_id'] for kind, h in hits if kind == 'transcript'])
     hits = [(kind, h) for kind, h in hits if h['row_id'] in rows]
-    episodes = client_episodes(db, [rows[h['row_id']] for _, h in hits], profile_id=profile_id, device=g.client_device)
+    episodes = client_episodes(db, [rows[h['row_id']] for _, h in hits])
     out = []
     for (kind, hit), episode in zip(hits, episodes, strict=True):
         row = rows[hit['row_id']]

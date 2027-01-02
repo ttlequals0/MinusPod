@@ -130,14 +130,16 @@ def _free_slug(db, title: str, url: str) -> str:
     raise FeedAddError(INTERNAL)
 
 
-def route_for_feed(db, podcast: dict, requested: str | None) -> tuple[str, bool]:
-    """(route, refused) for a request on an existing feed; starts processing a direct feed when the server lets a device do so.
+def default_route(podcast: dict) -> str:
+    """The route of a feed nobody asked about: a direct feed stays direct, any other is followed through MinusPod."""
+    return ROUTE_DIRECT if is_direct_feed(podcast) else ROUTE_MINUSPOD
 
-    No request: a direct feed stays direct and any other feed is followed through MinusPod.
-    """
+
+def route_for_feed(db, podcast: dict, requested: str | None) -> tuple[str, bool]:
+    """(route, refused) for a request on an existing feed; starts processing a direct feed when the server lets a device do so."""
     direct = is_direct_feed(podcast)
     if requested is None:
-        return (ROUTE_DIRECT if direct else ROUTE_MINUSPOD), False
+        return default_route(podcast), False
     if requested == ROUTE_DIRECT or not direct:
         return requested, False
     if not client_bool_setting(db, 'deviceCanAddProcessedShow'):

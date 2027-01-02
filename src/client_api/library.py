@@ -8,11 +8,11 @@ from api import daily_limit_response, get_database, json_response
 from base_url import served_base_url
 from client_api import client
 from client_api.auth import client_error
-from client_api.episodes import _after, _page_limit, MAX_PAGE
+from client_api.episodes import paging
 from client_api.binding import bind_after_fetch, lookup_before_fetch
 from client_api.feed_add import (
-    CATEGORY_TEXT, DAILY_LIMIT, INTERNAL, INVALID_URL, FeedAddError, FetchedFeed, check_feed_url, create_feed, fetch_feed, fetch_many,
-    route_for_feed,
+    CATEGORY_TEXT, DAILY_LIMIT, INTERNAL, INVALID_URL, FeedAddError, FetchedFeed, check_feed_url, create_feed, default_route,
+    fetch_feed, fetch_many, route_for_feed,
 )
 from client_api.limits import library_limit
 from client_api.playback import client_episodes, device_feed_key, resolve_show_key, show_key
@@ -24,6 +24,7 @@ from streaming_jit import streaming_enabled
 from utils.cursor import encode_cursor
 from utils.opml import modified_feed_url, podcast_title
 from utils.podcasting_fields import show_fields
+from utils.publisher_data import clean_url
 from utils.source_guid import STATUS_DECLARED, STATUS_DERIVED, private_reason
 
 logger = logging.getLogger('podcast.client')
@@ -50,16 +51,14 @@ def show_json(db, podcast: dict, *, route: str, following: bool, base: str, key:
     """The LibraryShow of a feed."""
     mode = resolve_feed_processing_mode(podcast)
     private = not _address_is_public(db, podcast, public_hosts or [])
-    source = podcast.get('source_url') or ''
-    artwork = podcast.get('artwork_url') or ''
     out = {
         'showKey': show_key(podcast),
         'slug': podcast['slug'],
         'title': podcast_title(podcast),
         'author': podcast.get('author'),
-        'artworkUrl': artwork if artwork.startswith(('https://', 'http://')) else None,
+        'artworkUrl': clean_url(podcast.get('artwork_url')),
         'feedUrl': None if mode == PROCESSING_MODE_DIRECT else modified_feed_url(base, podcast['slug'], key),
-        'publisherFeedUrl': source if source.startswith(('https://', 'http://')) and not private else None,
+        'publisherFeedUrl': None if private else clean_url(podcast.get('source_url')),
         'following': following,
         'route': route,
         'feedMode': mode,
@@ -73,16 +72,16 @@ def show_json(db, podcast: dict, *, route: str, following: bool, base: str, key:
     return out
 
 
-def _shows(db, podcasts: list[dict], follows: dict[int, str], *, refused: frozenset = frozenset()) -> list[dict]:
+def _shows(db, podcasts: list[dict], follows: dict[int, str], *, refused_ids=()) -> list[dict]:
     """LibraryShow objects for feeds; a feed in `follows` is followed with that route, any other gets its default."""
     base, key = served_base_url(db, allow_loopback=False), device_feed_key(db, g.client_device)
     public_hosts = listed_public_hosts(db)
     out = []
     for podcast in podcasts:
         followed = podcast['id'] in follows
-        route = follows.get(podcast['id']) or route_for_feed(db, podcast, None)[0]
+        route = follows.get(podcast['id']) or default_route(podcast)
         out.append(show_json(db, podcast, route=route, following=followed, base=base, key=key,
-                             refused=podcast['id'] in refused, public_hosts=public_hosts))
+                             refused=podcast['id'] in refused_ids, public_hosts=public_hosts))
     return out
 
 
@@ -111,6 +110,12 @@ def _announce(db, profile_id: int, podcast: dict) -> None:
     db.record_client_event('library_changed', podcast_id=podcast['id'], profile_id=profile_id)
 
 
+def _record_follow(db, profile_id: int, podcast: dict, route: str) -> None:
+    """Follow a show with a route and announce it."""
+    db.follow_show(profile_id, podcast['id'], route)
+    _announce(db, profile_id, podcast)
+
+
 def _follow(db, profile_id: int, podcast: dict, requested: str | None) -> tuple[str, bool]:
     """Follow an existing feed for the profile; (route, refused). An existing follow keeps its route unless one is requested."""
     current = db.get_profile_follow(profile_id, podcast['id'])
@@ -118,8 +123,7 @@ def _follow(db, profile_id: int, podcast: dict, requested: str | None) -> tuple[
         return current['route'], False
     route, refused = route_for_feed(db, podcast, requested)
     if current is None:
-        db.follow_show(profile_id, podcast['id'], route)
-        _announce(db, profile_id, podcast)
+        _record_follow(db, profile_id, podcast, route)
     elif current['route'] != route:
         db.set_follow_route(profile_id, podcast['id'], route)
     return route, refused
@@ -140,22 +144,18 @@ def _add_feed(db, profile_id: int, url: str, requested: str | None):
     day = db.reserve_new_feed(profile_id, client_limit(db, 'newFeedsPerDay'))
     if day is None:
         return daily_limit_response(db, 'The daily limit of new feeds is reached.')
+    added = False
     try:
-        fetched = fetch_feed(RSSParser(), url)
-        with _create_lock:
-            existing = bind_after_fetch(db, fetched)
-            if existing is None:
-                return create_feed(db, fetched, requested)
+        podcast, route, refused, added = _settle(db, profile_id, None, fetch_feed(RSSParser(), url), requested)
     except FeedAddError as exc:
-        db.release_new_feed(profile_id, day)
         return _fetch_error_response(exc)
     except Exception as exc:
-        db.release_new_feed(profile_id, day)
         logger.warning("A feed could not be added for a client: %s", type(exc).__name__)
         return client_error(CATEGORY_TEXT[INTERNAL], 500)
-    db.release_new_feed(profile_id, day)
-    route, refused = _follow(db, profile_id, existing, requested)
-    return existing, route, refused
+    finally:
+        if not added:
+            db.release_new_feed(profile_id, day)
+    return podcast, route, refused
 
 
 @client.route('/library', methods=['GET'])
@@ -186,7 +186,7 @@ def follow_show(showKey):
     if url:
         podcast = lookup_before_fetch(url, db.get_podcast_rows_by_addresses([url]))
     else:
-        podcast = resolve_show_key(db, showKey, profile_id)
+        podcast = resolve_show_key(db, showKey)
     if podcast is None:
         if not feed_url or not feed_url.strip():
             return _unknown_show('The server does not have this show; send feedUrl')
@@ -194,12 +194,9 @@ def follow_show(showKey):
         if not isinstance(added, tuple):
             return added
         podcast, route, refused = added
-        if db.get_profile_follow(profile_id, podcast['id']) is None:
-            db.follow_show(profile_id, podcast['id'], route)
-            _announce(db, profile_id, podcast)
     else:
         route, refused = _follow(db, profile_id, podcast, requested)
-    [show] = _shows(db, [podcast], {podcast['id']: route}, refused=frozenset({podcast['id']}) if refused else frozenset())
+    [show] = _shows(db, [podcast], {podcast['id']: route}, refused_ids={podcast['id']} if refused else ())
     return json_response(show)
 
 
@@ -208,7 +205,7 @@ def follow_show(showKey):
 def unfollow_show(showKey):
     db = get_database()
     profile_id = g.client_profile['id']
-    podcast = resolve_show_key(db, showKey, profile_id)
+    podcast = resolve_show_key(db, showKey)
     if podcast is None:
         return _unknown_show()
     if db.unfollow_show(profile_id, podcast['id']):
@@ -225,23 +222,24 @@ def set_show_route(showKey):
     route, valid = _route_of(body or {}, required=True)
     if body is None or not valid:
         return client_error('route must be direct or minuspod', 400)
-    podcast = resolve_show_key(db, showKey, profile_id)
+    podcast = resolve_show_key(db, showKey)
     if podcast is None:
         return _unknown_show()
     if db.get_profile_follow(profile_id, podcast['id']) is None:
         return _unknown_show('This profile does not follow the show')
     route, refused = route_for_feed(db, podcast, route)
     db.set_follow_route(profile_id, podcast['id'], route)
-    [show] = _shows(db, [podcast], {podcast['id']: route}, refused=frozenset({podcast['id']}) if refused else frozenset())
+    [show] = _shows(db, [podcast], {podcast['id']: route}, refused_ids={podcast['id']} if refused else ())
     return json_response(show)
 
 
-def _match_item(raw) -> tuple[str, str | None] | None:
-    """(feed address, client key) of a match entry, or None when the entry is not usable."""
-    if not isinstance(raw, dict) or not isinstance(raw.get('feedUrl'), str) or not raw['feedUrl'].strip():
-        return None
+def _match_item(raw) -> tuple[str, str | None, bool]:
+    """(feed address, client key, usable) of a match entry; an unusable entry keeps the address it sent, else ''."""
+    url = raw.get('feedUrl') if isinstance(raw, dict) else None
+    if not isinstance(url, str) or not url.strip():
+        return (url if isinstance(url, str) else ''), None, False
     client_key = raw.get('showKey')
-    return raw['feedUrl'].strip(), client_key if isinstance(client_key, str) and client_key.strip() else None
+    return url.strip(), client_key if isinstance(client_key, str) and client_key.strip() else None, True
 
 
 def _failed(url, client_key, category: str) -> dict:
@@ -258,15 +256,13 @@ def match_library():
     if not isinstance(shows, list) or len(shows) > MAX_MATCH_SHOWS:
         return client_error(f'shows must be a list of at most {MAX_MATCH_SHOWS}', 400)
     items = [_match_item(raw) for raw in shows]
-    asked = [item for item in items if item]
-    by_address = db.get_podcast_rows_by_addresses([url for url, _ in asked])
+    by_address = db.get_podcast_rows_by_addresses([url for url, _, usable in items if usable])
     exempt = db.claim_first_match(profile_id)
     limit = client_limit(db, 'newFeedsPerDay')
     existing, days, refused = {}, {}, {}
-    for index, item in enumerate(items):
-        if item is None:
+    for index, (url, _, usable) in enumerate(items):
+        if not usable:
             continue
-        url, client_key = item
         found = lookup_before_fetch(url, by_address)
         if found is not None:
             existing[index] = found
@@ -280,13 +276,10 @@ def match_library():
                 refused[index] = DAILY_LIMIT
     fetched = fetch_many(RSSParser(), list(dict.fromkeys(items[i][0] for i in days)))
     results, podcasts, follows, shown_refused = [], {}, {}, set()
-    for index, item in enumerate(items):
-        if item is None:
-            raw = shows[index]
-            results.append(_failed(raw.get('feedUrl') if isinstance(raw, dict) and isinstance(raw.get('feedUrl'), str) else '',
-                                   None, INVALID_URL))
+    for index, (url, client_key, usable) in enumerate(items):
+        if not usable:
+            results.append(_failed(url, None, INVALID_URL))
             continue
-        url, client_key = item
         if index in refused:
             results.append(_failed(url, client_key, refused[index]))
             continue
@@ -306,27 +299,25 @@ def match_library():
                             'result': 'added_direct' if added else 'followed_existing'})
         if days.get(index) and not added:
             db.release_new_feed(profile_id, days[index])
-    rendered = {s['slug']: s for s in _shows(db, list(podcasts.values()), follows, refused=frozenset(shown_refused))}
+    rendered = {s['slug']: s for s in _shows(db, list(podcasts.values()), follows, refused_ids=shown_refused)}
     for result in results:
         if 'show' in result:
             result['show'] = rendered[podcasts[result['show']]['slug']]
     return json_response({'results': results})
 
 
-def _settle(db, profile_id: int, podcast: dict | None, outcome) -> tuple[dict, str, bool, bool]:
-    """Follow a matched feed, creating it from its fetch when the server lacks it; (row, route, refused, added)."""
-    if podcast is not None:
-        return (podcast, *_follow(db, profile_id, podcast, None), False)
-    if not isinstance(outcome, FetchedFeed):
-        raise outcome if isinstance(outcome, FeedAddError) else FeedAddError(INTERNAL)
-    with _create_lock:
-        podcast = bind_after_fetch(db, outcome)
-        if podcast is None:
-            podcast, route, refused = create_feed(db, outcome, None)
-            db.follow_show(profile_id, podcast['id'], route)
-            _announce(db, profile_id, podcast)
-            return podcast, route, refused, True
-    return (podcast, *_follow(db, profile_id, podcast, None), False)
+def _settle(db, profile_id: int, podcast: dict | None, outcome, requested: str | None = None) -> tuple[dict, str, bool, bool]:
+    """Follow a feed, creating it from its fetch when the server lacks it; (row, route, refused, added)."""
+    if podcast is None:
+        if not isinstance(outcome, FetchedFeed):
+            raise outcome if isinstance(outcome, FeedAddError) else FeedAddError(INTERNAL)
+        with _create_lock:
+            podcast = bind_after_fetch(db, outcome)
+            if podcast is None:
+                podcast, route, refused = create_feed(db, outcome, requested)
+                _record_follow(db, profile_id, podcast, route)
+                return podcast, route, refused, True
+    return (podcast, *_follow(db, profile_id, podcast, requested), False)
 
 
 @client.route('/feeds/<slug>', methods=['GET'])
@@ -345,16 +336,11 @@ def get_feed(slug):
 @library_limit
 def get_latest():
     db = get_database()
-    limit = _page_limit(request.args)
-    if limit is None:
-        return client_error(f'limit must be a whole number from 1 to {MAX_PAGE}', 400)
-    after = None
-    if request.args.get('cursor') is not None:
-        after = _after(request.args['cursor'])
-        if after is None:
-            return client_error('cursor is not one this server returned', 400)
+    limit, after, error = paging(request.args)
+    if error is not None:
+        return error
     rows = db.get_latest_followed_episodes(g.client_profile['id'], limit + 1, after)
     page = rows[:limit]
-    episodes = client_episodes(db, page, profile_id=g.client_profile['id'], device=g.client_device)
+    episodes = client_episodes(db, page)
     cursor = encode_cursor(page[-1]['sort_key'], page[-1]['id']) if len(rows) > limit else None
     return json_response({'episodes': episodes, 'nextCursor': cursor})

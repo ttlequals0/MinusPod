@@ -78,12 +78,18 @@ def show_key(podcast: dict) -> str | None:
     return podcast.get('source_guid') or derived_guid(podcast.get('source_url'))
 
 
+def _request_profile_id() -> int | None:
+    """The authenticated profile of this request; None outside a client request."""
+    return g.client_profile['id'] if has_request_context() and g.get('client_profile') else None
+
+
 def resolve_show_keys(db, keys, profile_id: int | None = None) -> dict[str, dict]:
     """{key, trimmed and lowercased: podcast row} for the keys that name a feed.
 
-    The one lookup of a feed by key. Of the feeds that share a key it takes the one the profile follows, then one the
-    administrator added, then the oldest.
+    The one lookup of a feed by key. Of the feeds that share a key it takes the one the request's profile follows
+    (`profile_id` overrides it), then one the administrator added, then the oldest.
     """
+    profile_id = _request_profile_id() if profile_id is None else profile_id
     sharing = db.get_podcast_rows_sharing_show_keys(
         keys, unkeyed_rows=lambda: _per_request(('unkeyed_rows',), db.get_podcast_rows_without_source_guid))
     followed = db.get_followed_podcast_ids(profile_id) if profile_id is not None and any(
@@ -278,9 +284,11 @@ def compute_playback(db, episodes: list[dict], *, profile_id: int, device: dict 
     return out
 
 
-def client_episodes(db, episodes: list[dict], *, profile_id: int, device: dict | None = None,
+def client_episodes(db, episodes: list[dict], *, profile_id: int | None = None, device: dict | None = None,
                     podcasts: dict | None = None, remaining: int | None = None) -> list[dict]:
-    """ClientEpisode objects for episode rows: the playback object and this profile's progress."""
+    """ClientEpisode objects for episode rows: the playback object and the progress of the request's profile and device."""
+    profile_id = _request_profile_id() if profile_id is None else profile_id
+    device = g.get('client_device') if device is None and has_request_context() else device
     podcasts = podcasts or db.get_podcast_rows_by_ids(sorted({e['podcast_id'] for e in episodes}))
     playbacks = compute_playback(db, episodes, profile_id=profile_id, device=device, podcasts=podcasts,
                                  remaining=remaining)

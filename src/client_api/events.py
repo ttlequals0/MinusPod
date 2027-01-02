@@ -38,7 +38,7 @@ def _page(db, profile_id: int, rows: list[dict], cursor: int, more: bool, *, res
     keys = list(dict.fromkeys((r['podcast_id'], r['episode_id']) for r in rows if r['episode_id'] is not None))
     requested = db.open_requested_episode_keys(profile_id, OPEN_REQUEST_LIMIT)
     found = db.get_client_episodes_by_keys(list(dict.fromkeys([*keys, *requested])))
-    rendered = client_episodes(db, list(found.values()), profile_id=profile_id, device=g.client_device) if found else []
+    rendered = client_episodes(db, list(found.values())) if found else []
     episodes = {key: out for key, out in zip(found, rendered, strict=True)}
     poll = min((episodes[key]['playback']['pollAfter'] for key in requested if key in episodes), default=POLL_IDLE)
     body = {'events': [event for event in (_event_json(r, episodes) for r in rows) if event is not None],
