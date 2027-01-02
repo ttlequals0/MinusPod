@@ -1243,6 +1243,21 @@ paths:
                   pairedDevices: { type: array, description: 'Devices that this device paired, directly or through another device, and that are still active.', items: { $ref: '#/components/schemas/Device' } }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /profiles/{profileId}/requests/reset:
+    post:
+      tags: [Client admin]
+      operationId: resetProfileRequests
+      summary: Reset the requests that a profile has used today
+      description: Sets requestsToday to 0 without removing the record of who requested what. A session or an API token may call it.
+      parameters: [{ $ref: '#/components/parameters/profileId' }]
+      responses:
+        '200':
+          description: The profile with requestsToday 0.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Profile' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /profiles/{profileId}/pairing:
     post:
       tags: [Client admin]
@@ -1808,6 +1823,7 @@ components:
         displayName: { type: string }
         createdAt: { type: integer, minimum: 0 }
         deviceCount: { type: integer, minimum: 0, description: 'Present on the admin API.' }
+        requestsToday: { type: integer, minimum: 0, description: 'Present on the admin API. The requests counted today, since the last reset.' }
     Device:
       type: object
       required: [deviceId, type, name, createdAt, lastSeenAt, pairedBy]
