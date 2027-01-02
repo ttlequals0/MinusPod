@@ -1,4 +1,5 @@
 """Adding a feed to the server for a device: validate the address, fetch it once, key it, and create it as a direct feed."""
+import calendar
 import logging
 import sqlite3
 import threading
@@ -27,6 +28,9 @@ from utils.validation import is_valid_slug
 logger = logging.getLogger('podcast.client')
 
 FETCH_TIMEOUT_S = 15
+# Newest episodes of a fetched feed compared with the server's feeds, and the entries scanned to find them.
+RECENT_EPISODES = 10
+SCAN_ENTRIES = 500
 # Match fetch slots: shared across matches, held per match, and the item and request time limits.
 # Follows have slots of their own so matches cannot starve them.
 MATCH_WORKERS = 8
@@ -82,6 +86,7 @@ class FetchedFeed:
     source_guid_status: str
     show_key: str
     canonical: str
+    enclosures: tuple[str, ...] = ()
 
 
 def check_feed_url(url) -> str:
@@ -117,13 +122,26 @@ def parse_checked(parser: RSSParser, content: str, url: str):
     return parsed
 
 
-def identify_feed(parser: RSSParser, url: str, channel, title: str, permanent_url: str | None) -> FetchedFeed:
+def recent_enclosures(parsed) -> tuple[str, ...]:
+    """The audio links of the RECENT_EPISODES newest items, in the order the feed lists them when it gives no dates."""
+    items = []
+    for entry in parsed.entries[:SCAN_ENTRIES]:
+        audio = next((e.get('href') for e in entry.get('enclosures', []) if 'audio' in e.get('type', '')), None)
+        if audio:
+            stamp = entry.get('published_parsed')
+            items.append((calendar.timegm(stamp) if stamp else 0, audio))
+    items.sort(key=lambda item: item[0], reverse=True)
+    return tuple(audio for _, audio in items[:RECENT_EPISODES])
+
+
+def identify_feed(parser: RSSParser, url: str, channel, title: str, permanent_url: str | None,
+                  enclosures: tuple[str, ...] = ()) -> FetchedFeed:
     """The FetchedFeed of a parsed feed: the key its channel declares (or the address gives) and the address it settled on."""
     identity = parser.extract_source_identity(channel)
     guid, status = resolve_source_guid(
         url, permanent_url=permanent_url, moved_url=identity['moved_url'],
         declared=identity['declared_guid'], blocked=identity['blocked'], generator=identity['generator'])
-    return FetchedFeed(url, title, guid, status, guid or derived_guid(url), permanent_url or url)
+    return FetchedFeed(url, title, guid, status, guid or derived_guid(url), permanent_url or url, enclosures)
 
 
 def fetch_feed(parser: RSSParser, url: str, deadline_seconds: float | None = None) -> FetchedFeed:
@@ -135,7 +153,8 @@ def fetch_feed(parser: RSSParser, url: str, deadline_seconds: float | None = Non
         raise FeedAddError(category_of(meta.get('kind')))
     parsed = parse_checked(parser, content, url)
     title = (parsed.feed.get('title') or '').strip()
-    return identify_feed(parser, url, parser.find_channel_element(content), title, meta.get('permanent_url'))
+    return identify_feed(parser, url, parser.find_channel_element(content), title, meta.get('permanent_url'),
+                         recent_enclosures(parsed))
 
 
 def _free_slug(db, title: str, url: str) -> str:

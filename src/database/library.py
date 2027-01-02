@@ -132,6 +132,17 @@ class LibraryMixin:
         rows = self.get_podcast_rows_by_ids(list(chosen.values()))
         return {shown: rows[pid] for shown, pid in chosen.items() if pid in rows}
 
+    def get_podcast_ids_by_enclosures(self, urls) -> dict[str, set[int]]:
+        """{enclosure url as stored: ids of the feeds holding an episode with it} for the urls given, by the index on original_url."""
+        found: dict[str, set[int]] = {}
+        for chunk in chunked(list(dict.fromkeys(urls))):
+            rows = self.get_connection().execute(
+                f"SELECT DISTINCT original_url, podcast_id FROM episodes WHERE original_url IN ({','.join('?' * len(chunk))})",  # noqa: S608
+                chunk)
+            for row in rows:
+                found.setdefault(row['original_url'], set()).add(row['podcast_id'])
+        return found
+
     def get_client_episodes_by_enclosures(self, pairs: list[tuple[int, str]]) -> dict[tuple[int, str], dict]:
         """Episode rows by (podcast_id, enclosure url); the newest episode wins an address kept by two."""
         found: dict[tuple[int, str], dict] = {}

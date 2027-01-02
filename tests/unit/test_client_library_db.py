@@ -285,3 +285,16 @@ def test_an_old_database_gets_the_marker_as_zero(tmp_path):
     conn.commit()
     _reset()
     assert Database(data_dir=str(tmp_path)).get_podcast_row('old')['device_added'] == 0
+
+
+def test_the_enclosure_lookup_finds_feeds_by_stored_link_and_reads_the_index(temp_db):
+    for slug in ('one', 'two'):
+        temp_db.create_podcast(slug, f'https://example.com/{slug}.xml', slug, follow=False)
+    temp_db.upsert_episode('one', 'a', title='A', original_url='https://cdn.example.com/a.mp3')
+    temp_db.upsert_episode('two', 'b', title='A', original_url='https://cdn.example.com/a.mp3')
+    ids = {r['slug']: r['id'] for r in temp_db.get_connection().execute('SELECT id, slug FROM podcasts')}
+    assert temp_db.get_podcast_ids_by_enclosures(['https://cdn.example.com/a.mp3', 'https://cdn.example.com/none.mp3']) == {
+        'https://cdn.example.com/a.mp3': {ids['one'], ids['two']}}
+    plan = ' '.join(r['detail'] for r in temp_db.get_connection().execute(
+        'EXPLAIN QUERY PLAN SELECT DISTINCT original_url, podcast_id FROM episodes WHERE original_url IN (?, ?)', ('a', 'b')))
+    assert 'idx_episodes_original_url' in plan

@@ -9,9 +9,10 @@ from flask import request
 from api import get_database, json_response
 from client_api import client
 from client_api.auth import client_error
-from client_api.binding import bind_after_fetch, lookup_before_fetch
+from client_api.binding import bind_after_fetch, join_same_audio, lookup_before_fetch
 from client_api.feed_add import (
-    CATEGORY_TEXT, INTERNAL, NOT_A_FEED, FeedAddError, category_of, check_feed_url, identify_feed, parse_checked,
+    CATEGORY_TEXT, INTERNAL, NOT_A_FEED, SCAN_ENTRIES, FeedAddError, category_of, check_feed_url, identify_feed, parse_checked,
+    recent_enclosures,
 )
 from client_api.limits import search_limit
 from client_api.playback import show_key
@@ -33,7 +34,6 @@ PREVIEW_DEADLINE_SECONDS = 20
 PREVIEW_MAX_REDIRECTS = 5
 PREVIEW_MAX_BYTES = 5 * 1024 * 1024
 EPISODE_COUNT = 20
-SCAN_ENTRIES = 500
 
 
 def previews(db, rows: list[dict]) -> list[dict]:
@@ -100,9 +100,9 @@ def preview_feed(db, url) -> dict:
     parsed = parse_checked(parser, content, url)
     channel = parser.find_channel_element(content)
     fields = parser.resolve_channel_fields(content, parsed_feed=parsed, channel=channel)
-    fetched = identify_feed(parser, url, channel, fields['title'], permanent)
+    fetched = identify_feed(parser, url, channel, fields['title'], permanent, recent_enclosures(parsed))
     status = fetched.source_guid_status
-    existing = bind_after_fetch(db, fetched)
+    existing = bind_after_fetch(db, fetched) or join_same_audio(db, fetched)
     artwork = next((a for a in parser.extract_podcast_artwork_url(content, channel=channel) if clean_url(a)), None)
     return {
         'showKey': show_key(existing) if existing else (None if status == STATUS_PRIVATE else derived_guid(url)),

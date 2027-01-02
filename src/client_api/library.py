@@ -9,7 +9,7 @@ from base_url import served_base_url
 from client_api import client
 from client_api.auth import client_error
 from client_api.episodes import paging
-from client_api.binding import bind_after_fetch, lookup_before_fetch
+from client_api.binding import bind_after_fetch, join_same_audio, lookup_before_fetch
 from client_api.feed_add import (
     CATEGORY_TEXT, DAILY_LIMIT, INTERNAL, INVALID_URL, FeedAddError, FetchedFeed, check_feed_url, create_feed, default_route,
     fetch_for_follow, fetch_many, match_lease_seconds, route_for_feed,
@@ -320,7 +320,7 @@ def _settle(db, profile_id: int, podcast: dict | None, outcome, requested: str |
         if not isinstance(outcome, FetchedFeed):
             raise outcome if isinstance(outcome, FeedAddError) else FeedAddError(INTERNAL)
         with _create_lock:
-            podcast = bind_after_fetch(db, outcome)
+            podcast = bind_after_fetch(db, outcome) or join_same_audio(db, outcome)
             if podcast is None:
                 podcast, route, refused = create_feed(db, outcome, requested)
                 if on_created is not None:
