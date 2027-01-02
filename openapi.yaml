@@ -18366,6 +18366,164 @@ paths:
         '401': { $ref: '#/components/responses/ClientUnauthorized' }
         '429': { $ref: '#/components/responses/ClientRateLimited' }
 
+  /client/listening/stats:
+    get:
+      tags: [Client]
+      operationId: clientStats
+      summary: Totals between two local dates
+      description: >-
+        Totals of the profile's listening from the first to the last date, each in the local day of the
+        session that produced it (the session's own utcOffsetMinutes, never the server's zone), grouped by
+        day, show, episode or hour. Only groups with data are returned: days and hours sorted by key, shows
+        and episodes by listened seconds, largest first. The daily counters of a profile that has no session
+        yet count toward day and show. Rolled up sessions are in no day, hour or episode group; the show
+        group adds a monthly rollup row only when its whole month lies inside the range. Every total is
+        rounded once, from the summed milliseconds.
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { name: from, in: query, required: true, schema: { type: string, format: date } }
+        - { name: to, in: query, required: true, schema: { type: string, format: date } }
+        - { name: groupBy, in: query, required: true, schema: { type: string, enum: [day, show, episode, hour] } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [groups]
+                properties:
+                  groups:
+                    type: array
+                    items:
+                      allOf:
+                        - { $ref: '#/components/schemas/StatTotals' }
+                        - type: object
+                          required: [key]
+                          properties:
+                            key: { type: string, description: 'A date, a showKey, showKey/episodeId, or an hour from 0 to 23.' }
+                            title: { type: [string, 'null'] }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+
+  /client/listening/stats/summary:
+    get:
+      tags: [Client]
+      operationId: clientStatsSummary
+      summary: All-time totals and streaks
+      description: >-
+        Every total of the profile: stored sessions, monthly rollups of sessions that were archived, and the daily
+        counters stored before the profile's first session. A total never decreases except through a clear, a
+        profile deletion or an erase. Sessions from every device of the profile and from feeds the server no
+        longer has are included. Today, for the streaks, is the local date at utcOffsetMinutes when sent,
+        else at the offset of the profile's latest session, else in the server's configured time zone.
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/utcOffsetMinutes' }
+      responses:
+        '200':
+          description: OK. Totals are the rollup rows plus the stored sessions, so they never decrease.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/StatTotals' }
+                  - type: object
+                    required: [since, currentStreakDays, longestStreakDays]
+                    properties:
+                      since: { type: [string, 'null'], format: date, description: 'The first day with data, imports included.' }
+                      currentStreakDays: { type: integer, minimum: 0 }
+                      longestStreakDays: { type: integer, minimum: 0 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+
+  /client/listening/history:
+    get:
+      tags: [Client]
+      operationId: clientHistory
+      summary: Sessions, latest first
+      description: The profile's stored sessions by start time, newest first, ties by session id, paged with a keyset cursor. Sessions already rolled up are not listed.
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/pageLimit' }
+        - { $ref: '#/components/parameters/pageCursor' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sessions, nextCursor]
+                properties:
+                  sessions: { type: array, items: { $ref: '#/components/schemas/StoredSession' } }
+                  nextCursor: { type: [string, 'null'] }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+
+  /client/listening/wrap/{year}:
+    get:
+      tags: [Client]
+      operationId: clientWrap
+      summary: The numbers for one year
+      description: >-
+        The totals, top shows, months, listening days, longest streak and busiest hour of one local year, where a
+        session's local year comes from its own utcOffsetMinutes. The answer is computed on request and cached
+        until the profile's statistics change. The current year returns the numbers so far. A year with no
+        listening, a year after the current local year, or a year outside 2000 to 2100 is 404.
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { name: year, in: path, required: true, schema: { type: integer, minimum: 2000, maximum: 2100 } }
+        - { $ref: '#/components/parameters/utcOffsetMinutes' }
+      responses:
+        '200':
+          description: OK. The app draws the cards.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/YearWrap' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+
+  /client/listening/insights:
+    get:
+      tags: [Client]
+      operationId: clientInsights
+      summary: Completion rate and usual drop-off point per show
+      description: >-
+        From the profile's stored progress: an episode is started when its position is above zero or it is played,
+        finished when played. completionRate is finished over started; medianDropOffFraction is the median of
+        position over duration of the started, unplayed episodes that have a duration, else null. Shows with no
+        started episode are left out; shows are sorted by started episodes, largest first.
+      security: [{ deviceToken: [] }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [shows]
+                properties:
+                  shows:
+                    type: array
+                    items:
+                      type: object
+                      required: [showKey, episodesStarted, episodesFinished, completionRate]
+                      properties:
+                        showKey: { type: string }
+                        title: { type: [string, 'null'] }
+                        episodesStarted: { type: integer, minimum: 0 }
+                        episodesFinished: { type: integer, minimum: 0 }
+                        completionRate: { type: number, minimum: 0, maximum: 1 }
+                        medianDropOffFraction: { type: [number, 'null'], minimum: 0, maximum: 1, description: 'Where unfinished episodes usually stop, as a fraction of the episode.' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+
   /client/events:
     get:
       tags: [Client]
@@ -19221,6 +19379,12 @@ components:
       required: false
       description: nextCursor from the previous page.
       schema: { type: string }
+    utcOffsetMinutes:
+      name: utcOffsetMinutes
+      in: query
+      required: false
+      description: The listener's offset from UTC now, in minutes. It decides which day is today. Without it the server uses the offset of the profile's latest session, then its own time zone.
+      schema: { type: integer, minimum: -840, maximum: 840 }
     correction_id:
       name: correction_id
       in: path
@@ -19630,6 +19794,45 @@ components:
               properties:
                 days: { type: array, items: { type: integer, minimum: 0 }, description: 'Indexes into statistics.days of the request.' }
                 sessions: { type: array, items: { type: integer, minimum: 0 }, description: 'Indexes into sessions.sessions of the request.' }
+    StatTotals:
+      type: object
+      required: [listenedSeconds, savedBySpeedSeconds, savedByTrimmingSeconds, skippedSeconds, savedByAdCutsSeconds, sessions, episodesFinished]
+      properties:
+        listenedSeconds: { type: integer, minimum: 0 }
+        savedBySpeedSeconds: { type: integer, minimum: 0 }
+        savedByTrimmingSeconds: { type: integer, minimum: 0 }
+        skippedSeconds: { type: integer, minimum: 0 }
+        savedByAdCutsSeconds: { type: integer, minimum: 0 }
+        sessions: { type: integer, minimum: 0 }
+        episodesFinished: { type: integer, minimum: 0 }
+    YearWrap:
+      allOf:
+        - { $ref: '#/components/schemas/StatTotals' }
+        - type: object
+          required: [year, topShows, byMonth]
+          properties:
+            year: { type: integer }
+            daysListened: { type: integer, minimum: 0 }
+            longestStreakDays: { type: integer, minimum: 0 }
+            topShows:
+              type: array
+              items:
+                type: object
+                required: [showKey, listenedSeconds]
+                properties:
+                  showKey: { type: string }
+                  title: { type: [string, 'null'] }
+                  listenedSeconds: { type: integer, minimum: 0 }
+                  episodesFinished: { type: integer, minimum: 0 }
+            byMonth:
+              type: array
+              items:
+                type: object
+                required: [month, listenedSeconds]
+                properties:
+                  month: { type: integer, minimum: 1, maximum: 12 }
+                  listenedSeconds: { type: integer, minimum: 0 }
+            busiestHour: { type: [integer, 'null'], minimum: 0, maximum: 23 }
     UiPreferencesResponse:
       type: object
       required: [preferences]
