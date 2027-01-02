@@ -22,10 +22,10 @@ type Draft = Record<LimitName, number | null>;
 
 const inRange = (v: number | null, min: number, max: number): v is number => v !== null && Number.isInteger(v) && v >= min && v <= max;
 
-function ClientLimitsBlock() {
+function ClientLimitsBlock({ enabled = true }: { enabled?: boolean }) {
   const queryClient = useQueryClient();
   const baseId = useId();
-  const { data: settings, isError } = useQuery({ queryKey: CLIENT_SETTINGS_QUERY_KEY, queryFn: getClientSettings });
+  const { data: settings, isError } = useQuery({ queryKey: CLIENT_SETTINGS_QUERY_KEY, queryFn: getClientSettings, enabled });
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);

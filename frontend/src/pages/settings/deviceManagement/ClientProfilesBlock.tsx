@@ -469,8 +469,8 @@ function ProfileRow({ profile, isLast }: { profile: ClientProfile; isLast: boole
   );
 }
 
-function ClientProfilesBlock() {
-  const { data: profiles, isError, isLoading } = useQuery({ queryKey: PROFILES_QUERY_KEY, queryFn: listProfiles });
+function ClientProfilesBlock({ enabled = true }: { enabled?: boolean }) {
+  const { data: profiles, isError, isLoading } = useQuery({ queryKey: PROFILES_QUERY_KEY, queryFn: listProfiles, enabled });
   return (
     <div>
       <h3 className={`${subHeading} mb-1`}>Profiles</h3>

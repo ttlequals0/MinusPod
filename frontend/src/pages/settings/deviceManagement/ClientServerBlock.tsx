@@ -14,11 +14,11 @@ const MAX_NAME_LENGTH = 64;
 
 const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((v, i) => v === b[i]);
 
-function ClientServerBlock() {
+function ClientServerBlock({ enabled = true }: { enabled?: boolean }) {
   const queryClient = useQueryClient();
   const nameId = useId();
   const addressId = useId();
-  const { data: settings, isError } = useQuery({ queryKey: CLIENT_SETTINGS_QUERY_KEY, queryFn: getClientSettings });
+  const { data: settings, isError } = useQuery({ queryKey: CLIENT_SETTINGS_QUERY_KEY, queryFn: getClientSettings, enabled });
   const [name, setName] = useState('');
   const [list, setList] = useState<string[]>([]);
   const [draft, setDraft] = useState('');
