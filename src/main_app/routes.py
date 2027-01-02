@@ -22,7 +22,7 @@ from werkzeug.utils import safe_join
 import config
 from base_url import get_base_url, local_name_base_url, served_base_url
 from culvert_urls import remote_address, rewrite_feed_links, to_remote
-from media_address import keys_on_media, load_media_links, move_file_links
+from media_address import KeyWouldReachMedia, load_media_links, move_file_links
 from api import apply_url_prefix, daily_limit_response, image_response, limiter, public_path
 from api.app_pairing import PRIVATE_HEADERS, TOKEN_RE, live_token_expiry
 import pairing_tokens
@@ -199,10 +199,10 @@ def _on_media_address(rss: str) -> str:
     links = load_media_links(db)
     if not links.address:
         return rss
-    moved = move_file_links(rss, served_base_url(), links, db.get_media_address_overrides())
-    if not links.send_keys and keys_on_media(moved, links.address):
+    try:
+        return move_file_links(rss, served_base_url(), links, db.get_media_address_overrides())
+    except KeyWouldReachMedia:
         abort(503, description='cannot safely serve links on the media address')
-    return moved
 
 
 def _remote_address_or_503():

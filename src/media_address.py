@@ -120,22 +120,32 @@ def load_media_links(db) -> MediaLinks:
     return MediaLinks(address, send_keys_enabled(db, address))
 
 
+class KeyWouldReachMedia(Exception):
+    """A link holding a feed key would be served from the media address while the key switch is off."""
+
+
 def move_file_links(rss: str, server: str, links: MediaLinks, overrides: dict) -> str:
     """Point the episode file links and channel cover on `server` at the media address, link by link.
 
-    `overrides` maps a feed slug to its media_address_override; a feed not listed inherits.
+    `overrides` maps a feed slug to its media_address_override; a feed not listed inherits. The same pass
+    raises KeyWouldReachMedia when a link on the media address, moved or already there, holds a key the switch forbids.
     """
     media = links.address
-    server = server.rstrip('/')
-    if not media or server == media:
+    if not media:
         return rss
-    pattern = re.compile(re.escape(server) + _FILE_LINK)
+    server, media_root = server.rstrip('/'), media.rstrip('/')
+    media_link = re.escape(media_root) + r'/[^"\'<> ]*'
+    pattern = re.compile(media_link if server == media else f'{re.escape(server)}{_FILE_LINK}|{media_link}')
 
     def move(match):
         url = match.group(0)
-        slug = match.group(1) or match.group(2)
-        target = links.base(overrides.get(slug), has_feed_key(url))
-        return url if target is None else target.rstrip('/') + url[len(server):]
+        slug = next((g for g in match.groups() if g), None)
+        target = None if slug is None else links.base(overrides.get(slug), has_feed_key(url))
+        if target is not None:
+            url = target.rstrip('/') + url[len(server):]
+        if not links.send_keys and has_feed_key(url) and keys_on_media(url, media):
+            raise KeyWouldReachMedia
+        return url
 
     return pattern.sub(move, rss)
 

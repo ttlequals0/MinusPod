@@ -448,7 +448,7 @@ def test_a_serve_that_would_put_a_key_on_the_media_address_is_refused():
     _stale_keyed_cache()
     set_media(send_keys=False)
     with patch('main_app.feeds.refresh_rss_feed'), \
-         patch('main_app.routes.move_file_links', lambda rss, server, links, overrides: rss.replace(BASE + '/', MEDIA + '/')):
+         patch.object(media_address.MediaLinks, 'base', lambda self, feed_override, has_key: self.address):
         resp = app.test_client().get(f'/{SLUG}')
     assert resp.status_code == 503 and KEY not in resp.get_data(as_text=True)
 
@@ -533,3 +533,71 @@ def test_overrides_are_read_in_one_query_for_any_number_of_links():
     with patch.object(type(db), 'get_media_address_overrides', lambda self: (calls.append(1), original())[1]):
         served('recents')
     assert len(calls) == 1
+
+
+# ---- one pass: the move and the key guard agree with the two-pass rule they replace ----
+
+def _two_pass(rss, server, links, overrides):
+    """The rule before the guard joined the move: move each link, then refuse any keyed link on the media address."""
+    media = links.address
+    server = server.rstrip('/')
+    if media and server != media:
+        pattern = re.compile(re.escape(server) + media_address._FILE_LINK)
+
+        def move(match):
+            url = match.group(0)
+            target = links.base(overrides.get(match.group(1) or match.group(2)), media_address.has_feed_key(url))
+            return url if target is None else target.rstrip('/') + url[len(server):]
+
+        rss = pattern.sub(move, rss)
+    if media and not links.send_keys and media_address.keys_on_media(rss, media):
+        return None
+    return rss
+
+
+def _single_pass(rss, server, links, overrides):
+    try:
+        return media_address.move_file_links(rss, server, links, overrides)
+    except media_address.KeyWouldReachMedia:
+        return None
+
+
+def _sample(server, media):
+    plain, keyed = f'{server}/episodes/{SLUG}/{EP}.mp3', f'{server}/episodes/{SLUG}/{EP}.vtt?key={KEY}'
+    return {
+        'plain server links': f'<a href="{plain}"/><b url="{server}/{SLUG}/cover-minuspod-abcd.jpg"/>',
+        'keyed server link': f'<a href="{plain}"/><a href="{keyed}"/>',
+        'plain media link': f'<a href="{media}/episodes/{SLUG}/{EP}.mp3"/>',
+        'keyed media link': f'<a href="{media}/episodes/{SLUG}/{EP}.vtt?key={KEY}"/>',
+        'keyed media link in amp form': f'<a href="{media}/x.mp3?a=1&amp;key={KEY}"/>',
+        'keyed cover on media': f'<a href="{media}/{SLUG}/cover-minuspod-abcd-{KEY}.jpg"/>',
+        'other hosts': f'<a href="https://example.com/e.mp3?key={KEY}"/><a href="{plain}"/>',
+        'override off': f'<a href="{plain}"/>',
+    }
+
+
+@pytest.mark.parametrize('send_keys', [False, True])
+@pytest.mark.parametrize('server,media', [
+    (BASE, MEDIA), (BASE, f'{BASE}/cdn'), (f'{MEDIA}/pods', MEDIA), (MEDIA, MEDIA), (BASE + '/', MEDIA)])
+def test_the_single_pass_matches_the_two_pass_rule_it_replaces(server, media, send_keys):
+    links = media_address.MediaLinks(media, send_keys)
+    for name, xml in _sample(server.rstrip('/'), media).items():
+        for overrides in ({}, {SLUG: 0}, {SLUG: 1}):
+            assert _single_pass(xml, server, links, overrides) == _two_pass(xml, server, links, overrides), (name, overrides)
+
+
+def test_a_link_already_on_the_media_address_with_a_key_is_refused_while_the_switch_is_off():
+    xml = f'<a href="{MEDIA}/episodes/{SLUG}/{EP}.vtt?key={KEY}"/>'
+    with pytest.raises(media_address.KeyWouldReachMedia):
+        media_address.move_file_links(xml, BASE, media_address.MediaLinks(MEDIA, False), {})
+    assert media_address.move_file_links(xml, BASE, media_address.MediaLinks(MEDIA, True), {}) == xml
+
+
+def test_a_keyed_link_on_the_server_address_stays_there_and_is_not_refused():
+    xml = f'<a href="{BASE}/episodes/{SLUG}/{EP}.vtt?key={KEY}"/>'
+    assert media_address.move_file_links(xml, BASE, media_address.MediaLinks(MEDIA, False), {}) == xml
+
+
+def test_no_media_address_returns_the_feed_untouched():
+    xml = f'<a href="{BASE}/episodes/{SLUG}/{EP}.mp3?key={KEY}"/>'
+    assert media_address.move_file_links(xml, BASE, media_address.MediaLinks(None, False), {}) is xml
