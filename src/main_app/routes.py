@@ -42,7 +42,9 @@ from ad_chapters import served_chapters_body
 from database.downloads import capture_request
 from database.podcasts import has_upstream_audio, is_youtube_feed
 from database.queue import compute_queue_priority
-from feed_key_state import keys_match, rekey_cached_feed, repoint_feed_links, stamp_legacy_feed
+from feed_key_state import (
+    holds_key_shaped_link, rekey_cached_feed, repoint_feed_links, stamp_legacy_feed, subscriber_keys_in_links,
+)
 from storage import RssBuildLockTimeout
 from rss_parser import (
     RSS_RENDER_VERSION,
@@ -178,6 +180,15 @@ def _own_bases() -> set[str]:
     return {get_base_url().rstrip('/'), served_base_url().rstrip('/')}
 
 
+def _serves_a_foreign_key(served: str) -> bool:
+    """True when the feed would reach a request with the stored global key or a subscriber key it did not present."""
+    supplied = request.args.get('key') or ''
+    stored = db.get_setting('feed_auth_key')
+    if stored and supplied != stored and stored in served:
+        return True
+    return any(token != supplied for token in subscriber_keys_in_links(served))
+
+
 def _at_current_key_state(slug: str, cached_rss: str) -> str | None:
     """The cached feed moved to the current base address and set to the current feed key state; None when it cannot be trusted.
 
@@ -188,8 +199,10 @@ def _at_current_key_state(slug: str, cached_rss: str) -> str | None:
     current = get_base_url().rstrip('/')
     base = extract_cached_base_url(cached_rss)
     if base is None:
-        # Not a feed this server rendered with a marker: safe only when no key is in force and none is in it.
-        return cached_rss if not active and keys_match(cached_rss, current, None) else None
+        # Not a marked rendering: safe only when no key is in force and no stored key or key-shaped link is in it, under any base.
+        stored = db.get_setting('feed_auth_key')
+        clean = not active and not (stored and stored in cached_rss) and not holds_key_shaped_link(cached_rss, slug)
+        return cached_rss if clean else None
     if base.rstrip('/') == current and extract_cached_feed_key_id(cached_rss) == feed_key_id(active):
         return cached_rss
     return rekey_cached_feed(cached_rss, active, slug, new_base=current)
@@ -982,6 +995,11 @@ def register_routes(app):
             personalized = _personalize_rss_for_subscriber(cached_rss)
             served = (_on_remote_address(personalized, cached_base) if is_culvert_request()
                       else _on_served_address(personalized, cached_base, slug))
+            if _serves_a_foreign_key(served):
+                feed_logger.warning(f"[{slug}] feed held back: it holds a key the request did not present")
+                busy = Response('', status=503)
+                busy.headers['Retry-After'] = str(RSS_BUSY_RETRY_AFTER_S)
+                return busy
             return _conditional_feed_response(served, 'application/rss+xml')
         else:
             feed_logger.error(f"[{slug}] RSS feed not available")

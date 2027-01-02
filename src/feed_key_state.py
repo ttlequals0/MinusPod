@@ -17,6 +17,7 @@ STAMP_GATE = 'served_feed_render_marker_once'
 _COVER = re.compile(r'(?P<head>.*/cover-minuspod)(?:-(?P<ver>[0-9a-f]{8}))?(?:-(?P<key>[0-9a-f]{64}))?\.jpg')
 _QUERY_KEY = re.compile(r'(?:^|&|&amp;)key=([0-9a-f]{64})(?=&|$)')
 # Any run the server can serve as a slug or id (legacy slugs hold dots, capitals, unicode); never a URL delimiter.
+_SUBSCRIBER_TOKEN = re.compile(r'[0-9a-f]{16}\.[0-9a-f]{64}')
 _ID = r'[^/?#"\'<>&\s]+'
 _KEY_QUERY = r'(?:\?key=(?:[0-9a-f]{16}\.)?[0-9a-f]{64})?'
 
@@ -81,6 +82,28 @@ def _with_key(url: str, key: str | None) -> str:
     if key and not cover:
         others.append(f'key={key}')
     return path + ('?' + '&amp;'.join(others) if others else '')
+
+
+def _shaped_like_a_server_link(url: str, slug: str) -> bool:
+    """True when the path of a link, under any host and any path prefix, is one of the shapes the renderer writes."""
+    rest = url.split('://', 1)[1] if '://' in url else url
+    rest = rest.split('/', 1)[1] if '/' in rest else ''
+    pattern = _server_link_re(slug)
+    return any(pattern.fullmatch(rest[start:]) for start in [0] + [i + 1 for i, c in enumerate(rest) if c == '/'])
+
+
+def holds_key_shaped_link(rss: str, slug: str) -> bool:
+    """True when a link slot holds a key on a server-shaped path under any host; a path that is not server-shaped never counts."""
+    found = []
+    map_feed_links(rss, lambda url: found.append(url) or url, IMAGE_URL_LINK)
+    return any(_carries_other_key(url, None) and _shaped_like_a_server_link(url, slug) for url in found)
+
+
+def subscriber_keys_in_links(rss: str) -> set[str]:
+    """The subscriber-form keys (id.secret) in link slots."""
+    found = []
+    map_feed_links(rss, lambda url: found.append(url) or url, IMAGE_URL_LINK)
+    return {token for url in found for token in _SUBSCRIBER_TOKEN.findall(url)}
 
 
 def _move_links(rss: str, slug: str, old_prefix: str, new_prefix: str, key) -> str:

@@ -66,6 +66,7 @@ def db(preserve_setting):
     limiter.enabled = True
     limiter.reset()
     app_db.delete_podcast(SLUG)
+    (routes_mod.storage.get_podcast_dir(SLUG) / 'modified-rss.xml').unlink(missing_ok=True)
     feeds_mod.invalidate_feed_cache()
 
 
@@ -808,3 +809,54 @@ def test_a_refused_feed_still_records_the_request_for_dormancy(db):
     with app.test_client() as client, patch('main_app.feeds.refresh_rss_feed'):
         assert client.get(f'/{SLUG}?key={GLOBAL_KEY}').status_code == 503
     assert db.get_podcast_row(SLUG)['last_feed_request_at'] is not None
+
+
+# --- a key the request did not present never leaves the server ------------------------------------------
+
+def _no_key_in_any_200(client, path, *keys):
+    response = client.get(path)
+    if response.status_code == 200:
+        text = response.get_data(as_text=True)
+        assert not any(k in text for k in keys)
+    return response
+
+
+@pytest.mark.parametrize('stored_key_left_in_cache', [True, False], ids=['stored-key', 'other-key'])
+def test_an_unmarked_cache_with_a_key_under_an_older_base_is_not_served_as_is(db, stored_key_left_in_cache):
+    held_key = GLOBAL_KEY if stored_key_left_in_cache else FAKE_KEY
+    routes_mod.storage.save_rss(SLUG, _legacy(_legacy_enclosure(SLUG, held_key).replace(BASE, OLD)))
+    db.set_setting('feed_auth_enabled', 'false', is_default=False)  # the stored key is kept
+    _hold(db)
+    with app.test_client() as client, patch('main_app.feeds.refresh_rss_feed'):
+        response = _no_key_in_any_200(client, f'/{SLUG}', GLOBAL_KEY, FAKE_KEY)
+    assert response.status_code == 503
+
+
+def test_a_publisher_artwork_url_with_64_hex_on_a_non_server_path_still_serves(db):
+    db.set_setting('feed_auth_enabled', 'false', is_default=False)
+    routes_mod.storage.save_rss(SLUG, _legacy(
+        f'<itunes:image href="https://cdn.example.com/img/{FAKE_KEY}.jpg"/>'
+        f'<itunes:image href="https://cdn.example.com/x.jpg?key={FAKE_KEY}"/>'))
+    _hold(db)
+    with app.test_client() as client:
+        assert _served(client, f'/{SLUG}').status_code == 200
+
+
+def test_a_subscriber_request_never_receives_another_subscribers_key(db):
+    other = db.create_feed_subscriber_key(SLUG, 'Other')['token']
+    mine = db.create_feed_subscriber_key(SLUG, 'Mine')['token']
+    routes_mod.storage.save_rss(SLUG, _marked(
+        f'<item><enclosure url="{BASE}/episodes/{SLUG}/{EP}.mp3?key={GLOBAL_KEY}"/>'
+        f'<podcast:transcript url="{BASE}/episodes/{SLUG}/{EP}.vtt?key={other}"/></item>'))
+    with app.test_client() as client, patch('main_app.feeds.refresh_rss_feed'):
+        response = _no_key_in_any_200(client, f'/{SLUG}?key={mine}', other, GLOBAL_KEY)
+    assert response.status_code == 503
+
+
+def test_the_stored_key_never_reaches_an_unauthenticated_request_on_any_branch(db):
+    db.set_setting('feed_auth_enabled', 'false', is_default=False)
+    for key_state in (None, GLOBAL_KEY):
+        routes_mod.storage.save_rss(SLUG, _marked(f'<item><enclosure url="{BASE}/episodes/{SLUG}/{EP}.mp3"/>'
+                                                  f'<description><![CDATA[{GLOBAL_KEY}]]></description></item>', key=key_state))
+        with app.test_client() as client, patch('main_app.feeds.refresh_rss_feed'):
+            assert _no_key_in_any_200(client, f'/{SLUG}', GLOBAL_KEY).status_code in (200, 503)
