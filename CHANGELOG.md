@@ -12,7 +12,7 @@ release notes.
 
 ### Breaking
 
-- The four 2.x listening routes are removed with no alias: `POST /api/v1/listening/sync`, `GET /api/v1/listening/up-next`, `DELETE /api/v1/listening`, and `GET /api/v1/feeds/{slug}/episodes/{episode_id}/listening`. The `listening` field of episode detail is removed too (#1318).
+- The four 2.x listening routes are removed with no alias: `POST /api/v1/listening/sync`, `GET /api/v1/listening/up-next`, `DELETE /api/v1/listening`, and `GET /api/v1/feeds/{slug}/episodes/{episode_id}/listening`. The `listening` field of episode detail is also removed (#1318).
 - Listening sync now requires a paired device. An existing sync client cannot sync again until it is paired, and an API token no longer works for sync.
 - The web player no longer records listening on the server. It retains its resume position in the browser only.
 - The listening data of a single feed can no longer be cleared. Clearing removes everything for one profile.
@@ -27,7 +27,7 @@ release notes.
 ### Added
 
 - Profiles separate listening data. Each profile has its own playback positions, Up Next list, statistics, and shared items. A server has one profile, `owner`, until more are created.
-- A device pairs with a code. A profile's owner creates the code with a 6-digit PIN and a QR token. The code expires after 10 minutes by default, and a profile has a single live code.
+- A device pairs with a code. The profile's owner creates the code, which has a 6-digit PIN and a QR token. The code expires after 10 minutes by default, and a profile has a single live code.
 - A paired device receives a device token that is displayed once, is stored hashed, and is required on the client path even if the instance has no password.
 - Settings > Device Management includes profiles, devices, and pairing. It also includes the server name, the address list, and eight limits: four for devices and pairing, and four for listening data.
 - The client API under `/api/v1/client`: ping, pairing claim, devices, capabilities, listening sync, and Up Next. The routes are listed in `openapi.yaml`, and the contract version is 1.
