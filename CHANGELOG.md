@@ -23,13 +23,14 @@ release notes.
 - Back up the database before the first start on 3.0. The first start takes a snapshot named `pre-3.0-migration-<timestamp>-<pid>-<id>.db` in the `backups` folder of the data directory before it rebuilds the listening tables.
 - Existing listening data moves to the first profile, `owner`.
 - If the migration fails, nothing is changed and the server does not start. The log names the snapshot file.
+- The first profile follows every existing feed through MinusPod. A feed added later in the web UI is followed by the first profile too, and a profile created later follows nothing until its app follows or matches shows.
 
 ### Added
 
 - Profiles separate listening data. Each profile has its own playback positions, Up Next list, statistics, and shared items. A server has one profile, `owner`, until more are created.
 - A device pairs with a code. The profile's owner creates the code, which has a 6-digit PIN and a QR token. The code expires after 10 minutes by default, and a profile has a single live code.
 - A paired device receives a device token that is displayed once, is stored hashed, and is required on the client path even if the instance has no password.
-- Device management is a Settings category with Profiles, Server, Limits, and Episodes in use sections. Profiles covers profiles, devices, and pairing, and Server covers the server name and the address list. Limits has ten fields: four for devices and pairing, four for listening data, and two for requests.
+- Device management is a Settings category with Profiles, Server, Limits, and Episodes in use sections. Profiles covers profiles, devices, and pairing, and Server covers the server name and the address list. Limits has eleven fields: four for devices and pairing, four for listening data, and three for requests and new feeds.
 - The client API under `/api/v1/client`: ping, pairing claim, devices, capabilities, listening sync, and Up Next. The routes are listed in `openapi.yaml`, and the contract version is 1.
 - `MINUSPOD_CLIENT_PORT` is an optional third port for listening apps. It serves the feed routes and the client path, and everything else on it returns an empty 404. The client path is not served via Culvert.
 - Up Next can be changed with `edits` (`add`, `remove`, `move`, and `clear`) as well as replaced whole. The list is limited to 500 entries.
@@ -49,6 +50,14 @@ release notes.
 - Retention skips an episode that a profile has in Up Next, has partly played within 30 days, or requested and is still queued or running. `retentionProtectInUse` and `retentionProtectDays` in `GET/PUT /api/v1/settings/client` control this. In Settings > Device management > Episodes in use, **Protect episodes in use from cleanup** and **Partly played within (days)** set the same values.
 - A media address (#1343) moves episode file links in feeds to a proxy or CDN. Set it in Settings > Authenticated feeds or with `MEDIA_BASE_URL`. Feed URLs and GUIDs do not change, and **Test media address** checks that both addresses answer alike.
 - Feed keys remain on the feed address unless **Send feed keys to the media address** is enabled. Changing the address to another host turns the switch off, and a feed that would send a key to the media address otherwise returns 503. A feed's **Media address** row overrides the address for that feed.
+- A profile has a library of followed shows, each with a route of `direct` or `minuspod`. Apps follow, unfollow, and set the route through `/api/v1/client/library`, and each show has a `showKey` that the server returns and the app adopts. Unfollowing never deletes a feed.
+- Direct mode is a new per-feed processing mode. The server lists the feed's episodes and never downloads or processes them, the served feed names the publisher's audio, and the processing actions return 409. It is for subscribed feeds only, and the web UI offers it in the Processing mode select.
+- `POST /api/v1/client/library/match` follows the shows of an app's local library at the first pairing, up to 500 per request. Shows that the server holds are followed, and new ones are added as direct feeds. Each show receives its own result with a failure category.
+- A profile can add 50 new feeds a day by default. `newFeedsPerDay` in `GET/PUT /api/v1/settings/client` and **New feeds per profile per day** in Settings > Device management > Limits change it. A follow over the limit returns 429 with `resetAt`, and the first match of a profile is exempt.
+- A feed that a paired device adds is fetched under public-only rules, whatever `MINUSPOD_ALLOW_PRIVATE_FEED_HOSTS` allows for your own feeds. Changing its source address in the web UI lifts the limit, and a configuration import never does.
+- Discovery routes for apps: podcast search, charts by category and country, YouTube search, a feed preview that stores nothing, search of followed shows, people search, and share links. A share link is `null` unless the feed's address is judged public.
+- Transcript hits in the client search have `positionSeconds` on the current cut and the `mediaVersion` that it applies to. Library shows and episodes also return the Podcasting 2.0 `persons`, `podroll`, and `funding` fields.
+- Feeds have a follower count, `followerCount` in the API, and the dashboard shows it on each feed. `GET /api/v1/feeds?followers=none` and the **No followers** filter list the feeds that nobody follows.
 - Audio, transcript, and chapters responses have the header `X-MinusPod-Media-Version`, and episode responses have `mediaVersion`, so a client can tell whether it holds the current cut.
 - History > Downloads shows the device and profile of a download that a device feed key made, in the Subscriber column.
 
