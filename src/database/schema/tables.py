@@ -791,7 +791,8 @@ TABLE_DDL['client_events'] = """CREATE TABLE IF NOT EXISTS client_events (
     covers_event_id INTEGER,
     previous_version INTEGER,
     current_version INTEGER,
-    year INTEGER
+    year INTEGER,
+    announced_ready INTEGER
 )"""
 
 CLIENT_IDENTITY_INDEX_SQL = (

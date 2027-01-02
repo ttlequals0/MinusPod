@@ -184,6 +184,29 @@ def test_approving_a_held_recut_does_not_notify_a_requester_again(second):
     assert kinds()[-1] == 'version_changed'
 
 
+def test_approving_a_held_recut_of_an_episode_with_an_old_stream_run_and_no_events_is_a_version_change_only():
+    publish(0)
+    db.begin_stream_run(SLUG, EP, resuming=False, prior_status='discovered')
+    db.retire_stream_run(SLUG, EP, published=True)
+    db.get_connection().execute("DELETE FROM client_events")
+    db.get_connection().commit()
+    publish(1, hold=True)
+    assert events(types={'awaiting_approval'})[0]['announced_ready'] == 0
+    with patch.object(approval, 'fire_event'):
+        assert approval._approve(db, SLUG, EP, 'Events Feed')
+    assert kinds() == ['awaiting_approval', 'version_changed']
+
+
+def test_a_hold_made_before_the_decision_was_recorded_falls_back_to_inference():
+    publish(0)
+    publish(1, hold=True)
+    db.get_connection().execute("UPDATE client_events SET announced_ready = NULL")
+    db.get_connection().commit()
+    with patch.object(approval, 'fire_event'):
+        assert approval._approve(db, SLUG, EP, 'Events Feed')
+    assert kinds().count('episode_ready') == 1 and kinds()[-1] == 'version_changed'
+
+
 def test_approving_a_held_first_cut_after_a_preview_is_ready_and_a_version_change(second):
     db.get_connection().execute("UPDATE episodes SET processed_version = 2 WHERE episode_id = ?", (EP,))
     db.get_connection().commit()

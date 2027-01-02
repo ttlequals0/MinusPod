@@ -37,9 +37,11 @@ def _record_published(db, slug, episode_id, episode):
     try:
         podcast_id = episode['podcast_id']
         requesters = db.profiles_awaiting_ready(podcast_id, episode_id)
-        previous, current = db.last_awaiting_versions(podcast_id, episode_id)
-        had_published = previous is not None and db.was_published_before(slug, podcast_id, episode_id)
-        if announces_ready(previous, had_published):
+        previous, current, announced = db.last_awaiting_hold(podcast_id, episode_id)
+        if announced is None:
+            # a hold recorded before the decision was stored: infer it
+            announced = announces_ready(previous, previous is not None and db.was_published_before(slug, podcast_id, episode_id))
+        if announced:
             db.record_episode_ready(slug, episode_id, requesters)
         if announces_version_change(previous, current):
             db.record_client_event('version_changed', slug=slug, episode_id=episode_id,

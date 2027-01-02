@@ -85,6 +85,21 @@ def test_an_existing_database_gets_the_events_table_and_keeps_its_data(tmp_path)
     Database._instance = None
 
 
+def test_an_existing_database_gets_the_announced_ready_column_and_keeps_its_events(tmp_path):
+    Database._instance = None
+    first = Database(data_dir=str(tmp_path))
+    first.create_podcast(SLUG, 'https://example.com/use.xml', 'Use Show')
+    first.record_client_event('wrap_ready', year=2026)
+    conn = first.get_connection()
+    conn.execute("ALTER TABLE client_events DROP COLUMN announced_ready")
+    conn.commit()
+    Database._instance = None
+    upgraded = Database(data_dir=str(tmp_path))
+    rows = upgraded.get_connection().execute("SELECT type, announced_ready FROM client_events").fetchall()
+    assert [(r['type'], r['announced_ready']) for r in rows] == [('wrap_ready', None)]
+    Database._instance = None
+
+
 class TestRetentionInUse:
     def test_an_unused_old_episode_is_swept(self, db):
         seed(db, 'old-unused')

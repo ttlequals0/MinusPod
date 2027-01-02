@@ -760,6 +760,8 @@ class SchemaMixin(DeferredUpgradeMixin):
         """)
         conn.commit()
 
+        self._add_column_if_missing(conn, 'client_events', 'announced_ready', 'INTEGER',
+                                    self._get_table_columns(conn, 'client_events'))
         dl_cols = self._get_table_columns(conn, 'episode_downloads')
         self._add_column_if_missing(conn, 'episode_downloads', 'last_request_line', 'TEXT', dl_cols)
         self._add_column_if_missing(conn, 'episode_downloads', 'last_request_headers', 'TEXT', dl_cols)

@@ -74,7 +74,8 @@ def _record_publication_events(slug, episode_id, prior, approval, version, reque
         with db.transaction(immediate=True) as conn:
             if approval.get('approval_pending_at'):
                 db.record_client_event('awaiting_approval', slug=slug, podcast_id=podcast_id, episode_id=episode_id,
-                                       previous_version=previous, current_version=version, conn=conn)
+                                       previous_version=previous, current_version=version, conn=conn,
+                                       announced_ready=announces_ready(previous, bool(prior.get('processed_file'))))
             else:
                 if announces_ready(previous, bool(prior.get('processed_file'))):
                     db.record_episode_ready(slug, episode_id, requesters, podcast_id=podcast_id, conn=conn)

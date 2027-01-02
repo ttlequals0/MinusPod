@@ -53,16 +53,18 @@ class NewEvent:
     previous_version: int | None = None
     current_version: int | None = None
     year: int | None = None
+    announced_ready: bool | None = None
 
 
 class ClientEventMixin:
     def record_client_event(self, event_type: str, *, slug: str | None = None, podcast_id: int | None = None,
                             episode_id: str | None = None, profile_id: int | None = None,
                             covers_event_id: int | None = None, previous_version: int | None = None,
-                            current_version: int | None = None, year: int | None = None, conn=None) -> int | None:
+                            current_version: int | None = None, year: int | None = None,
+                            announced_ready: bool | None = None, conn=None) -> int | None:
         """Append one event and return its id; never raises. With `conn` it joins the caller's transaction."""
         event = NewEvent(event_type, slug, podcast_id, episode_id, profile_id, covers_event_id,
-                         previous_version, current_version, year)
+                         previous_version, current_version, year, announced_ready)
         try:
             if conn is not None:
                 return self._insert_client_event(conn, event)
@@ -82,9 +84,10 @@ class ClientEventMixin:
             podcast_id = found['id'] if found else None
         return conn.execute(
             "INSERT INTO client_events (type, at, podcast_id, episode_id, profile_id, covers_event_id, "
-            "previous_version, current_version, year) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "previous_version, current_version, year, announced_ready) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (event.type, now_ms(), podcast_id, event.episode_id, event.profile_id, event.covers_event_id,
-             event.previous_version, event.current_version, event.year)).lastrowid
+             event.previous_version, event.current_version, event.year,
+             None if event.announced_ready is None else int(event.announced_ready))).lastrowid
 
     def record_episode_ready(self, slug: str, episode_id: str, requesters: list[int], *,
                              podcast_id: int | None = None, conn=None) -> None:
@@ -112,13 +115,15 @@ class ClientEventMixin:
             (podcast_id, episode_id, _stamp_after(last))).fetchall()
         return [r['profile_id'] for r in rows]
 
-    def last_awaiting_versions(self, podcast_id: int, episode_id: str) -> tuple[int | None, int | None]:
-        """(previous, current) version stored with the episode's latest approval hold, or (None, None)."""
+    def last_awaiting_hold(self, podcast_id: int, episode_id: str) -> tuple[int | None, int | None, bool | None]:
+        """(previous, current, announced_ready) stored with the latest approval hold; announced_ready is None for an older hold."""
         row = self.get_connection().execute(
-            "SELECT previous_version, current_version FROM client_events "
+            "SELECT previous_version, current_version, announced_ready FROM client_events "
             "WHERE podcast_id = ? AND episode_id = ? AND type = 'awaiting_approval' ORDER BY id DESC LIMIT 1",
             (podcast_id, episode_id)).fetchone()
-        return (row['previous_version'], row['current_version']) if row else (None, None)
+        if not row:
+            return None, None, None
+        return row['previous_version'], row['current_version'], None if row['announced_ready'] is None else bool(row['announced_ready'])
 
     def was_published_before(self, slug: str, podcast_id: int, episode_id: str) -> bool:
         """Whether a cut was already downloadable before a held one: a ready event exists, or no stream preview ever stood in for it."""
