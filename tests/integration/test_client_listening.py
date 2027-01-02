@@ -429,6 +429,22 @@ def test_two_devices_behind_one_address_have_their_own_rate_allowance_and_a_429_
         limiter.enabled = False
 
 
+def test_the_sync_limit_is_counted_under_the_device_not_the_address(db, client, device):
+    limiter.enabled = True
+    limiter.reset()
+    environ = {'REMOTE_ADDR': '8.8.4.5'}
+    try:
+        for device_id in ('phone', 'tablet'):
+            assert post(client, device, body(deviceId=device_id, progress=[]), environ_base=environ).status_code == 200
+        device_ids = {row['id'] for row in db.get_connection().execute(
+            "SELECT id FROM device_tokens WHERE device_id IN ('phone', 'tablet')")}
+        keys = {k for k in limiter.storage.storage if 'sync_listening' in k}
+        assert keys == {f'LIMITER/device:{i}/client.sync_listening/120/1/minute' for i in device_ids}
+    finally:
+        limiter.reset()
+        limiter.enabled = False
+
+
 def item_request(device_id, kind, item_id, value, at=NOW, cursor=0):
     return body(deviceId=device_id, progress=[],
                 items={'cursor': cursor, 'items': [{'kind': kind, 'id': item_id, 'value': value, 'changedAt': at}]})
