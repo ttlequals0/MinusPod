@@ -57,14 +57,15 @@ class ClientEventMixin:
             (event_type, now_ms(), podcast_id, episode_id, profile_id, covers_event_id,
              previous_version, current_version, year)).lastrowid
 
-    def record_episode_ready(self, slug: str, episode_id: str, requesters: list[int], *, conn=None) -> None:
+    def record_episode_ready(self, slug: str, episode_id: str, requesters: list[int], *,
+                             podcast_id: int | None = None, conn=None) -> None:
         """episode_ready for everyone, and requested_ready instead of it for each profile that asked; never raises."""
-        ready = self.record_client_event('episode_ready', slug=slug, episode_id=episode_id, conn=conn)
+        ready = self.record_client_event('episode_ready', slug=slug, podcast_id=podcast_id, episode_id=episode_id, conn=conn)
         if ready is None:
             return
         for profile_id in requesters:
-            self.record_client_event('requested_ready', slug=slug, episode_id=episode_id, profile_id=profile_id,
-                                     covers_event_id=ready, conn=conn)
+            self.record_client_event('requested_ready', slug=slug, podcast_id=podcast_id, episode_id=episode_id,
+                                     profile_id=profile_id, covers_event_id=ready, conn=conn)
 
     def record_audio_removed(self, slug: str, episode_ids: list[str], *, conn=None) -> None:
         """One audio_removed event for each episode whose processed audio was just deleted; never raises."""

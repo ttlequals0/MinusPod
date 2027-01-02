@@ -599,6 +599,14 @@ class EpisodeMixin:
         row = cursor.fetchone()
         return dict(row) if row else None
 
+    def get_episode_cut_state(self, slug: str, episode_id: str) -> dict | None:
+        """The columns that say which cut of an episode a listener could play: podcast id, file, version, approval hold."""
+        row = self.get_connection().execute(
+            """SELECT e.podcast_id, e.processed_file, e.processed_version, e.approval_pending_at
+               FROM episodes e JOIN podcasts p ON e.podcast_id = p.id
+               WHERE p.slug = ? AND e.episode_id = ?""", (slug, episode_id)).fetchone()
+        return dict(row) if row else None
+
     def get_episode_stream_state(self, slug: str, episode_id: str) -> dict | None:
         """The episode columns the streaming paths read, without transcripts, prompts or markers."""
         row = self.get_connection().execute(

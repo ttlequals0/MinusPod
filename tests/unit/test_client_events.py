@@ -176,6 +176,26 @@ def test_an_emitter_failure_does_not_fail_the_run():
     assert db.get_episode(SLUG, EP)['processed_version'] == 1
 
 
+def test_one_publication_writes_its_events_and_the_progress_marking_in_one_transaction():
+    publish(0)
+    seen = []
+    conn = db.get_connection()
+    conn.set_trace_callback(seen.append)
+    try:
+        finalize._record_publication_events(
+            SLUG, EP, db.get_episode_cut_state(SLUG, EP), {'approval_pending_at': None}, 1, [])
+    finally:
+        conn.set_trace_callback(None)
+    begins = [x for x in seen if x.strip().upper().startswith('BEGIN')]
+    assert len(begins) == 1 and kinds() == ['episode_ready', 'version_changed']
+
+
+def test_a_hold_still_marks_the_listening_progress_stale():
+    with patch.object(database.Database, 'listening_version_changed') as marked:
+        publish(1, hold=True)
+    marked.assert_called_once()
+
+
 def fail(error):
     data = db.get_episode(SLUG, EP)
     with patch('main_app.processing.status_service'):

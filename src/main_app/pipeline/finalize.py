@@ -67,18 +67,21 @@ def _previous_cut_version(slug, episode_id, prior):
 
 
 def _record_publication_events(slug, episode_id, prior, approval, version, requesters):
-    """Client change feed events for a cut that was just stored; never raises."""
+    """Change feed events and the listening progress marking of a cut that was just stored, in one write; never raises."""
     try:
         previous = _previous_cut_version(slug, episode_id, prior)
-        if approval.get('approval_pending_at'):
-            db.record_client_event('awaiting_approval', slug=slug, episode_id=episode_id,
-                                   previous_version=previous, current_version=version)
-            return
-        if previous is None or not prior.get('processed_file'):
-            db.record_episode_ready(slug, episode_id, requesters)
-        if previous is not None and previous != version:
-            db.record_client_event('version_changed', slug=slug, episode_id=episode_id,
-                                   previous_version=previous, current_version=version)
+        podcast_id = prior.get('podcast_id')
+        with db.transaction(immediate=True) as conn:
+            if approval.get('approval_pending_at'):
+                db.record_client_event('awaiting_approval', slug=slug, podcast_id=podcast_id, episode_id=episode_id,
+                                       previous_version=previous, current_version=version, conn=conn)
+            else:
+                if previous is None or not prior.get('processed_file'):
+                    db.record_episode_ready(slug, episode_id, requesters, podcast_id=podcast_id, conn=conn)
+                if previous is not None and previous != version:
+                    db.record_client_event('version_changed', slug=slug, podcast_id=podcast_id, episode_id=episode_id,
+                                           previous_version=previous, current_version=version, conn=conn)
+            db.listening_version_changed(slug, episode_id, version, conn=conn)
     except Exception as exc:
         audio_logger.warning(f"[{slug}:{episode_id}] Could not record change feed events: {exc}")
 
@@ -107,7 +110,7 @@ def _persist_episode_state(slug, episode_id, pass1_cut_count, verification_count
         processed_size_bytes = None
     if approval is None:
         approval = _approval_stamp(slug, episode_id, hold_for_approval=False)
-    prior = db.get_episode(slug, episode_id) or {}
+    prior = db.get_episode_cut_state(slug, episode_id) or {}
     try:
         requesters = db.profiles_requesting_episode(prior['podcast_id'], episode_id) if prior else []
     except Exception as exc:
@@ -142,7 +145,6 @@ def _persist_episode_state(slug, episode_id, pass1_cut_count, verification_count
         **approval)
     _record_publication_events(slug, episode_id, prior, approval, processed_version or 0, requesters)
     streaming_jit.retire_stream(db, slug, episode_id, published=True)
-    db.listening_version_changed(slug, episode_id, processed_version or 0)
 
     # A completed run cuts from the markers it loaded, so only decisions
     # waiting when it started are now in the audio; a stamp from mid-run

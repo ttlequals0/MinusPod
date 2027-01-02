@@ -445,22 +445,28 @@ class ListeningMixin:
         except Exception as exc:
             logger.warning("Could not store original positions before a cut map was discarded: %s", exc)
 
-    def listening_version_changed(self, slug: str, episode_id: str, version: int) -> None:
+    def listening_version_changed(self, slug: str, episode_id: str, version: int, *, conn=None) -> None:
         """Give every profile's progress row that a new cut makes stale a new seq, so each device reads it converted; never raises."""
         try:
-            with self.transaction(immediate=True) as conn:
-                rows = conn.execute(
-                    "SELECT lp.profile_id, lp.podcast_id FROM listening_progress lp "
-                    "JOIN podcasts p ON p.id = lp.podcast_id WHERE p.slug = ? AND lp.episode_id = ? AND lp.deleted = 0 "
-                    "AND (lp.processed_version IS NOT ? OR lp.audio IS NOT NULL)", (slug, episode_id, version)).fetchall()
-                if not rows:
-                    return
-                base = self._listening_next_seq(conn, len(rows))
-                conn.executemany(
-                    "UPDATE listening_progress SET seq = ? WHERE profile_id = ? AND podcast_id = ? AND episode_id = ?",
-                    [(base + n, r['profile_id'], r['podcast_id'], episode_id) for n, r in enumerate(rows, 1)])
+            if conn is not None:
+                self._mark_progress_stale(conn, slug, episode_id, version)
+            else:
+                with self.transaction(immediate=True) as own:
+                    self._mark_progress_stale(own, slug, episode_id, version)
         except Exception as exc:
             logger.warning("Could not mark listening progress for a new cut of %s/%s: %s", slug, episode_id, exc)
+
+    def _mark_progress_stale(self, conn, slug: str, episode_id: str, version: int) -> None:
+        rows = conn.execute(
+            "SELECT lp.profile_id, lp.podcast_id FROM listening_progress lp "
+            "JOIN podcasts p ON p.id = lp.podcast_id WHERE p.slug = ? AND lp.episode_id = ? AND lp.deleted = 0 "
+            "AND (lp.processed_version IS NOT ? OR lp.audio IS NOT NULL)", (slug, episode_id, version)).fetchall()
+        if not rows:
+            return
+        base = self._listening_next_seq(conn, len(rows))
+        conn.executemany(
+            "UPDATE listening_progress SET seq = ? WHERE profile_id = ? AND podcast_id = ? AND episode_id = ?",
+            [(base + n, r['profile_id'], r['podcast_id'], episode_id) for n, r in enumerate(rows, 1)])
 
     def listening_replace_up_next(self, conn, entries: list[tuple[int, str]], *, device_id: str,
                                   changed_at: int, profile_id: int) -> bool:
