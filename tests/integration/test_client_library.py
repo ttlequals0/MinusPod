@@ -287,8 +287,8 @@ def test_a_declared_guid_is_the_key_and_a_client_computed_key_matches_the_server
     assert b['showKey'] == derived_guid(plain)
 
 
-def test_two_addresses_of_one_show_end_as_one_feed(client, db, device, web):
-    one, two = 'https://example.com/one.xml', 'https://mirror.example.com/two.xml'
+def test_two_addresses_of_one_show_on_one_host_end_as_one_feed(client, db, device, web):
+    one, two = 'https://example.com/one.xml', 'https://example.com/two.xml'
     guid = '88888888-8888-4888-8888-888888888888'
     web.feeds[one] = feed_xml('Show', guid=guid)
     web.feeds[two] = feed_xml('Show', guid=guid)
@@ -575,7 +575,7 @@ def test_a_match_over_the_limit_is_400_and_an_empty_one_is_fine(client, db, devi
 
 
 def test_two_addresses_of_one_show_in_a_match_end_as_one_feed(client, db, device, web):
-    one, two = 'https://example.com/m1.xml', 'https://mirror.example.com/m2.xml'
+    one, two = 'https://example.com/m1.xml', 'https://example.com/m2.xml'
     guid = '25252525-2525-4252-8252-252525252525'
     web.feeds[one] = feed_xml('Twin', guid=guid)
     web.feeds[two] = feed_xml('Twin', guid=guid)
@@ -912,3 +912,93 @@ def test_the_follow_and_match_answers_mask_the_address_too(client, db, device, w
                         headers=device()).get_json()['results'][0]['show']
     library = client.get(f'{BASE}/library', headers=device()).get_json()['shows'][0]
     assert put['publisherFeedUrl'] is None and match['publisherFeedUrl'] is None and library['publisherFeedUrl'] is None
+
+
+# --- a declared guid is not proof of identity ---------------------------------------------------------
+
+GUID = '51515151-5151-4515-8515-515151515151'
+REAL, FAKE = 'https://real.example.com/show.xml', 'https://attacker.example.net/feed.xml'
+
+
+def _squat_web(web):
+    web.feeds[REAL] = feed_xml('Real Show', guid=GUID)
+    web.feeds[FAKE] = feed_xml('Fake Show', guid=GUID)
+
+
+def test_a_feed_squatting_a_guid_is_not_bound_to_the_real_feed_when_the_real_one_came_first(client, db, device, second, web):
+    _squat_web(web)
+    real = put_show(client, GUID, device(), feedUrl=REAL).get_json()
+    fake = put_show(client, GUID, second, feedUrl=FAKE).get_json()
+    assert real['slug'] != fake['slug'] and fake['publisherFeedUrl'] == FAKE and real['publisherFeedUrl'] == REAL
+    assert db.get_connection().execute('SELECT COUNT(*) FROM podcasts').fetchone()[0] == 2
+    assert [s['slug'] for s in client.get(f'{BASE}/library', headers=device()).get_json()['shows']] == [real['slug']]
+
+
+def test_a_real_feed_is_not_bound_to_a_squatter_who_came_first(client, db, device, second, web):
+    _squat_web(web)
+    fake = put_show(client, GUID, second, feedUrl=FAKE).get_json()
+    real = put_show(client, GUID, device(), feedUrl=REAL).get_json()
+    assert real['slug'] != fake['slug'] and real['publisherFeedUrl'] == REAL
+    again = put_show(client, GUID, device(), feedUrl=REAL).get_json()
+    assert again['slug'] == real['slug']
+    assert client.post(f'{BASE}/library/match', json={'shows': [{'showKey': GUID, 'feedUrl': REAL}]},
+                       headers=device()).get_json()['results'][0]['show']['slug'] == real['slug']
+
+
+def test_an_administrator_added_feed_always_wins_a_key_and_a_matching_guid_binds_to_it(client, db, device, second, web):
+    _squat_web(web)
+    put_show(client, GUID, second, feedUrl=FAKE)
+    seed_feed(db, 'admin-real', guid=GUID, url=REAL)
+    assert put_show(client, GUID, device()).get_json()['slug'] == 'admin-real'
+    assert client.post(f'{BASE}/resolve', json={'references': [{'podcastGuid': GUID, 'itemGuid': 'x'}]},
+                       headers=device()).status_code == 200
+    third = put_show(client, GUID, device(), feedUrl='https://other.example.org/copy.xml')
+    assert third.status_code in (200, 404)
+    if third.status_code == 200:
+        assert third.get_json()['slug'] == 'admin-real'
+
+
+def test_a_key_alone_never_resolves_to_the_newest_feed(client, db, device, web):
+    seed_feed(db, 'first-holder', guid=GUID, url=REAL)
+    seed_feed(db, 'later-holder', guid=GUID, url=FAKE)
+    db.get_connection().execute("UPDATE podcasts SET created_at = '2001-01-01T00:00:00Z' WHERE slug = 'first-holder'")
+    db.get_connection().commit()
+    assert put_show(client, GUID, device()).get_json()['slug'] == 'first-holder'
+
+
+def test_a_redirect_or_a_moved_feed_notice_corroborates_a_shared_key(client, db, device, second, web):
+    old, new = 'https://old.example.com/a.xml', 'https://new.example.org/b.xml'
+    web.feeds[old] = feed_xml('Moving', guid=GUID)
+    web.feeds[new] = feed_xml('Moving', guid=GUID)
+    web.permanent[new] = old
+    first = put_show(client, GUID, device(), feedUrl=old).get_json()
+    assert put_show(client, GUID, second, feedUrl=new).get_json()['slug'] == first['slug']
+    moved = 'https://moved.example.net/c.xml'
+    web.feeds[moved] = feed_xml('Moving', guid=GUID).replace(
+        '</channel>', f'<itunes:new-feed-url>{old}</itunes:new-feed-url></channel>')
+    assert put_show(client, GUID, second, feedUrl=moved).get_json()['slug'] == first['slug']
+
+
+def test_a_match_with_a_colliding_guid_adds_a_separate_feed(client, db, device, second, web):
+    _squat_web(web)
+    put_show(client, GUID, device(), feedUrl=REAL)
+    result = client.post(f'{BASE}/library/match', json={'shows': [{'showKey': GUID, 'feedUrl': FAKE}]},
+                         headers=second).get_json()['results'][0]
+    assert result['result'] == 'added_direct' and result['show']['publisherFeedUrl'] == FAKE
+    assert db.get_connection().execute('SELECT COUNT(*) FROM podcasts').fetchone()[0] == 2
+
+
+def test_two_profiles_following_the_same_real_address_share_one_feed(client, db, device, second, web):
+    _squat_web(web)
+    a = put_show(client, GUID, device(), feedUrl=REAL).get_json()
+    b = put_show(client, GUID, second, feedUrl=REAL).get_json()
+    c = put_show(client, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', second, feedUrl=REAL + '#frag').get_json()
+    assert a['slug'] == b['slug'] == c['slug'] and db.get_connection().execute('SELECT COUNT(*) FROM podcasts').fetchone()[0] == 1
+
+
+def test_a_device_added_feed_records_its_creator_and_an_administrators_does_not(client, db, device, web):
+    web.feeds[REAL] = feed_xml('Real Show', guid=GUID)
+    slug = put_show(client, GUID, device(), feedUrl=REAL).get_json()['slug']
+    seed_feed(db, 'by-admin')
+    assert db.get_podcast_row(slug)['added_by_profile_id'] == db.first_profile_id()
+    assert db.get_podcast_row('by-admin')['added_by_profile_id'] is None

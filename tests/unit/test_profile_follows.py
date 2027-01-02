@@ -355,16 +355,23 @@ def test_a_feed_with_a_stored_key_does_not_answer_to_its_derived_key(temp_db):
     assert db.get_podcast_row_by_show_key(derived_guid('https://example.com/keyed.xml')) is None
 
 
-def test_the_newest_feed_wins_a_shared_key(temp_db):
+def test_the_oldest_feed_wins_a_shared_key_and_an_administrators_feed_beats_a_devices(temp_db):
     from utils.source_guid import derived_guid
     db = temp_db
-    db.create_podcast('older', 'https://example.com/same.xml', follow=False)
-    db.create_podcast('newer', 'https://example.com/same.xml', follow=False)
+    profile = db.first_profile_id()
+    db.create_podcast('older', 'https://example.com/same.xml', follow=False, added_by_profile_id=profile)
+    db.create_podcast('newer', 'https://example.com/same.xml', follow=False, added_by_profile_id=profile)
     conn = db.get_connection()
     conn.execute("UPDATE podcasts SET created_at = '2026-01-01T00:00:00Z' WHERE slug = 'older'")
     conn.execute("UPDATE podcasts SET created_at = '2026-02-01T00:00:00Z' WHERE slug = 'newer'")
     conn.commit()
-    assert db.get_podcast_row_by_show_key(derived_guid('https://example.com/same.xml'))['slug'] == 'newer'
+    key = derived_guid('https://example.com/same.xml')
+    assert db.get_podcast_row_by_show_key(key)['slug'] == 'older'
+    db.create_podcast('admin-added', 'https://example.com/same.xml', follow=False)
+    conn.execute("UPDATE podcasts SET created_at = '2026-03-01T00:00:00Z' WHERE slug = 'admin-added'")
+    conn.commit()
+    assert db.get_podcast_row_by_show_key(key)['slug'] == 'admin-added'
+    assert db.get_podcast_rows_by_show_keys([key])[key]['slug'] == 'admin-added'
 
 
 def test_the_stored_key_lookup_uses_the_index(temp_db):

@@ -9,6 +9,8 @@ from utils.sql import chunked
 _PAIR_CHUNK = 250
 
 _SORT_KEY = "COALESCE(e.published_at, e.created_at)"
+# Which feed answers a key that several share: one the administrator added, then the oldest.
+PREFERRED_FEED_ORDER = "added_by_profile_id IS NOT NULL, created_at, id"
 _QUEUE_PLACE_SQL = """
     SELECT slug, episode_id, priority, position, queue_lane, feed_passthrough_enabled, skip_ad_detection,
            skip_second_pass, detection_mode, chapters_mode, episode_passthrough_enabled, episode_reprocess_mode
@@ -69,15 +71,15 @@ class PlaybackMixin:
         return [dict(r) for r in rows]
 
     def get_podcast_row_by_source_guid(self, guid: str) -> dict | None:
-        """The newest podcast row whose source guid is `guid`, ignoring case."""
+        """The preferred podcast row whose source guid is `guid`, ignoring case: an administrator-added feed, then the oldest."""
         row = self.get_connection().execute(
-            "SELECT * FROM podcasts WHERE lower(source_guid) = ? ORDER BY created_at DESC LIMIT 1", (guid.lower(),)).fetchone()
+            f"SELECT * FROM podcasts WHERE lower(source_guid) = ? ORDER BY {PREFERRED_FEED_ORDER} LIMIT 1", (guid.lower(),)).fetchone()  # noqa: S608
         return dict(row) if row else None
 
     def get_podcast_row_by_show_key(self, key: str, *, unkeyed_rows=None) -> dict | None:
         """The podcast row whose show key is `key`: a stored guid first, else the key derived from the feed address.
 
-        The newest row wins a collision; a feed with a stored guid never answers to a derived key.
+        An administrator-added feed, then the oldest, wins a collision; a feed with a stored guid never answers to a derived key.
         unkeyed_rows: a reader of the rows without a stored guid, so a caller resolving many keys shares one read."""
         wanted = key.strip().lower()
         declared = self.get_podcast_row_by_source_guid(wanted)
@@ -90,9 +92,9 @@ class PlaybackMixin:
         return None
 
     def get_podcast_rows_without_source_guid(self) -> list[dict]:
-        """Podcast rows that declare no guid, newest first: the shows whose key is derived from the feed address."""
+        """Podcast rows that declare no guid, preferred first: the shows whose key is derived from the feed address."""
         rows = self.get_connection().execute(
-            "SELECT * FROM podcasts WHERE source_guid IS NULL OR source_guid = '' ORDER BY created_at DESC")
+            f"SELECT * FROM podcasts WHERE source_guid IS NULL OR source_guid = '' ORDER BY {PREFERRED_FEED_ORDER}")  # noqa: S608
         return [dict(r) for r in rows]
 
     def get_podcast_rows_by_ids(self, podcast_ids: list[int]) -> dict[int, dict]:

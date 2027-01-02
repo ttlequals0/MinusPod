@@ -788,6 +788,9 @@ class SchemaMixin(DeferredUpgradeMixin):
             conn, 'profiles', 'requests_reset_at', 'TEXT', self._get_table_columns(conn, 'profiles'))
         self._add_column_if_missing(
             conn, 'profiles', 'first_match_at', 'TEXT', self._get_table_columns(conn, 'profiles'))
+        # The profile that added a feed through the client API; NULL for the administrator paths. No foreign key, so a deleted profile's feed stays marked.
+        self._add_column_if_missing(
+            conn, 'podcasts', 'added_by_profile_id', 'INTEGER', self._get_table_columns(conn, 'podcasts'))
         self._add_column_if_missing(
             conn, 'device_tokens', 'feed_key_secret_enc', 'TEXT', self._get_table_columns(conn, 'device_tokens'))
         ledger_cols = self._get_table_columns(conn, 'llm_call_usage')

@@ -2,7 +2,7 @@
 from datetime import date, timedelta
 
 from database.client_requests import local_day
-from database.playback import _PAIR_CHUNK, _SORT_KEY, _pairs
+from database.playback import _PAIR_CHUNK, _SORT_KEY, PREFERRED_FEED_ORDER, _pairs
 from database.settings import instance_zone
 from database.stats import _PROCESSED_EPISODE_EXISTS_SQL
 from utils.source_guid import derived_guid
@@ -68,20 +68,36 @@ class LibraryMixin:
         return found
 
     def get_podcast_rows_by_show_keys(self, keys) -> dict[str, dict]:
-        """{show key: podcast row} for the keys given, in two reads however many: a stored guid first, else the key derived from the address."""
+        """{show key: preferred podcast row} in two reads however many keys: a stored guid first, else the key derived from the address."""
+        return {key: rows[0] for key, rows in self.get_podcast_rows_sharing_show_keys(keys).items()}
+
+    def get_podcast_rows_sharing_show_keys(self, keys) -> dict[str, list[dict]]:
+        """{show key: every podcast row with that key, preferred first}; an administrator-added feed, then the oldest."""
         wanted = list(dict.fromkeys(k.strip().lower() for k in keys if k and k.strip()))
-        found: dict[str, dict] = {}
+        found: dict[str, list[dict]] = {}
         for chunk in chunked(wanted):
             rows = self.get_connection().execute(
                 f"SELECT * FROM podcasts WHERE lower(source_guid) IN ({','.join('?' * len(chunk))}) "  # noqa: S608
-                "ORDER BY created_at, id", chunk)
-            found.update({r['source_guid'].lower(): dict(r) for r in rows})
+                f"ORDER BY {PREFERRED_FEED_ORDER}", chunk)
+            for r in rows:
+                found.setdefault(r['source_guid'].lower(), []).append(dict(r))
         rest = set(wanted) - set(found)
         if rest:
-            for row in reversed(self.get_podcast_rows_without_source_guid()):
+            for row in self.get_podcast_rows_without_source_guid():
                 shown = (derived_guid(row.get('source_url')) or '').lower()
                 if shown in rest:
-                    found[shown] = row
+                    found.setdefault(shown, []).append(row)
+        return found
+
+    def get_podcast_rows_by_addresses(self, urls) -> dict[str, dict]:
+        """{derived key of the address: preferred podcast row} for the addresses given, equal after host, port and fragment are normalised."""
+        wanted = {derived_guid(u) for u in urls if u}
+        found: dict[str, dict] = {}
+        for row in self.get_connection().execute(
+                f"SELECT * FROM podcasts WHERE source_url != '' ORDER BY {PREFERRED_FEED_ORDER}"):  # noqa: S608
+            shown = derived_guid(row['source_url'])
+            if shown in wanted:
+                found.setdefault(shown, dict(row))
         return found
 
     def get_client_episodes_by_enclosures(self, pairs: list[tuple[int, str]]) -> dict[tuple[int, str], dict]:

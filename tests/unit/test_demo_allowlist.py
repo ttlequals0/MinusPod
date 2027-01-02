@@ -35,7 +35,7 @@ EMPTIED = {
 COLUMN_DROPS = {
     'podcasts': {
         'download_user_agent_override', 'feed_user_agent_override',
-        'detection_notes', 'chapter_notes', 'last_refresh_error', 'backfill_pending',
+        'detection_notes', 'chapter_notes', 'last_refresh_error', 'backfill_pending', 'added_by_profile_id',
     },
     'episodes': {'error_message', 'sb_last_error', 'quality_notes', 'chapters_regen_error'},
     'processing_history': {'error_message', 'log_file'},

@@ -75,6 +75,7 @@ class FetchedFeed:
     source_guid: str | None
     source_guid_status: str
     show_key: str
+    canonical: str
 
 
 def check_feed_url(url) -> str:
@@ -115,7 +116,8 @@ def fetch_feed(parser: RSSParser, url: str) -> FetchedFeed:
         url, permanent_url=meta.get('permanent_url'), moved_url=identity['moved_url'],
         declared=identity['declared_guid'], blocked=identity['blocked'], generator=identity['generator'])
     title = (parsed.feed.get('title') or '').strip()
-    return FetchedFeed(url, title, guid, status, guid or derived_guid(url))
+    canonical = (identity['moved_url'] or '').strip() or meta.get('permanent_url') or url
+    return FetchedFeed(url, title, guid, status, guid or derived_guid(url), canonical)
 
 
 def _free_slug(db, title: str, url: str) -> str:
@@ -149,7 +151,7 @@ def route_for_feed(db, podcast: dict, requested: str | None) -> tuple[str, bool]
     return ROUTE_MINUSPOD, False
 
 
-def create_feed(db, fetched: FetchedFeed, requested: str | None) -> tuple[dict, str, bool]:
+def create_feed(db, fetched: FetchedFeed, requested: str | None, profile_id: int) -> tuple[dict, str, bool]:
     """Create the fetched feed as a direct feed, or a standard auto-processed one when the device asked and may; (row, route, refused)."""
     processed = requested == ROUTE_MINUSPOD and client_bool_setting(db, 'deviceCanAddProcessedShow')
     updates = {'source_guid': fetched.source_guid, 'source_guid_status': fetched.source_guid_status}
@@ -160,7 +162,8 @@ def create_feed(db, fetched: FetchedFeed, requested: str | None) -> tuple[dict, 
         slug = _free_slug(db, fetched.title, fetched.url)
         try:
             with db.transaction() as conn:
-                db.create_podcast(slug, fetched.url, fetched.title or None, conn=conn, follow=False)
+                db.create_podcast(slug, fetched.url, fetched.title or None, conn=conn, follow=False,
+                                  added_by_profile_id=profile_id)
                 db.update_podcast(slug, conn=conn, **updates)
             break
         except sqlite3.IntegrityError:

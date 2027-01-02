@@ -100,7 +100,7 @@ def test_rows_by_key_read_a_stored_guid_first_then_the_derived_key_in_two_reads(
     key = derived_guid('https://example.com/derived.xml')
     found = temp_db.get_podcast_rows_by_show_keys(['11111111-1111-4111-8111-111111111111'.upper(), key, 'nope', ''])
     assert found['11111111-1111-4111-8111-111111111111']['slug'] == 'stored'
-    assert found[key]['slug'] == 'derived' and set(found) == {'11111111-1111-4111-8111-111111111111', key}
+    assert found[key]['slug'] == 'older' and set(found) == {'11111111-1111-4111-8111-111111111111', key}
 
 
 def test_rows_by_source_url_and_enclosure(temp_db):

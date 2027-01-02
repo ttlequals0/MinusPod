@@ -9,6 +9,7 @@ from base_url import served_base_url
 from client_api import client
 from client_api.auth import client_error
 from client_api.episodes import _after, _page_limit, MAX_PAGE
+from client_api.binding import bind_after_fetch, lookup_before_fetch
 from client_api.feed_add import (
     CATEGORY_TEXT, DAILY_LIMIT, INTERNAL, INVALID_URL, FeedAddError, FetchedFeed, check_feed_url, create_feed, fetch_feed, fetch_many,
     route_for_feed,
@@ -137,10 +138,9 @@ def _add_feed(db, profile_id: int, url: str, requested: str | None):
     try:
         fetched = fetch_feed(RSSParser(), url)
         with _create_lock:
-            existing = db.get_podcast_rows_by_show_keys([fetched.show_key]).get(fetched.show_key.lower())
+            existing = bind_after_fetch(db, fetched)
             if existing is None:
-                row, route, refused = create_feed(db, fetched, requested)
-                return row, route, refused
+                return create_feed(db, fetched, requested, profile_id)
     except FeedAddError as exc:
         db.release_new_feed(profile_id, day)
         return _fetch_error_response(exc)
@@ -177,9 +177,12 @@ def follow_show(showKey):
     feed_url = body.get('feedUrl')
     if feed_url is not None and not isinstance(feed_url, str):
         return client_error('feedUrl must be a string', 400)
-    podcast = resolve_show_key(db, showKey)
-    if podcast is None and feed_url and feed_url.strip():
-        podcast = db.get_podcast_rows_by_source_urls([feed_url.strip()]).get(feed_url.strip())
+    url = feed_url.strip() if feed_url else ''
+    if url:
+        podcast, _ = lookup_before_fetch(url, showKey, db.get_podcast_rows_by_addresses([url]),
+                                         db.get_podcast_rows_by_show_keys([showKey]))
+    else:
+        podcast = resolve_show_key(db, showKey)
     if podcast is None:
         if not feed_url or not feed_url.strip():
             return _unknown_show('The server does not have this show; send feedUrl')
@@ -252,7 +255,7 @@ def match_library():
     items = [_match_item(raw) for raw in shows]
     asked = [item for item in items if item]
     by_key = db.get_podcast_rows_by_show_keys([key for _, key in asked if key])
-    by_url = db.get_podcast_rows_by_source_urls([url for url, _ in asked])
+    by_address = db.get_podcast_rows_by_addresses([url for url, _ in asked])
     exempt = db.claim_first_match(profile_id)
     limit = client_limit(db, 'newFeedsPerDay')
     existing, days, refused = {}, {}, {}
@@ -260,8 +263,7 @@ def match_library():
         if item is None:
             continue
         url, client_key = item
-        found = by_key.get(client_key.lower()) if client_key else None
-        found = found or by_url.get(url)
+        found, _ = lookup_before_fetch(url, client_key, by_address, by_key)
         if found is not None:
             existing[index] = found
         elif exempt:
@@ -314,9 +316,9 @@ def _settle(db, profile_id: int, podcast: dict | None, outcome) -> tuple[dict, s
     if not isinstance(outcome, FetchedFeed):
         raise outcome if isinstance(outcome, FeedAddError) else FeedAddError(INTERNAL)
     with _create_lock:
-        podcast = db.get_podcast_rows_by_show_keys([outcome.show_key]).get(outcome.show_key.lower())
+        podcast = bind_after_fetch(db, outcome)
         if podcast is None:
-            podcast, route, refused = create_feed(db, outcome, None)
+            podcast, route, refused = create_feed(db, outcome, None, profile_id)
             db.follow_show(profile_id, podcast['id'], route)
             _announce(db, profile_id, podcast)
             return podcast, route, refused, True
