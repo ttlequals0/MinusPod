@@ -45,9 +45,9 @@ def wipe(d):
     conn = d.get_connection()
     for table in ('api_tokens', 'device_tokens', 'auth_failures', 'client_events', 'client_feed_additions',
                   'client_processing_requests', 'listening_progress', 'listening_up_next', 'listening_up_next_state',
-                  'listening_statistics', 'listening_items', 'listening_totals', 'profile_follows',
+                  'listening_statistics', 'listening_items', 'profile_follows',
                   'listening_session_parts', 'listening_sessions', 'listening_rollups', 'listening_rolled_ids',
-                  'listening_wraps'):
+                  'listening_wraps', 'listening_totals'):
         conn.execute(f'DELETE FROM {table}')  # noqa: S608
     conn.execute("DELETE FROM profiles WHERE username != 'owner'")
     conn.execute("DELETE FROM podcasts")
@@ -237,7 +237,10 @@ def export(client, headers):
 
 def test_the_export_names_the_profile_display_name(client, db, device, seeded):
     db.update_profile(db.first_profile_id(), display_name='Example Listener')
-    body = export(client, device())
+    try:
+        body = export(client, device())
+    finally:
+        db.update_profile(db.first_profile_id(), display_name='Owner')
     assert body['profile'] == {'username': 'owner', 'displayName': 'Example Listener'}
     assert list(Draft202012Validator(SCHEMA).iter_errors(body)) == []
 

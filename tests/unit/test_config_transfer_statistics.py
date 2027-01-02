@@ -182,3 +182,24 @@ def test_an_export_that_cannot_hold_even_the_rollups_is_413(source, monkeypatch)
     with pytest.raises(ConfigTransferError) as raised:
         config_transfer.export_config(source, '3.0.0')
     assert raised.value.status == 413
+
+
+def test_a_rollup_with_an_impossible_month_mask_or_figure_is_skipped_and_named(source):
+    document = json.loads(json.dumps(config_transfer.export_config(source, '3.0.0')))
+    section = document['listening']['profiles']['owner']
+    base = section['rollups'][0]
+    section['rollups'] = [{**base, 'month': '0000-05'}, {**base, 'month': '2026-02', 'daysMask': 1 << 30},
+                          {**base, 'listenedMs': 2 ** 62}, {**base, 'sessions': 2 ** 62}, base]
+    preview = config_transfer.build_preview(source, document, 'everything')
+    assert preview['skippedUnknownSettings'] == [f'listening.profiles.owner.rollups[{i}]' for i in range(4)]
+
+
+def test_rollups_past_the_row_cap_are_skipped_and_named(source, monkeypatch):
+    monkeypatch.setattr(config_transfer, 'MAX_ROLLUP_ROWS', 1)
+    document = json.loads(json.dumps(config_transfer.export_config(source, '3.0.0')))
+    section = document['listening']['profiles']['owner']
+    rows = section['rollups']
+    section['rollups'] = [*rows, {**rows[0], 'showKey': 'another-show'}]
+    monkeypatch.setattr(config_transfer, 'MAX_ROLLUP_ROWS', len(rows))
+    preview = config_transfer.build_preview(source, document, 'everything')
+    assert preview['skippedUnknownSettings'] == [f'listening.profiles.owner.rollups[{len(rows)}]']

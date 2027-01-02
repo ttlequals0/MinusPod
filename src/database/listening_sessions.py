@@ -6,7 +6,7 @@ from itertools import chain
 
 from database.listening import CHUNK, _chunks, _pairs_sql
 from session_archive import remove_archive
-from listening_sessions import session_amounts, session_parts
+from listening_sessions import check_rollup_row, session_amounts, session_parts
 from listening_time import day_bit, month_of
 from utils.source_guid import show_key
 
@@ -49,11 +49,11 @@ def stored_session(row: sqlite3.Row) -> dict:
     return out
 
 
-_BACKUP_ROLLUP_FIELDS = (('listened_ms', 'listenedMs'), ('saved_by_speed_ms', 'savedBySpeedMs'),
+BACKUP_ROLLUP_FIELDS = (('listened_ms', 'listenedMs'), ('saved_by_speed_ms', 'savedBySpeedMs'),
                          ('saved_by_trimming_ms', 'savedByTrimmingMs'), ('skipped_ms', 'skippedMs'),
                          ('saved_by_ad_cuts_ms', 'savedByAdCutsMs'), ('sessions', 'sessions'),
                          ('episodes_finished', 'episodesFinished'), ('days_mask', 'daysMask'))
-BACKUP_ROLLUP_KEYS = tuple(name for _, name in _BACKUP_ROLLUP_FIELDS)
+BACKUP_ROLLUP_KEYS = tuple(name for _, name in BACKUP_ROLLUP_FIELDS)
 _BACKUP_PAGE = 1000
 
 
@@ -67,7 +67,7 @@ def backup_session(row: sqlite3.Row) -> dict:
 
 def backup_rollup(row: sqlite3.Row) -> dict:
     """A rollup row as the configuration export writes it, in exact milliseconds."""
-    out = {'showKey': row['show_key'], 'month': row['month'], **{name: row[column] for column, name in _BACKUP_ROLLUP_FIELDS}}
+    out = {'showKey': row['show_key'], 'month': row['month'], **{name: row[column] for column, name in BACKUP_ROLLUP_FIELDS}}
     if row['import_id']:
         out['importId'] = row['import_id']
     if row['show_title']:
@@ -144,9 +144,17 @@ class ListeningSessionMixin:
             after = (rows[-1]['started_at'], rows[-1]['session_id'])
 
     @staticmethod
+    def listening_rollup_keys(conn, *, profile_id: int) -> set[tuple[str, str, str]]:
+        """The (show key, month, import id) of every rollup row of the profile."""
+        return {tuple(r) for r in conn.execute(
+            "SELECT show_key, month, import_id FROM listening_rollups WHERE profile_id = ?", (profile_id,))}
+
+    @staticmethod
     def listening_merge_rollups(conn, rows: list[dict], *, profile_id: int) -> int:
         """Fold exported rollup rows in by key, keeping the larger figure of each column so a repeat changes nothing."""
-        columns = [column for column, _ in _BACKUP_ROLLUP_FIELDS if column != 'days_mask']
+        columns = [column for column, _ in BACKUP_ROLLUP_FIELDS if column != 'days_mask']
+        for r in rows:
+            check_rollup_row(r['month'], r['daysMask'], {column: r[name] for column, name in BACKUP_ROLLUP_FIELDS})
         conn.executemany(
             "INSERT INTO listening_rollups (profile_id, show_key, month, import_id, show_title, "  # noqa: S608
             f"{', '.join(columns)}, days_mask) VALUES (?, ?, ?, ?, ?, {', '.join('?' * len(columns))}, ?) "
@@ -154,7 +162,7 @@ class ListeningSessionMixin:
             "show_title = COALESCE(show_title, excluded.show_title), days_mask = days_mask | excluded.days_mask, "
             + ', '.join(f'{c} = MAX({c}, excluded.{c})' for c in columns),
             [(profile_id, r['showKey'], r['month'], r.get('importId', ''), r.get('showTitle'),
-              *(r[name] for column, name in _BACKUP_ROLLUP_FIELDS if column != 'days_mask'), r['daysMask']) for r in rows])
+              *(r[name] for column, name in BACKUP_ROLLUP_FIELDS if column != 'days_mask'), r['daysMask']) for r in rows])
         if rows:
             conn.execute("INSERT INTO listening_totals (profile_id, stats_version) VALUES (?, 1) "
                          "ON CONFLICT(profile_id) DO UPDATE SET stats_version = stats_version + 1", (profile_id,))

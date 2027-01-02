@@ -43,9 +43,10 @@ from db_backup_service import (
 from database.ad_scope import UnknownPlatform, validate_platform_override
 from database.client_settings import client_limit
 from database.podcasts import FEED_TYPES, MAX_NETWORK_ID_CHARS, ONEOFF_KIND, ONEOFFS_SLUG, normalize_network_id
-from database.listening_sessions import BACKUP_ROLLUP_KEYS, backup_rollup
+from database.listening_sessions import BACKUP_ROLLUP_FIELDS, BACKUP_ROLLUP_KEYS, backup_rollup
 from database.profiles import ProfileError, validate_username
 from database.settings import SETTINGS_REGISTRY, registry_default
+from listening_sessions import MAX_ROLLUP_ROWS, check_rollup_row
 import listening_sync
 import ui_preferences
 from sync_common import field_error
@@ -85,7 +86,6 @@ LISTENING_SECTION_KEYS = frozenset({'progress', 'upNext', 'statistics', 'items',
                                     'sessions', 'rollups', 'countersClosed'})
 LISTENING_OMISSIONS = ([], ['items'], ['items', 'sessions'], ['items', 'sessions', 'statistics'])  # what an oversize export drops, in order
 LISTENING_SESSION_ROW_BYTES = 650  # estimated JSON size of one exported session (about 595 measured)
-ROLLUP_MONTH_RE = re.compile(r'[0-9]{4}-[0-9]{2}')
 LISTENING_ITEM_ROW_BYTES = 150  # estimated JSON overhead of one exported item around its value
 LISTENING_STATISTICS_ROW_BYTES = 200  # estimated JSON size of one exported statistics day
 EXCLUDED_SETTING_PREFIXES = ('job_run_requested:',)
@@ -791,18 +791,13 @@ def _validate_rollup(entry):
     """A rollup row of the export with its key and every figure checked."""
     if not isinstance(entry, dict):
         raise ValueError('must be an object')
-    month = entry.get('month')
-    if not isinstance(month, str) or not ROLLUP_MONTH_RE.fullmatch(month) or not 1 <= int(month[5:]) <= 12:
-        raise ValueError('month must be YYYY-MM')
-    out = {'showKey': _rollup_text(entry.get('showKey'), 'showKey', allow_empty=True), 'month': month}
-    out['importId'] = _rollup_text(entry.get('importId', ''), 'importId', allow_empty=True)
+    out = {'showKey': _rollup_text(entry.get('showKey'), 'showKey', allow_empty=True), 'month': entry.get('month'),
+           'importId': _rollup_text(entry.get('importId', ''), 'importId', allow_empty=True)}
     title = entry.get('showTitle')
     out['showTitle'] = None if title in (None, '') else _rollup_text(title, 'showTitle')
     for name in BACKUP_ROLLUP_KEYS:
-        value = entry.get(name)
-        if type(value) is not int or not 0 <= value <= listening_sync.MAX_SQLITE_INT:
-            raise ValueError(f'{name} must be a whole number')
-        out[name] = value
+        out[name] = entry.get(name)
+    check_rollup_row(out['month'], out['daysMask'], {column: out[name] for column, name in BACKUP_ROLLUP_FIELDS})
     return out
 
 
@@ -863,14 +858,25 @@ def _resolve_listening(db, conn, listening, profile_id):
     items, items_rejected = listening_sync.fit_items(
         db, conn, [{**entry, 'changedAt': clamp(entry['changedAt'])} for _, entry in items_indexed],
         profile_id=profile_id)
+    rollups_indexed = listening['rollups']
+    have = db.listening_rollup_keys(conn, profile_id=profile_id)
+    rollups_rejected = []
+    for index, (_, entry) in enumerate(rollups_indexed):
+        key = (entry['showKey'], entry['month'], entry['importId'])
+        if key not in have and len(have) >= MAX_ROLLUP_ROWS:
+            rollups_rejected.append(index)
+        else:
+            have.add(key)
     sessions_indexed = listening['sessions']
     sessions, sessions_rejected = listening_sync.fit_sessions(
         db, conn, [entry for _, entry in sessions_indexed], profile_id=profile_id)
     skipped += ([f'{prefix}.statistics[{stats_indexed[i][0]}]' for i in days_rejected]
                 + [f'{prefix}.items[{items_indexed[i][0]}]' for i in items_rejected]
-                + [f'{prefix}.sessions[{sessions_indexed[i][0]}]' for i in sessions_rejected])
+                + [f'{prefix}.sessions[{sessions_indexed[i][0]}]' for i in sessions_rejected]
+                + [f'{prefix}.rollups[{rollups_indexed[i][0]}]' for i in rollups_rejected])
     up_next_at = None if up_next is None else clamp(up_next['changedAt'])
-    return rows, entries, skipped, days, items, up_next_at, sessions
+    rollups = [entry for i, (_, entry) in enumerate(rollups_indexed) if i not in set(rollups_rejected)]
+    return rows, entries, skipped, days, items, up_next_at, sessions, rollups
 
 
 def _listening_targets(db, conn, sections):
@@ -905,14 +911,14 @@ def _apply_listening(db, conn, sections):
     for listening, profile_id in _listening_targets(db, conn, sections)[0]:
         if profile_id is None:
             profile_id = db.insert_profile(conn, listening['username'], listening['username'])
-        rows, entries, _, days, items, up_next_at, sessions = _resolve_listening(db, conn, listening, profile_id)
+        rows, entries, _, days, items, up_next_at, sessions, rollups = _resolve_listening(db, conn, listening, profile_id)
         db.listening_apply_many(conn, rows, profile_id=profile_id)
         db.listening_apply_statistics(conn, days, profile_id=profile_id)
         db.listening_apply_items(conn, items, planned=True, profile_id=profile_id)
         for device_id in dict.fromkeys(s['deviceId'] for s in sessions):
             db.listening_add_sessions(conn, [s for s in sessions if s['deviceId'] == device_id],
                                       profile_id=profile_id, device_id=device_id)
-        db.listening_merge_rollups(conn, [entry for _, entry in listening['rollups']], profile_id=profile_id)
+        db.listening_merge_rollups(conn, rollups, profile_id=profile_id)
         if listening['countersClosed']:
             db.listening_close_counters(conn, profile_id=profile_id)
         if listening['libraryId'] and not listening['omitted']:

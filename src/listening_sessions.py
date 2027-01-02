@@ -1,5 +1,9 @@
 """The totals of one listening session and their split across local midnight."""
-from listening_time import local_parts
+import calendar
+import re
+from datetime import date
+
+from listening_time import MS_DAY, local_parts
 
 _SPLIT_FIELDS = ('listened_ms', 'saved_by_speed_ms', 'saved_by_trimming_ms', 'skipped_ms', 'saved_by_ad_cuts_ms')
 
@@ -53,3 +57,36 @@ def session_parts(session: dict) -> list[dict]:
     parts[0]['sessions'] = 1
     parts[-1]['episodes_finished'] = amounts['episodes_finished']
     return parts
+
+
+_MONTH_RE = re.compile(r'[0-9]{4}-[0-9]{2}')
+_TIME_COLUMNS = ('listened_ms', 'saved_by_speed_ms', 'saved_by_trimming_ms', 'skipped_ms', 'saved_by_ad_cuts_ms')
+_COUNT_COLUMNS = ('sessions', 'episodes_finished')
+# One row is one show and month. Up to 100 devices (the device limit) listen at once, and audio plays at most 16 times
+# faster than the clock (the session speed limit), so no time figure passes month length x 100 x 16.
+ROLLUP_TIME_FACTOR = 100 * 16
+MAX_ROLLUP_COUNT = 10_000_000  # sessions in one show and month; twice the largest stored-session limit
+MAX_ROLLUP_ROWS = 1_000_000  # rollup rows of one profile; SQLite sums one column at a time, so the largest sum is this times the time bound, below 2**63
+
+
+def rollup_time_bound(days: int) -> int:
+    """The most milliseconds one time figure of a rollup row can hold in a month of this many days."""
+    return days * MS_DAY * ROLLUP_TIME_FACTOR
+
+
+def check_rollup_row(month: str, days_mask: int, figures: dict) -> None:
+    """Raise ValueError unless the month, day mask and figures of a rollup row are ones statistics can read and sum."""
+    if not isinstance(month, str) or not _MONTH_RE.fullmatch(month):
+        raise ValueError('month must be YYYY-MM')
+    year, number = int(month[:4]), int(month[5:])
+    if not date.min.year <= year <= date.max.year or not 1 <= number <= 12:
+        raise ValueError('month is outside the supported range')
+    days = calendar.monthrange(year, number)[1]
+    if type(days_mask) is not int or not 0 <= days_mask < 1 << days:
+        raise ValueError('days mask has a day the month does not have')
+    for name in _TIME_COLUMNS:
+        if type(figures[name]) is not int or not 0 <= figures[name] <= rollup_time_bound(days):
+            raise ValueError(f'{name} is more than a month can hold')
+    for name in _COUNT_COLUMNS:
+        if type(figures[name]) is not int or not 0 <= figures[name] <= MAX_ROLLUP_COUNT:
+            raise ValueError(f'{name} is more than a month can hold')

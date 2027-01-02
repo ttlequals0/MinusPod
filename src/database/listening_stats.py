@@ -7,6 +7,7 @@ from itertools import chain
 
 from database.listening import CHUNK, _chunks, _pairs_sql
 from database.settings import instance_zone
+from listening_sessions import check_rollup_row
 from listening_time import mask_days, resolve_today
 from utils.source_guid import show_key
 
@@ -244,6 +245,8 @@ class ListeningStatsMixin:
     def listening_add_rollups(self, conn, rows: list[dict], *, profile_id: int, import_id: str) -> int:
         """Store the monthly rows of one import, replacing that import's earlier rows, and bump the statistics version."""
         columns = ('show_title', *COUNTS, 'days_mask')
+        for r in rows:
+            check_rollup_row(r['month'], r.get('days_mask', 0), {c: r.get(c, 0) for c in COUNTS})
         conn.executemany(
             f"INSERT INTO listening_rollups (profile_id, show_key, month, import_id, {', '.join(columns)}) "  # noqa: S608
             f"VALUES (?, ?, ?, ?, {', '.join('?' * len(columns))}) "
