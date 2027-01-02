@@ -23,6 +23,7 @@ from client_api.playback import show_key  # noqa: E402
 from config import LANE_MAIN, PROCESSING_MODE_COLUMN_UPDATES  # noqa: E402
 from database.podcasts import direct_mode_allowed  # noqa: E402
 from main_app import app, db as app_db  # noqa: E402
+from status_service import StatusService  # noqa: E402
 
 DIRECT = 'direct-example'
 STANDARD = 'standard-example'
@@ -101,6 +102,7 @@ def db(preserve_setting):
     _clean(d.get_connection())
     for slug in (DIRECT, STANDARD):
         d.delete_podcast(slug)
+        StatusService().remove_feed_from_queue(slug)
     feeds_mod.invalidate_feed_cache()
 
 
