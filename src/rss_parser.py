@@ -587,9 +587,9 @@ class RSSParser:
 
         meta, when given, is cleared and filled with this fetch's status, max-age, Retry-After and failure class.
         bypass_breaker: an explicit user refresh takes one probe through an open host breaker.
+        log_ssrf_reason: False keeps the resolved address of a blocked target out of the log.
 
         Returns (content, new_etag, new_last_modified); on 304 (None, etag, last_modified);
-        log_ssrf_reason: False keeps the resolved address of a blocked target out of the log.
         on error (None, None, None).
         """
         meta = {} if meta is None else meta
