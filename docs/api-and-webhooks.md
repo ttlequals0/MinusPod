@@ -1051,6 +1051,8 @@ Positions survive a recut. A sync request can send `originalPositionSeconds` (th
 | `library_changed` | A show is added to or removed from the profile's library. Not sent yet because the library does not exist. |
 | `wrap_ready` | A yearly summary is ready. Not sent yet. |
 
+A full cut that replaces a Streaming JIT preview sends both `episode_ready` and `version_changed`, and `previousVersion` is the preview's `mediaVersion`.
+
 A client ignores an event type that it does not know.
 
 #### Media versions and the media address
