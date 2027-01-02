@@ -2,14 +2,15 @@
 from flask import g, request
 
 import listening_sync
-from api import get_database, json_response, limiter
+from api import get_database, json_response
 from client_api import client
-from client_api.auth import client_error, device_rate_key
+from client_api.auth import client_error
+from client_api.limits import sync_limit
 from utils.time import now_ms
 
 
 @client.route('/listening/sync', methods=['POST'])
-@limiter.limit('120 per minute', key_func=device_rate_key)
+@sync_limit
 def sync_listening():
     try:
         req = listening_sync.validate_request(request.get_json(silent=True))
@@ -26,5 +27,6 @@ def sync_listening():
 
 
 @client.route('/listening/up-next', methods=['GET'])
+@sync_limit
 def get_up_next():
     return json_response(get_database().get_listening_up_next(profile_id=g.client_profile['id']))

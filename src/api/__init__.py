@@ -406,9 +406,10 @@ def retry_after_response(message, seconds, status, *, in_body=False, extra=None)
 
 @api.errorhandler(RateLimitExceeded)
 def _handle_rate_limited(exc):
-    """The HTTPException 429 body plus when to retry, as a header and retryAfterSeconds."""
+    """The HTTPException 429 body plus when to retry, as a header and retryAfterSeconds; client routes add pollAfter."""
     seconds = limiter_retry_after_seconds(limiter.current_limits, time.time())
-    return retry_after_response(exc.description, seconds, 429, in_body=True)
+    extra = {'pollAfter': seconds} if request.blueprint == 'client' else None
+    return retry_after_response(exc.description, seconds, 429, in_body=True, extra=extra)
 
 
 API_PATH_PREFIX = '/api/'

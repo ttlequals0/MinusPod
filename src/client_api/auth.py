@@ -31,8 +31,9 @@ def require_device_token():
     key = bearer_lockout_key(ip)
     locked_until = active_lockout(db, ip, key)
     if locked_until:
+        retry = lockout_retry_after(locked_until)
         return retry_after_response(
-            'Too many failed attempts; try again later', lockout_retry_after(locked_until), 429, in_body=True)
+            'Too many failed attempts; try again later', retry, 429, in_body=True, extra={'pollAfter': retry})
     token = bearer_value()
     # A value of another shape is refused before any token lookup.
     device = db.verify_device_token(token) if token is not None and token.startswith(TOKEN_PREFIX) else None
