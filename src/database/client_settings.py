@@ -5,6 +5,7 @@ CLIENT_LIMITS = {
     'profiles': ('client_max_profiles', 50, 1, 500),
     'devicesPerProfile': ('client_max_devices_per_profile', 25, 1, 100),
     'sessionsPerProfile': ('client_sessions_per_profile', 500_000, 10_000, 5_000_000),
+    'sessionArchiveBytesPerProfile': ('client_session_archive_bytes_per_profile', 1024 ** 3, 16 * 1024 ** 2, 64 * 1024 ** 3),
     'itemsPerProfile': ('client_items_per_profile', 200_000, 10_000, 2_000_000),
     'itemBytesPerProfile': ('client_item_bytes_per_profile', 64 * 1024 * 1024, 8 * 1024 * 1024, 1024 * 1024 * 1024),
     'statisticsRowsPerProfile': ('client_statistics_rows_per_profile', 1_000_000, 100_000, 10_000_000),

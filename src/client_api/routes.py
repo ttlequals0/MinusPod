@@ -20,7 +20,7 @@ from utils.app_version import APP_VERSION
 
 PIN_RE = re.compile(r'[0-9]{6}')
 QR_TOKEN_LENGTH = 43
-CAPABILITY_LIMITS = ('devicesPerProfile', 'sessionsPerProfile', 'itemsPerProfile', 'itemBytesPerProfile',
+CAPABILITY_LIMITS = ('devicesPerProfile', 'sessionsPerProfile', 'sessionArchiveBytesPerProfile', 'itemsPerProfile', 'itemBytesPerProfile',
                      'statisticsRowsPerProfile', 'eventRetentionDays', 'latestPerRequest', 'requestsPerDay',
                      'newFeedsPerDay')
 

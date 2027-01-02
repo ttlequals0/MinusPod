@@ -73,7 +73,8 @@ def test_the_defaults_match_the_contract(session):
     assert body['deviceCanAddProcessedShow'] is True and body['retentionProtectInUse'] is True
     assert body['retentionProtectDays'] == 30 and body['pokeAllowedHosts'] == [] and body['pokePendingRequests'] == []
     assert body['limits'] == {
-        'profiles': 50, 'devicesPerProfile': 25, 'sessionsPerProfile': 500000, 'itemsPerProfile': 200000,
+        'profiles': 50, 'devicesPerProfile': 25, 'sessionsPerProfile': 500000, 'sessionArchiveBytesPerProfile': 1073741824,
+        'itemsPerProfile': 200000,
         'itemBytesPerProfile': 67108864, 'statisticsRowsPerProfile': 1000000, 'eventRetentionDays': 30,
         'latestPerRequest': 10, 'pairingCodeMinutes': 10, 'pairingPinAttempts': 5, 'requestsPerDay': 50,
         'newFeedsPerDay': 50}
@@ -85,7 +86,7 @@ def test_a_change_round_trips_without_a_restart(session, db):
             'retentionProtectInUse': False, 'retentionProtectDays': 90,
             'addresses': ['https://minuspod.example.com', 'http://192.168.1.20:8000/'],
             'limits': {'profiles': 7, 'devicesPerProfile': 3, 'pairingCodeMinutes': 5, 'pairingPinAttempts': 4,
-                       'sessionsPerProfile': 20000, 'itemsPerProfile': 30000, 'itemBytesPerProfile': 9000000,
+                       'sessionsPerProfile': 20000, 'sessionArchiveBytesPerProfile': 20000000, 'itemsPerProfile': 30000, 'itemBytesPerProfile': 9000000,
                        'statisticsRowsPerProfile': 200000, 'eventRetentionDays': 14, 'latestPerRequest': 20,
                        'requestsPerDay': 100, 'newFeedsPerDay': 20}}
     resp = _put(session, body)
@@ -109,6 +110,8 @@ def test_a_partial_body_changes_only_what_it_names(session):
     {'limits': {'profiles': 0}}, {'limits': {'profiles': 501}}, {'limits': {'devicesPerProfile': 101}},
     {'limits': {'pairingPinAttempts': 2}}, {'limits': {'pairingPinAttempts': 11}},
     {'limits': {'pairingCodeMinutes': 61}}, {'limits': {'sessionsPerProfile': 9999}},
+    {'limits': {'sessionArchiveBytesPerProfile': 16777215}}, {'limits': {'sessionArchiveBytesPerProfile': 68719476737}},
+    {'limits': {'sessionArchiveBytesPerProfile': '1073741824'}},
     {'limits': {'itemBytesPerProfile': 8388607}}, {'limits': {'statisticsRowsPerProfile': 10000001}},
     {'limits': {'latestPerRequest': 51}}, {'limits': {'requestsPerDay': 1001}}, {'limits': {'eventRetentionDays': 366}},
     {'limits': {'profiles': '5'}}, {'limits': {'profiles': True}}, {'limits': {'profiles': 5.5}}, {'limits': 5},

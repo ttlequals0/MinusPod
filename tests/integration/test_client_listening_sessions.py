@@ -30,7 +30,7 @@ def clean(conn, db=None):
                   'listening_statistics'):
         conn.execute(f'DELETE FROM {table}')  # noqa: S608
     conn.execute('DELETE FROM listening_totals')
-    conn.execute("DELETE FROM settings WHERE key = 'client_sessions_per_profile'")
+    conn.execute("DELETE FROM settings WHERE key IN ('client_sessions_per_profile', 'client_session_archive_bytes_per_profile')")
     conn.commit()
     if db is not None:
         session_archive.remove_archive(db.data_dir, db.first_profile_id())
@@ -175,3 +175,109 @@ def test_lowered_limit_stops_new_sessions_and_lists_them(db, device):
     assert conn.execute("SELECT COUNT(*) FROM listening_sessions WHERE session_id = '20000000-0000-4000-8000-000000000001'"
                         ).fetchone()[0] == 0
     assert db.get_listening_progress(SLUG, EPISODE, profile_id=db.first_profile_id())['positionSeconds'] == 33.0
+
+
+MIB = 1024 * 1024
+ARCHIVE_LIMIT = 16 * MIB
+
+
+def pad_archive(db, size, name='sessions-1-1-aaaaaaaa.json'):
+    folder = session_archive.archive_dir(db.data_dir, db.first_profile_id())
+    folder.mkdir(parents=True, exist_ok=True)
+    with open(folder / name, 'wb') as handle:
+        handle.truncate(size)
+
+
+def admin(db):
+    client = app.test_client()
+    assert client.post('/api/v1/auth/login', json={'password': PW}).status_code == 200
+    client.csrf = {'X-CSRF-Token': client.get_cookie('minuspod_csrf').value}
+    return client
+
+
+def stored(db):
+    return db.get_connection().execute('SELECT COUNT(*) FROM listening_sessions').fetchone()[0]
+
+
+def test_at_the_archive_size_limit_sessions_are_refused_and_listed_and_progress_is_saved(db, device):
+    db.set_setting('client_session_archive_bytes_per_profile', str(ARCHIVE_LIMIT))
+    pad_archive(db, ARCHIVE_LIMIT)
+    post(device, sessions={'sessions': [listened(SESSION_A)]})
+    assert stored(db) == 0
+    progress = [{'slug': SLUG, 'episodeId': EPISODE, 'positionSeconds': 33.0, 'played': False, 'changedAt': NOW}]
+    reply = post(device, progress=progress, sessions={'sessions': [listened(SESSION_A), listened(SESSION_B)]})
+    assert reply.status_code == 200 and reply.get_json()['statisticsRejected'] == {'sessions': [0, 1]}
+    assert_response_conforms('post', '/client/listening/sync', reply)
+    assert stored(db) == 0 and count_rolled(db) == 0
+    assert db.get_listening_progress(SLUG, EPISODE, profile_id=db.first_profile_id())['positionSeconds'] == 33.0
+    assert (session_archive.archive_dir(db.data_dir, db.first_profile_id()) / 'sessions-1-1-aaaaaaaa.json').exists()
+
+
+def count_rolled(db):
+    return db.get_connection().execute('SELECT COUNT(*) FROM listening_rolled_ids').fetchone()[0]
+
+
+def test_below_the_archive_size_limit_sessions_are_stored(db, device):
+    db.set_setting('client_session_archive_bytes_per_profile', str(ARCHIVE_LIMIT))
+    pad_archive(db, ARCHIVE_LIMIT - 1)
+    reply = post(device, sessions={'sessions': [listened(SESSION_A)]})
+    assert reply.status_code == 200 and 'statisticsRejected' not in reply.get_json() and stored(db) == 1
+
+
+def test_a_known_session_is_ignored_not_listed_at_the_archive_limit(db, device):
+    post(device, sessions={'sessions': [listened(SESSION_A)]})
+    db.set_setting('client_session_archive_bytes_per_profile', str(ARCHIVE_LIMIT))
+    pad_archive(db, ARCHIVE_LIMIT)
+    reply = post(device, sessions={'sessions': [listened(SESSION_A), listened(SESSION_B)]})
+    assert reply.get_json()['statisticsRejected'] == {'sessions': [1]} and stored(db) == 1
+    with db.transaction(immediate=True) as conn:
+        conn.execute('INSERT INTO listening_rolled_ids (profile_id, session_id) VALUES (?, ?)',
+                     (db.first_profile_id(), SESSION_B))
+    reply = post(device, sessions={'sessions': [listened(SESSION_B)]})
+    assert 'statisticsRejected' not in reply.get_json()
+
+
+def test_raising_the_limit_through_the_admin_route_accepts_sessions_again(db, device):
+    client = admin(db)
+    assert client.put('/api/v1/settings/client', json={'limits': {'sessionArchiveBytesPerProfile': ARCHIVE_LIMIT}},
+                      headers=client.csrf).status_code == 200
+    pad_archive(db, ARCHIVE_LIMIT)
+    assert post(device, sessions={'sessions': [listened(SESSION_A)]}).get_json()['statisticsRejected'] == {'sessions': [0]}
+    client.put('/api/v1/settings/client', json={'limits': {'sessionArchiveBytesPerProfile': 2 * ARCHIVE_LIMIT}},
+               headers=client.csrf)
+    assert 'statisticsRejected' not in post(device, sessions={'sessions': [listened(SESSION_A)]}).get_json()
+    assert stored(db) == 1
+
+
+def test_a_clear_or_an_erase_brings_the_size_to_zero_and_sessions_are_accepted(db, device):
+    db.set_setting('client_session_archive_bytes_per_profile', str(ARCHIVE_LIMIT))
+    pid = db.first_profile_id()
+    pad_archive(db, ARCHIVE_LIMIT)
+    assert session_archive.archive_bytes(db.data_dir, pid) == ARCHIVE_LIMIT
+    db.listening_clear(NOW, profile_id=pid)
+    assert session_archive.archive_bytes(db.data_dir, pid) == 0
+    assert 'statisticsRejected' not in post(device, sessions={'sessions': [listened(SESSION_A)]}).get_json()
+    pad_archive(db, ARCHIVE_LIMIT)
+    db.erase_profile_data(pid)
+    assert session_archive.archive_bytes(db.data_dir, pid) == 0
+    assert 'statisticsRejected' not in post(device, sessions={'sessions': [listened(SESSION_B)]}).get_json()
+
+
+def test_archive_bytes_counts_finished_files_only(db):
+    pid = db.first_profile_id()
+    assert session_archive.archive_bytes(db.data_dir, pid) == 0
+    pad_archive(db, 1000)
+    pad_archive(db, 500, 'sessions-2-1-bbbbbbbb.json')
+    pad_archive(db, 7000, 'sessions-3-1-cccccccc.json.0123.tmp')
+    assert session_archive.archive_bytes(db.data_dir, pid) == 1500
+
+
+def test_the_admin_profile_reports_archive_bytes_and_session_count(db, device):
+    client = admin(db)
+    pid = db.first_profile_id()
+    post(device, sessions={'sessions': [listened(SESSION_A)]})
+    pad_archive(db, 4321)
+    for body in (client.get('/api/v1/profiles').get_json()['profiles'][0],
+                 client.post(f'/api/v1/profiles/{pid}/requests/reset', headers=client.csrf).get_json()):
+        assert body['sessionCount'] == 1 and body['sessionArchiveBytes'] == 4321
+    assert_response_conforms('get', '/profiles', client.get('/api/v1/profiles'))

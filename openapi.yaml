@@ -18298,7 +18298,9 @@ paths:
         session: counters sent after that are accepted, not stored and not counted, and counters sent
         in the request that stores the first session still count. A session for a feed or episode the
         server does not have is stored, never skipped. When the request carried the block and pull is
-        true, the response returns the other devices' sessions after the cursor, 500 a page. At
+        true, the response returns the other devices' sessions after the cursor, 500 a page. When the
+        profile's session archive files total at least sessionArchiveBytesPerProfile bytes, new sessions are not stored and are listed in
+        statisticsRejected (a session that is already stored or rolled up is ignored; nothing is deleted and no rollup runs). At
         sessionsPerProfile sessions the oldest are archived to a file and rolled up after the request,
         which never changes a total and never fails the request. When the stored count is more than 500 above a lowered
         limit, new sessions are not stored and are listed in statisticsRejected. Deletion markers older than the change feed retention are removed; a cursor
@@ -29728,6 +29730,8 @@ components:
         createdAt: { type: integer, minimum: 0 }
         deviceCount: { type: integer, minimum: 0, description: 'Present on the admin API.' }
         requestsToday: { type: integer, minimum: 0, description: 'Present on the admin API. The requests counted today, since the last reset.' }
+        sessionCount: { type: integer, minimum: 0, description: 'Present on the admin API. The listening sessions stored for the profile, not counting sessions rolled up into monthly totals.' }
+        sessionArchiveBytes: { type: integer, minimum: 0, description: 'Present on the admin API. The total size in bytes of the profile''s session archive files, which sessionArchiveBytesPerProfile limits.' }
 
     Device:
       type: object

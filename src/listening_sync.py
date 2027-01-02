@@ -5,6 +5,7 @@ import re
 import uuid
 from functools import partial
 
+import session_archive
 from database.client_settings import client_limit
 
 MAX_ITEMS = 500
@@ -434,8 +435,11 @@ def fit_statistics(db, conn, days: list[dict], *, profile_id: int) -> tuple[list
 
 
 def fit_sessions(db, conn, sessions: list[dict], *, profile_id: int) -> tuple[list[dict], list[int]]:
-    """(sessions to store, indexes refused); a store over its lowered limit by more than MAX_ITEMS refuses new ids."""
-    if not sessions or db.listening_session_count(conn, profile_id=profile_id) <= client_limit(db, 'sessionsPerProfile') + MAX_ITEMS:
+    """(sessions to store, indexes refused); new ids are refused when the store is over its lowered limit by more than MAX_ITEMS or its archive is full."""
+    if not sessions:
+        return sessions, []
+    over_count = db.listening_session_count(conn, profile_id=profile_id) > client_limit(db, 'sessionsPerProfile') + MAX_ITEMS
+    if not over_count and session_archive.archive_bytes(db.data_dir, profile_id) < client_limit(db, 'sessionArchiveBytesPerProfile'):
         return sessions, []
     known = db.listening_known_session_ids(conn, [s['sessionId'] for s in sessions], profile_id=profile_id)
     fit, rejected = [], []

@@ -83,6 +83,22 @@ def _write_atomic(path: Path, document: dict) -> None:
         os.close(folder)
 
 
+def archive_bytes(data_dir: Path, profile_id: int) -> int:
+    """Total size of the profile's finished archive files: one directory listing and one stat per file."""
+    total = 0
+    try:
+        with os.scandir(archive_dir(data_dir, profile_id)) as entries:
+            for entry in entries:
+                if entry.name.startswith('sessions-') and entry.name.endswith('.json'):
+                    try:
+                        total += entry.stat().st_size
+                    except FileNotFoundError:
+                        pass  # removed between the listing and the stat
+    except FileNotFoundError:
+        pass
+    return total
+
+
 def archive_path(data_dir: Path, profile_id: int, rows) -> Path:
     first = rows[0]
     return archive_dir(data_dir, profile_id) / f"sessions-{first['started_at']}-{len(rows)}-{first['session_id'][:8]}.json"

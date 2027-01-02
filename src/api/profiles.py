@@ -19,6 +19,7 @@ from database.client_settings import (
 from database.profiles import MAX_DISPLAY_NAME_LENGTH, ProfileError
 from database.settings import registry_current_value, registry_int
 from secrets_crypto import CryptoUnavailableError, NoPassphraseError
+from session_archive import archive_bytes
 from utils.time import now_ms
 from utils.url import normalize_host
 
@@ -33,15 +34,17 @@ def _profile_error(exc: ProfileError):
     return coded_error_response(str(exc), PROFILE_STATUS.get(exc.code, 400), exc.code)
 
 
-def _admin_json(profile: dict, device_count: int, requests_today: int) -> dict:
-    return {**profile_json(profile), 'deviceCount': device_count, 'requestsToday': requests_today}
+def _admin_json(db, profile: dict, device_count: int, requests_today: int) -> dict:
+    return {**profile_json(profile), 'deviceCount': device_count, 'requestsToday': requests_today,
+            'sessionCount': db.listening_session_count(db.get_connection(), profile_id=profile['id']),
+            'sessionArchiveBytes': archive_bytes(db.data_dir, profile['id'])}
 
 
 def _admin_profile(db, profile_id: int) -> dict | None:
     """Profile JSON with its device count, or None when it does not exist."""
     profile = db.get_profile(profile_id)
     return None if profile is None else _admin_json(
-        profile, db.active_device_count(profile_id), db.requests_used_today(profile_id))
+        db, profile, db.active_device_count(profile_id), db.requests_used_today(profile_id))
 
 
 def _require_profile(db, profile_id: int):
@@ -63,7 +66,7 @@ def list_profiles():
     db = get_database()
     used = db.requests_used_today_by_profile()
     return json_response({'profiles': [
-        _admin_json(p, p['device_count'], used.get(p['id'], 0)) for p in db.list_profiles()]})
+        _admin_json(db, p, p['device_count'], used.get(p['id'], 0)) for p in db.list_profiles()]})
 
 
 @api.route('/profiles', methods=['POST'])
