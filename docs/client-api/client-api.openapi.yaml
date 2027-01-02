@@ -542,11 +542,12 @@ paths:
       tags: [Client]
       operationId: clientOriginalAudio
       summary: The original audio that the server retains
-      description: Supports range requests. The same handler as the admin route.
+      description: Supports range requests. The same handler as the admin route. The file is the original that the server stored, and never the publisher's audio. A device token authenticates the request, or the device feed key in the key query parameter, for a player that cannot send a header. No other client route accepts key.
       security: [{ deviceToken: [] }]
       parameters:
         - { $ref: '#/components/parameters/slug' }
         - { $ref: '#/components/parameters/episode_id' }
+        - { name: key, in: query, required: false, schema: { type: string }, description: 'The device feed key, for players that cannot send a header.' }
       responses:
         '200':
           description: The audio.

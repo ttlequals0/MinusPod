@@ -52,9 +52,10 @@ def device_feed_key(db, device: dict | None) -> str | None:
     return db.device_feed_key(device['id'])
 
 
-def original_url(base: str, slug: str, episode_id: str) -> str:
-    """The absolute URL of the client route for the server's retained original."""
-    return f'{base}/api/v1/client/feeds/{slug}/episodes/{episode_id}/original.mp3'
+def original_url(base: str, slug: str, episode_id: str, key: str | None = None) -> str:
+    """The absolute URL of the client route for the server's retained original, with the device feed key when given."""
+    url = f'{base}/api/v1/client/feeds/{slug}/episodes/{episode_id}/original.mp3'
+    return f'{url}?key={key}' if key else url
 
 
 def show_key(podcast: dict) -> str | None:
@@ -231,6 +232,8 @@ def compute_playback(db, episodes: list[dict], *, profile_id: int, device: dict 
     running = _running_jobs({key for key, state in job_states.items() if state == 'processing'})
     flags = db.get_episode_asset_flags([e['id'] for e in episodes])
     base, key, now, storage = served_base_url(db), device_feed_key(db, device), time.time(), get_storage()
+    # The original route always needs a credential, so its link carries the key whatever the feed authentication setting is.
+    original_key = key or (db.device_feed_key(device['id']) if device else None)
     can_request = profile_can_request(db, profile_id)
     requested = db.open_requests_of_profile(profile_id, [(e['podcast_id'], e['episode_id']) for e in episodes])
     out = []
@@ -243,7 +246,7 @@ def compute_playback(db, episodes: list[dict], *, profile_id: int, device: dict 
             preview=_has_preview(storage, where[0], episode, runs.get((episode['podcast_id'], where[1]))))
         playback = {**fields, **_audio_fields(fields['state'], episode, podcast, base, flags.get(episode['id'], (False, False)), key)}
         playback['publisherAudioUrl'] = episode.get('original_url') or None
-        playback['originalUrl'] = original_url(base, *where) if episode.get('original_file') else None
+        playback['originalUrl'] = original_url(base, *where, original_key) if episode.get('original_file') else None
         playback['pollAfter'] = _poll_after(
             fields['state'], playback.get('waitUntil'), now, (episode['podcast_id'], episode['episode_id']) in requested)
         out.append(playback)

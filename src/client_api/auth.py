@@ -8,6 +8,8 @@ from client_api import client
 from database.device_tokens import TOKEN_PREFIX
 
 EXEMPT_ENDPOINTS = frozenset({'client.ping', 'client.pair_claim'})
+# The one route that also takes the device feed key as ?key=, for players that cannot send a header.
+FEED_KEY_ENDPOINTS = frozenset({'client.get_original_audio'})
 
 
 def client_error(message: str, status: int, code: str | None = None):
@@ -35,12 +37,25 @@ def require_device_token():
         return retry_after_response(
             'Too many failed attempts; try again later', retry, 429, in_body=True, extra={'pollAfter': retry})
     token = bearer_value()
+    if token is None and request.endpoint in FEED_KEY_ENDPOINTS and request.args.get('key') is not None:
+        return _authenticate_feed_key(db, request.args['key'])
     # A value of another shape is refused before any token lookup.
     device = db.verify_device_token(token) if token is not None and token.startswith(TOKEN_PREFIX) else None
     profile = device.pop('profile') if device else None
     if profile is None:
         if token is not None:
             record_attempt(db, ip, False, key)
+        return client_error('A valid device token is required', 401, 'invalid_token')
+    g.client_profile = profile
+    g.client_device = device
+    return None
+
+
+def _authenticate_feed_key(db, key: str):
+    """Act as the device of a valid device feed key; a wrong key is a 401 that is not counted as a failed attempt."""
+    device = db.verify_device_feed_key(key)
+    profile = db.get_profile(device['profile_id']) if device else None
+    if profile is None:
         return client_error('A valid device token is required', 401, 'invalid_token')
     g.client_profile = profile
     g.client_device = device
