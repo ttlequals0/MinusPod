@@ -106,6 +106,7 @@ class ProfileMixin:
                           'listening_up_next', 'listening_up_next_state'):
                 conn.execute(f"DELETE FROM {table} WHERE profile_id = ?", (profile_id,))  # noqa: S608
             conn.execute("DELETE FROM pairing_codes WHERE profile_id = ?", (profile_id,))
+            conn.execute("DELETE FROM client_processing_requests WHERE profile_id = ?", (profile_id,))
             conn.execute("DELETE FROM device_tokens WHERE profile_id = ?", (profile_id,))
             conn.execute("DELETE FROM profiles WHERE id = ?", (profile_id,))
         return True

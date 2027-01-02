@@ -25,7 +25,8 @@ ORIGINAL = 'https://example.com/audio/{}.mp3'
 def db():
     d = database.Database()
     conn = d.get_connection()
-    for table in ('auto_process_queue', 'processing_runs', 'stream_runs', 'listening_progress'):
+    for table in ('auto_process_queue', 'processing_runs', 'stream_runs', 'listening_progress',
+                  'client_processing_requests'):
         conn.execute(f'DELETE FROM {table}')  # noqa: S608
     conn.commit()
     if d.get_podcast_row(SLUG):
@@ -77,6 +78,11 @@ def processed_once(db, ident):
         "processed_at, status) VALUES (?, ?, 'Playback Example', ?, 'Episode', '2026-01-01T00:00:00Z', 'completed')",
         (podcast_id(db), SLUG, ident))
     db.get_connection().commit()
+
+
+def requested(db, *idents, profile_id=None):
+    """The profile asked for these episodes, as a prepare call records it."""
+    db.record_client_requests(profile_id or db.first_profile_id(), None, [(podcast_id(db), i) for i in idents], 'prepare')
 
 
 def compute(db, *idents, profile_id=None):
@@ -172,6 +178,7 @@ def test_queue_position_is_zero_based_in_dequeue_order(db):
     for ident, priority in (('aaaaaaaaaab4', 0), ('aaaaaaaaaab5', 5), ('aaaaaaaaaab6', 0)):
         put(db, ident, 'pending')
         queue(db, ident, priority)
+    requested(db, 'aaaaaaaaaab4', 'aaaaaaaaaab5', 'aaaaaaaaaab6')
     got = compute(db, 'aaaaaaaaaab4', 'aaaaaaaaaab5', 'aaaaaaaaaab6')
     assert [g['queuePosition'] for g in got] == [1, 0, 2]
     assert all(g['state'] == 'queued' and g['pollAfter'] == 30 for g in got)
@@ -187,6 +194,7 @@ def test_a_pending_episode_without_a_queue_row_is_queued_with_no_place(db):
 def test_processing_reports_the_published_job(db):
     put(db, 'aaaaaaaaaab8', 'processing')
     run(db, 'aaaaaaaaaab8')
+    requested(db, 'aaaaaaaaaab8')
     job = type('Job', (), {'slug': SLUG, 'episode_id': 'aaaaaaaaaab8', 'stage': 'transcribing', 'progress': 42.5})()
     with patch('client_api.playback._running_jobs', return_value={(SLUG, 'aaaaaaaaaab8'): job}):
         got = one(db, 'aaaaaaaaaab8')
@@ -274,6 +282,7 @@ def test_passthrough_feed_and_episode_report_passthrough_first(db):
 
 def test_deferred_waits_for_a_service_with_no_end(db):
     put(db, 'aaaaaaaaaac8', 'deferred', deferred_service='llm')
+    requested(db, 'aaaaaaaaaac8')
     got = one(db, 'aaaaaaaaaac8')
     assert (got['state'], got['waitReason'], got['waitUntil'], got['pollAfter']) == ('waiting', 'service_offline', None, 30)
 
@@ -306,6 +315,7 @@ def test_paused_processing_holds_a_queued_episode(db):
 def test_each_hold_reason_maps_to_its_wait_reason(db, reason, resumes, wait_reason):
     put(db, 'aaaaaaaaaad2', 'pending')
     queue(db, 'aaaaaaaaaad2')
+    requested(db, 'aaaaaaaaaad2')
     held = {'blocked': True, 'phase': None, 'slot': None, 'reason': reason, 'resumesAt': resumes}
     with patch('main_app.pipeline.admission.admission_explanation', return_value=held):
         got = one(db, 'aaaaaaaaaad2')
@@ -331,9 +341,10 @@ def test_a_failing_admission_check_leaves_the_episode_queued(db):
 
 
 def test_an_unknown_wait_until_in_the_past_polls_at_the_queue_interval(db):
-    assert playback._poll_after('waiting', int((time.time() - 5) * 1000), time.time()) == 30
-    assert playback._poll_after('waiting', None, time.time()) == 30
-    assert playback._poll_after('ready', None, time.time()) == 300
+    assert playback._poll_after('waiting', int((time.time() - 5) * 1000), time.time(), True) == 30
+    assert playback._poll_after('waiting', None, time.time(), True) == 30
+    assert playback._poll_after('waiting', None, time.time(), False) == 300
+    assert playback._poll_after('ready', None, time.time(), True) == 300
 
 
 def test_can_request_follows_the_hook(db):
@@ -392,3 +403,37 @@ def test_the_number_of_queries_does_not_depend_on_the_number_of_episodes(db):
     assert len(playbacks(big)()) == 50
     assert len(many) == len(few), (len(few), len(many))
     assert len(many) <= 60, many
+
+
+def test_only_the_profile_that_requested_is_polled_quickly(db):
+    put(db, 'aaaaaaaaaae1', 'pending')
+    queue(db, 'aaaaaaaaaae1')
+    put(db, 'aaaaaaaaaae2', 'processing')
+    other = db.create_profile('listener2', 'Two')['id']
+    requested(db, 'aaaaaaaaaae1', 'aaaaaaaaaae2')
+    mine = compute(db, 'aaaaaaaaaae1', 'aaaaaaaaaae2')
+    theirs = compute(db, 'aaaaaaaaaae1', 'aaaaaaaaaae2', profile_id=other)
+    assert [g['pollAfter'] for g in mine] == [30, 5]
+    assert [g['pollAfter'] for g in theirs] == [300, 300]
+
+
+def test_a_finished_request_no_longer_speeds_up_polling(db):
+    put(db, 'aaaaaaaaaae3', 'pending')
+    queue(db, 'aaaaaaaaaae3')
+    requested(db, 'aaaaaaaaaae3')
+    db.get_connection().execute(
+        "UPDATE episodes SET processed_at = '2099-01-01T00:00:00Z' WHERE episode_id = 'aaaaaaaaaae3'")
+    db.get_connection().commit()
+    assert one(db, 'aaaaaaaaaae3')['pollAfter'] == 300
+
+
+def test_can_request_follows_the_daily_limit(db):
+    put(db, 'aaaaaaaaaae4')
+    processed_once(db, 'aaaaaaaaaae4')
+    db.set_setting('client_requests_per_day', '1', is_default=False)
+    try:
+        assert one(db, 'aaaaaaaaaae4')['canRequest'] is True
+        requested(db, 'aaaaaaaaaae3')
+        assert one(db, 'aaaaaaaaaae4')['canRequest'] is False
+    finally:
+        db.set_setting('client_requests_per_day', '50', is_default=False)

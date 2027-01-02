@@ -40,8 +40,8 @@ _MODE_COLUMNS = ('queue_lane', 'feed_passthrough_enabled', 'skip_ad_detection', 
 
 
 def profile_can_request(db, profile_id: int) -> bool:
-    """Whether the profile may ask for processing now; the daily request limit attaches here."""
-    return True
+    """Whether the profile has requests left today."""
+    return db.requests_remaining_today(profile_id) > 0
 
 
 def device_feed_key(db, device: dict | None) -> str | None:
@@ -59,6 +59,16 @@ def original_url(episode: dict, slug: str) -> str | None:
 def show_key(podcast: dict) -> str | None:
     """The source guid, else the one derived from the feed address as for a private feed."""
     return podcast.get('source_guid') or derived_guid(podcast.get('source_url'))
+
+
+def resolve_show_key(db, key: str) -> dict | None:
+    """The podcast row whose show_key is `key`, or None."""
+    wanted = key.strip().lower()
+    for podcast in db.get_all_podcast_rows():
+        shown = show_key(podcast)
+        if shown and shown.lower() == wanted:
+            return podcast
+    return None
 
 
 def _idle_hold() -> dict:
@@ -106,14 +116,17 @@ def _has_preview(storage, slug: str, episode: dict, run: dict | None) -> bool:
             and _preview_servable(episode, run, _preview_file_exists(storage, slug, episode['episode_id'])))
 
 
-def _poll_after(state: str, wait_until: int | None, now: float) -> int:
-    if state == 'processing':
+def _poll_after(state: str, wait_until: int | None, now: float, requested: bool) -> int:
+    """Poll fast only for an episode this profile asked for; a waiting episode is not polled before waitUntil."""
+    if state == 'processing' and requested:
         return POLL_PROCESSING
-    if state == 'queued':
+    if state == 'queued' and requested:
         return POLL_QUEUED
     if state == 'waiting':
         ahead = None if wait_until is None else math.ceil(wait_until / 1000 - now)
-        return ahead if ahead is not None and ahead > 0 else POLL_QUEUED
+        if ahead is not None and ahead > 0:
+            return ahead
+        return POLL_QUEUED if requested else POLL_IDLE
     return POLL_IDLE
 
 
@@ -218,6 +231,7 @@ def compute_playback(db, episodes: list[dict], *, profile_id: int, device: dict 
     flags = db.get_episode_asset_flags([e['id'] for e in episodes])
     base, key, now, storage = served_base_url(db), device_feed_key(db, device), time.time(), get_storage()
     can_request = profile_can_request(db, profile_id)
+    requested = db.open_requests_of_profile(profile_id, [(e['podcast_id'], e['episode_id']) for e in episodes])
     out = []
     for episode in episodes:
         podcast = podcasts[episode['podcast_id']]
@@ -229,7 +243,8 @@ def compute_playback(db, episodes: list[dict], *, profile_id: int, device: dict 
         playback = {**fields, **_audio_fields(fields['state'], episode, podcast, base, flags.get(episode['id'], (False, False)), key)}
         playback['publisherAudioUrl'] = episode.get('original_url') or None
         playback['originalUrl'] = original_url(episode, where[0]) if episode.get('original_file') else None
-        playback['pollAfter'] = _poll_after(fields['state'], playback.get('waitUntil'), now)
+        playback['pollAfter'] = _poll_after(
+            fields['state'], playback.get('waitUntil'), now, (episode['podcast_id'], episode['episode_id']) in requested)
         out.append(playback)
     return out
 

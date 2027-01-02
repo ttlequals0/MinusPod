@@ -23,6 +23,7 @@ from database.queue import QueueMixin
 from database.search import SearchMixin
 from database.api_tokens import ApiTokenMixin
 from database.profiles import ProfileMixin
+from database.client_requests import ClientRequestMixin
 from database.device_tokens import DeviceTokenMixin
 from database.pairing_codes import PairingCodeMixin
 from database.auth_lockout import AuthLockoutMixin
@@ -505,7 +506,7 @@ class Database(SchemaMixin, PodcastMixin, EpisodeMixin, SettingsMixin,
                FeedSubscriberMixin, ApiTokenMixin, ProfileMixin, DeviceTokenMixin, PairingCodeMixin, ProviderAdmissionMixin,
                UploadReservationMixin, FailoverEventsMixin, PatternCleanupMixin, SponsorCleanupMixin,
                DownloadHistoryMixin, YouTubeMixin, AdScopeMixin, CommunitySnapshotMixin,
-               CommunityOutboxMixin, CommunityStatsMixin, CommunitySponsorMixin, GpodderMixin, ListeningMixin, PlaybackMixin, AudiobookshelfMixin, SponsorBlockStatsMixin,
+               CommunityOutboxMixin, CommunityStatsMixin, CommunitySponsorMixin, GpodderMixin, ListeningMixin, PlaybackMixin, ClientRequestMixin, AudiobookshelfMixin, SponsorBlockStatsMixin,
                StreamListenerMixin, StreamRunMixin):
     """SQLite database manager with thread-safe connections."""
 

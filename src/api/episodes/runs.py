@@ -311,6 +311,29 @@ def reprocess_all_episodes(slug):
     })
 
 
+def enqueue_pending_episodes(db, podcast, episodes):
+    """Put episodes already marked pending into the work queue, each at the bulk priority."""
+    slug = podcast['slug']
+    for ep in episodes:
+        try:
+            # Bulk work enqueues at base + fresh only: stamping a whole backlog with
+            # the manual boost starved JIT plays and single reprocesses for days.
+            priority = compute_queue_priority(
+                podcast.get('queue_priority'), ep.get('published_at'), bulk=True)
+            if is_youtube_feed(podcast):
+                db.disarm_sponsorblock_watch(slug, ep['episode_id'])
+            db.upsert_episode_for_processing(
+                slug, ep['episode_id'],
+                ep.get('original_url', ''),
+                ep.get('title'),
+                ep.get('published_at'),
+                ep.get('description'),
+                priority=priority,
+            )
+        except Exception as e:
+            logger.warning(f"[{slug}:{ep['episode_id']}] Could not enqueue for processing: {e}")
+
+
 # Terminal statuses a user can act on in bulk (reprocess/delete).
 # 'deferred' episodes (#482) are included so a stuck offline queue
 # can be force-retried or cleaned up by hand.
@@ -501,26 +524,7 @@ def bulk_episode_action(slug):
     # Enqueue into auto_process_queue so the background processor picks episodes up
     # sequentially (episodes marked pending in the DB are otherwise never processed).
     if action in ('process', 'reprocess', 'reprocess_full', 'reprocess_llm') and enqueue_ids:
-        for episode_id in enqueue_ids:
-            try:
-                ep = episodes_by_id.get(episode_id)
-                if ep:
-                    # Bulk work enqueues at base + fresh only: stamping a whole backlog with
-                    # the manual boost starved JIT plays and single reprocesses for days.
-                    priority = compute_queue_priority(
-                        podcast.get('queue_priority'), ep.get('published_at'), bulk=True)
-                    if is_youtube_feed(podcast):
-                        db.disarm_sponsorblock_watch(slug, episode_id)
-                    db.upsert_episode_for_processing(
-                        slug, episode_id,
-                        ep.get('original_url', ''),
-                        ep.get('title'),
-                        ep.get('published_at'),
-                        ep.get('description'),
-                        priority=priority,
-                    )
-            except Exception as e:
-                logger.warning(f"[{slug}:{episode_id}] Could not enqueue for processing: {e}")
+        enqueue_pending_episodes(db, podcast, [episodes_by_id[i] for i in enqueue_ids if i in episodes_by_id])
 
     logger.info(f"Bulk {action} on {slug}: {queued} queued, {skipped} skipped, {freed_mb:.1f} MB freed")
 

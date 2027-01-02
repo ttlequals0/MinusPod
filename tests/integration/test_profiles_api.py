@@ -226,3 +226,59 @@ def test_an_api_token_cannot_create_a_code_but_can_manage_profiles(session, api_
     assert app.test_client().get(f'{API}/profiles', headers=headers).status_code == 200
     created = app.test_client().post(f'{API}/profiles', json={'username': 'bobby'}, headers=headers)
     assert created.status_code == 201
+
+
+# ---- requests used today ----
+
+def _record(db, profile_id, count=2):
+    db.create_podcast('requests-feed', 'https://example.com/requests.xml', 'Requests')
+    pid = db.get_podcast_row('requests-feed')['id']
+    db.record_client_requests(profile_id, None, [(pid, f'{i:012x}') for i in range(count)], 'prepare')
+    return pid
+
+
+@pytest.fixture
+def ledger_feed(db):
+    yield
+    if db.get_podcast_row('requests-feed'):
+        db.delete_podcast('requests-feed')
+    db.get_connection().execute("UPDATE profiles SET requests_reset_at = NULL")
+    db.get_connection().commit()
+
+
+def test_profiles_show_the_requests_used_today(session, db, owner, ledger_feed):
+    _record(db, owner['id'])
+    listing = session.get(f'{API}/profiles')
+    assert_response_conforms('get', '/profiles', listing)
+    assert [p['requestsToday'] for p in listing.get_json()['profiles']] == [2]
+    created = session.post(f'{API}/profiles', json={'username': 'listener2'}, headers=session.csrf)
+    assert_response_conforms('post', '/profiles', created, 201)
+    assert created.get_json()['requestsToday'] == 0
+    patched = session.patch(f'{API}/profiles/{owner["id"]}', json={'displayName': 'Me'}, headers=session.csrf)
+    assert_response_conforms('patch', '/profiles/{profileId}', patched)
+    assert patched.get_json()['requestsToday'] == 2
+
+
+def test_reset_sets_the_count_to_zero_and_the_profile_can_request_again(session, db, owner, ledger_feed):
+    pid = _record(db, owner['id'])
+    db.set_setting('client_requests_per_day', '2', is_default=False)
+    assert db.requests_remaining_today(owner['id']) == 0
+    response = session.post(f'{API}/profiles/{owner["id"]}/requests/reset', headers=session.csrf)
+    assert_response_conforms('post', '/profiles/{profileId}/requests/reset', response)
+    assert response.get_json()['requestsToday'] == 0
+    assert db.requests_remaining_today(owner['id']) == 2
+    assert db.get_connection().execute("SELECT COUNT(*) FROM client_processing_requests").fetchone()[0] == 2
+    db.record_client_requests(owner['id'], None, [(pid, 'ffffffffffff')], 'prepare')
+    assert session.get(f'{API}/profiles').get_json()['profiles'][0]['requestsToday'] == 1
+    db.set_setting('client_requests_per_day', '50', is_default=False)
+
+
+def test_reset_of_an_unknown_profile_is_404(session):
+    assert session.post(f'{API}/profiles/9999/requests/reset', headers=session.csrf).status_code == 404
+
+
+def test_reset_accepts_an_api_token_and_rejects_a_device_token(session, db, owner, api_token, ledger_feed):
+    bearer = {'Authorization': f'Bearer {api_token}'}
+    assert app.test_client().post(f'{API}/profiles/{owner["id"]}/requests/reset', headers=bearer).status_code == 200
+    device = {'Authorization': f'Bearer {_pair(db, owner["id"], "phone-1")}'}
+    assert app.test_client().post(f'{API}/profiles/{owner["id"]}/requests/reset', headers=device).status_code == 401

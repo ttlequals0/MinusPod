@@ -404,6 +404,16 @@ def retry_after_response(message, seconds, status, *, in_body=False, extra=None)
     return response
 
 
+def daily_limit_response(db):
+    """429 for a profile at its daily request limit: code, when the count resets, and Retry-After."""
+    from database.client_requests import next_reset
+    reset = next_reset(db)
+    seconds = max(1, math.ceil(reset.timestamp() - time.time()))
+    return retry_after_response(
+        'The daily request limit is reached', seconds, 429, in_body=True,
+        extra={'code': 'daily_request_limit', 'resetAt': int(reset.timestamp() * 1000), 'pollAfter': seconds})
+
+
 @api.errorhandler(RateLimitExceeded)
 def _handle_rate_limited(exc):
     """The HTTPException 429 body plus when to retry, as a header and retryAfterSeconds; client routes add pollAfter."""

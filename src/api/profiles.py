@@ -33,14 +33,15 @@ def _profile_error(exc: ProfileError):
     return coded_error_response(str(exc), PROFILE_STATUS.get(exc.code, 400), exc.code)
 
 
-def _with_device_count(profile: dict, device_count: int) -> dict:
-    return {**profile_json(profile), 'deviceCount': device_count}
+def _admin_json(profile: dict, device_count: int, requests_today: int) -> dict:
+    return {**profile_json(profile), 'deviceCount': device_count, 'requestsToday': requests_today}
 
 
 def _admin_profile(db, profile_id: int) -> dict | None:
     """Profile JSON with its device count, or None when it does not exist."""
     profile = db.get_profile(profile_id)
-    return None if profile is None else _with_device_count(profile, db.active_device_count(profile_id))
+    return None if profile is None else _admin_json(
+        profile, db.active_device_count(profile_id), db.requests_used_today(profile_id))
 
 
 def _require_profile(db, profile_id: int):
@@ -59,8 +60,10 @@ def _display_name_problem(body: dict) -> str | None:
 @api.route('/profiles', methods=['GET'])
 @log_request
 def list_profiles():
+    db = get_database()
+    used = db.requests_used_today_by_profile()
     return json_response({'profiles': [
-        _with_device_count(p, p['device_count']) for p in get_database().list_profiles()]})
+        _admin_json(p, p['device_count'], used.get(p['id'], 0)) for p in db.list_profiles()]})
 
 
 @api.route('/profiles', methods=['POST'])
@@ -115,6 +118,17 @@ def delete_profile(profileId):
         return error_response('Profile not found', 404)
     logger.info("Profile %d deleted", profileId)
     return Response(status=204)
+
+
+@api.route('/profiles/<int:profileId>/requests/reset', methods=['POST'])
+@limiter.limit('30 per hour')
+@log_request
+def reset_profile_requests(profileId):
+    db = get_database()
+    if not db.reset_profile_requests(profileId):
+        return error_response('Profile not found', 404)
+    logger.info("Requests of profile %d reset", profileId)
+    return json_response(_admin_profile(db, profileId))
 
 
 @api.route('/profiles/<int:profileId>/listening', methods=['DELETE'])

@@ -18220,6 +18220,51 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/ClientRateLimited' }
 
+  /client/episodes/prepare:
+    post:
+      tags: [Client]
+      operationId: clientPrepareEpisodes
+      summary: Request processing
+      security: [{ deviceToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Either episodes, or showKey with latest.
+              properties:
+                episodes:
+                  type: array
+                  maxItems: 50
+                  items: { $ref: '#/components/schemas/EpisodeKey' }
+                showKey: { type: string }
+                latest: { type: integer, minimum: 1, maximum: 50, description: 'At most the server''s limit, 10 by default.' }
+      responses:
+        '202':
+          description: Queued. Each episode has its playback object.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [episodes, requestsRemainingToday]
+                properties:
+                  episodes: { type: array, items: { $ref: '#/components/schemas/ClientEpisode' } }
+                  requestsRemainingToday: { type: integer, minimum: 0 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429':
+          description: The profile reached its daily request limit (code daily_request_limit, and resetAt states when the count resets), or the device exceeded the allowance for the status routes.
+          headers:
+            Retry-After: { $ref: '#/components/headers/RetryAfter' }
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - { $ref: '#/components/schemas/ClientError' }
+                  - { $ref: '#/components/schemas/RateLimitError' }
+
   /profiles:
     get:
       tags: [Client admin]

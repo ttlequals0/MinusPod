@@ -308,6 +308,7 @@ class SchemaMixin(DeferredUpgradeMixin):
         'profiles',
         'device_tokens',
         'pairing_codes',
+        'client_processing_requests',
         'episode_downloads',
         'ip_geo_cache',
         'provider_spend_reservations',
@@ -778,6 +779,8 @@ class SchemaMixin(DeferredUpgradeMixin):
             conn.commit()
         self._add_column_if_missing(
             conn, 'device_tokens', 'app_version', 'TEXT', self._get_table_columns(conn, 'device_tokens'))
+        self._add_column_if_missing(
+            conn, 'profiles', 'requests_reset_at', 'TEXT', self._get_table_columns(conn, 'profiles'))
         self._add_column_if_missing(
             conn, 'device_tokens', 'feed_key_secret_enc', 'TEXT', self._get_table_columns(conn, 'device_tokens'))
         ledger_cols = self._get_table_columns(conn, 'llm_call_usage')

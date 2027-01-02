@@ -926,6 +926,7 @@ Client routes:
 - `GET /api/v1/client/listening/up-next` - The Up next list of the profile.
 - `GET /api/v1/client/feeds/{slug}/episodes` - The episodes of one show, latest first, in pages of `limit` (default 50, at most 200) with an opaque `cursor`. Each row has its `playback` object and this profile's `progress`. Limited to 60 per minute per device, shared with the other library routes.
 - `GET /api/v1/client/feeds/{slug}/episodes/{episode_id}/playback` - The playback answer for one episode: its `state`, the feed route URLs, `mediaVersion`, and `pollAfter`. Limited to 60 per minute per device, shared with the other status routes.
+- `POST /api/v1/client/episodes/prepare` - Queue episodes, given as `episodes` (up to 50 keys) or as `showKey` with `latest`. Returns 202 with each episode's playback object and `requestsRemainingToday`. An episode that is already ready, queued, or running is returned and not counted. A request that would pass the profile's daily limit queues nothing and returns 429 with `code` `daily_request_limit` and `resetAt`. Limited to 60 per minute per device, shared with the other status routes.
 - `GET /api/v1/client/capabilities` - The server version, the contract version, the server identity, the enabled features, and the limits.
 
 Admin routes for the client API. They accept a session or an API token unless stated.
@@ -934,6 +935,7 @@ Admin routes for the client API. They accept a session or an API token unless st
 - `PATCH/DELETE /api/v1/profiles/{profileId}` - Rename a profile, or delete it with its devices and listening data. The last profile cannot be deleted.
 - `GET/DELETE /api/v1/profiles/{profileId}/devices` - List a profile's devices, or remove every device and gPodder app of the profile.
 - `DELETE /api/v1/profiles/{profileId}/listening` - Clear one profile's listening data. See [Listening progress](#listening-progress).
+- `POST /api/v1/profiles/{profileId}/requests/reset` - Reset the requests that a profile has used today. Each profile in the list also has `requestsToday`. Returns the profile, or 404.
 - `DELETE /api/v1/profiles/{profileId}/devices/{deviceId}` - Remove one device, with the same `withPaired` option and response as the client route.
 - `POST /api/v1/profiles/{profileId}/pairing` - Create a pairing code for any profile. Requires a browser session, and an API token receives 403.
 - `GET/PUT /api/v1/settings/client` - The server name, the address list, the limits, the poke allowlist, and related settings. A change applies without a restart. A change to `addresses` or `pokeAllowedHosts` requires a browser session, and an API token that changes either receives 403. An access token for a private ntfy server is stored encrypted and is never returned.

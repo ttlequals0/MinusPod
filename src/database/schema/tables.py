@@ -726,7 +726,8 @@ TABLE_DDL['profiles'] = """CREATE TABLE IF NOT EXISTS profiles (
     created_at TEXT NOT NULL,
     listening_library_id TEXT,
     listening_purged_seq INTEGER NOT NULL DEFAULT 0,
-    listening_items_purged_seq INTEGER NOT NULL DEFAULT 0
+    listening_items_purged_seq INTEGER NOT NULL DEFAULT 0,
+    requests_reset_at TEXT
 )"""
 
 TABLE_DDL['device_tokens'] = """CREATE TABLE IF NOT EXISTS device_tokens (
@@ -762,7 +763,22 @@ TABLE_DDL['pairing_codes'] = """CREATE TABLE IF NOT EXISTS pairing_codes (
     voided_at TEXT
 )"""
 
+TABLE_DDL['client_processing_requests'] = """CREATE TABLE IF NOT EXISTS client_processing_requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+    device_id INTEGER REFERENCES device_tokens(id) ON DELETE SET NULL,
+    podcast_id INTEGER NOT NULL REFERENCES podcasts(id) ON DELETE CASCADE,
+    episode_id TEXT NOT NULL,
+    source TEXT NOT NULL CHECK(source IN ('prepare', 'audio')),
+    requested_at TEXT NOT NULL,
+    day TEXT NOT NULL,
+    counted INTEGER NOT NULL DEFAULT 1 CHECK(counted IN (0, 1))
+)"""
+
 CLIENT_IDENTITY_INDEX_SQL = (
+    "CREATE INDEX IF NOT EXISTS idx_client_requests_profile_day ON client_processing_requests(profile_id, day, counted)",
+    "CREATE INDEX IF NOT EXISTS idx_client_requests_episode ON client_processing_requests(podcast_id, episode_id)",
+    "CREATE INDEX IF NOT EXISTS idx_client_requests_requested ON client_processing_requests(requested_at)",
     "CREATE UNIQUE INDEX IF NOT EXISTS idx_device_tokens_active_device "
     "ON device_tokens(profile_id, device_id) WHERE revoked_at IS NULL",
     "CREATE INDEX IF NOT EXISTS idx_device_tokens_profile ON device_tokens(profile_id, revoked_at)",
@@ -1529,6 +1545,7 @@ CREATE INDEX IF NOT EXISTS idx_feed_subscriber_keys_podcast
 """ + TABLE_DDL['profiles'] + """;
 """ + TABLE_DDL['device_tokens'] + """;
 """ + TABLE_DDL['pairing_codes'] + """;
+""" + TABLE_DDL['client_processing_requests'] + """;
 """ + ";\n".join(CLIENT_IDENTITY_INDEX_SQL) + """;
 
 """ + TABLE_DDL['episode_downloads'] + """;

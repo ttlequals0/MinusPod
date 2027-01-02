@@ -40,6 +40,7 @@ def test_migration_on_an_existing_database_is_one_shot(tmp_path):
     Database._instance = None  # type: ignore[attr-defined]
     first = Database(data_dir=str(tmp_path))
     conn = first.get_connection()
+    conn.execute("DROP TABLE client_processing_requests")
     conn.execute("DROP TABLE pairing_codes")
     conn.execute("DROP TABLE device_tokens")
     conn.execute("DROP TABLE profiles")

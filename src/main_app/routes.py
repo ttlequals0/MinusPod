@@ -21,7 +21,7 @@ from werkzeug.utils import safe_join
 import config
 from base_url import get_base_url, local_name_base_url, served_base_url
 from culvert_urls import remote_address, rewrite_feed_links, to_remote
-from api import apply_url_prefix, image_response, limiter, public_path
+from api import apply_url_prefix, daily_limit_response, image_response, limiter, public_path
 from api.app_pairing import PRIVATE_HEADERS, TOKEN_RE, live_token_expiry
 import pairing_tokens
 import episode_gate
@@ -1113,6 +1113,26 @@ def register_routes(app):
             feed_logger.info(f"[{slug}:{episode_id}] Matched feed filters, serving original: {episode_title}")
             return redirect(original_url, code=302)
 
+        # A device key that would start processing counts against its profile's daily request limit.
+        profile_id = getattr(g, 'feed_profile_id', None)
+        already_queued = profile_id is not None and (
+            status == EpisodeStatus.PENDING or db.get_episode_job_states([episode_id]).get((slug, episode_id)) is not None)
+        if profile_id is not None and not already_queued and db.requests_remaining_today(profile_id) <= 0:
+            if serves_own_audio:
+                original_response = _routes._local_original_response(slug, episode_id, requested_version)
+                if original_response is not None:
+                    return original_response
+            return daily_limit_response(db)
+
+        def note_request(*, counted=True):
+            if profile_id is None:
+                return
+            try:
+                db.record_client_requests(profile_id, g.feed_device['id'], [(podcast['id'], episode_id)], 'audio',
+                                          counted=counted and not already_queued)
+            except Exception:
+                feed_logger.exception(f"[{slug}:{episode_id}] Could not record the processing request")
+
         def enqueue_play():
             feed_priority = db.get_podcast_queue_priority(slug)
             priority = compute_queue_priority(
@@ -1128,6 +1148,7 @@ def register_routes(app):
             if streaming_jit.request_stream_start(
                     db, storage, slug, episode_id, relay=relay,
                     source=_jit_start_source(slug, podcast, ep_data, podcast_name)):
+                note_request()
                 resp = _stream_hold_response(slug, episode_id, podcast, episode, ep_data)
                 if serves_own_audio and resp.status_code == 503:
                     original_response = _routes._local_original_response(slug, episode_id, requested_version)
@@ -1162,6 +1183,7 @@ def register_routes(app):
                 passthrough_stream.abandon(slug, episode_id, live)
 
         if started:
+            note_request()
             feed_logger.info(f"[{slug}:{episode_id}] Started background processing")
             if live_response is not None:
                 return live_response
@@ -1175,6 +1197,7 @@ def register_routes(app):
                 headers={'Retry-After': '30'}
             )
         elif reason == "already_processing":
+            note_request(counted=False)
             feed_logger.info(f"[{slug}:{episode_id}] Already processing")
             busy = Response(
                 "Episode is being processed",
@@ -1190,6 +1213,7 @@ def register_routes(app):
             if not serves_own_audio:
                 _stamp_jit_play(slug, episode_id, episode)
             enqueue_play()
+            note_request()
             queue_position = status_service.get_queue_position(slug, episode_id)
             feed_logger.info(f"[{slug}:{episode_id}] Queue busy ({reason}), queued at position {queue_position}")
             busy = Response(
