@@ -4,7 +4,8 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from database import Database
-from database.client_requests import local_day, next_reset, server_zone
+from database.client_requests import local_day, next_reset
+from database.settings import instance_zone
 from tests.client_helpers import issue_device
 from utils.time import utc_now_iso
 
@@ -29,9 +30,9 @@ def utc(*parts):
 
 
 def test_the_zone_is_the_schedule_zone_and_utc_without_one(db):
-    assert server_zone(db) is timezone.utc
+    assert instance_zone(db) is timezone.utc
     zone(db, 'Asia/Tokyo')
-    assert str(server_zone(db)) == 'Asia/Tokyo'
+    assert str(instance_zone(db)) == 'Asia/Tokyo'
 
 
 @pytest.mark.parametrize('name,now,day,reset', [
@@ -47,8 +48,8 @@ def test_the_zone_is_the_schedule_zone_and_utc_without_one(db):
 ])
 def test_the_day_and_the_reset_follow_local_midnight(db, name, now, day, reset):
     zone(db, name)
-    assert local_day(db, now) == day
-    assert next_reset(db, now) == reset
+    assert local_day(instance_zone(db), now) == day
+    assert next_reset(instance_zone(db), now) == reset
 
 
 def test_a_request_is_counted_on_its_local_day(db):
@@ -57,7 +58,7 @@ def test_a_request_is_counted_on_its_local_day(db):
     pid = db.get_podcast_row('ledger-example')['id']
     db.record_client_requests(profile, None, [(pid, 'aaaaaaaaaaa1')], 'prepare')
     row = db.get_connection().execute("SELECT day, requested_at FROM client_processing_requests").fetchone()
-    assert row['day'] == local_day(db) and db.requests_used_today(profile) == 1
+    assert row['day'] == local_day(instance_zone(db)) and db.requests_used_today(profile) == 1
     db.get_connection().execute("UPDATE client_processing_requests SET day = '2000-01-01'")
     db.get_connection().commit()
     assert db.requests_used_today(profile) == 0
@@ -68,7 +69,7 @@ def test_the_day_follows_a_zone_change(db):
     pid = db.get_podcast_row('ledger-example')['id']
     db.record_client_requests(profile, None, [(pid, 'aaaaaaaaaaa1')], 'prepare')
     zone(db, 'Pacific/Kiritimati')  # a day ahead of UTC for most of the day
-    expected = 1 if local_day(db) == utc_now_iso()[:10] else 0
+    expected = 1 if local_day(instance_zone(db)) == utc_now_iso()[:10] else 0
     assert db.requests_used_today(profile) == expected
 
 

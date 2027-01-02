@@ -2,8 +2,8 @@
 from datetime import datetime, time, timedelta, timezone, tzinfo
 
 from database.client_settings import client_limit
-from database.settings import registry_current_value
-from utils.time import resolve_display_timezone, utc_now
+from database.settings import instance_zone
+from utils.time import utc_now
 
 STAMP_FORMAT = '%Y-%m-%dT%H:%M:%S.%fZ'
 SOURCES = ('prepare', 'audio')
@@ -13,19 +13,13 @@ def _stamp(moment: datetime) -> str:
     return moment.strftime(STAMP_FORMAT)
 
 
-def server_zone(db) -> tzinfo:
-    """The zone of the processing schedule, UTC when none is configured."""
-    return resolve_display_timezone(registry_current_value(db, 'notification_timezone'))
+def local_day(zone: tzinfo, now: datetime | None = None) -> str:
+    """The date of an instant in the instance zone, the day a request is counted on."""
+    return (now or utc_now()).astimezone(zone).strftime('%Y-%m-%d')
 
 
-def local_day(db, now: datetime | None = None) -> str:
-    """The server-local date of an instant, the day a request is counted on."""
-    return (now or utc_now()).astimezone(server_zone(db)).strftime('%Y-%m-%d')
-
-
-def next_reset(db, now: datetime | None = None) -> datetime:
+def next_reset(zone: tzinfo, now: datetime | None = None) -> datetime:
     """The next local midnight as a UTC instant, when the daily count starts again."""
-    zone = server_zone(db)
     tomorrow = (now or utc_now()).astimezone(zone).date() + timedelta(days=1)
     return datetime.combine(tomorrow, time(0), tzinfo=zone).astimezone(timezone.utc)
 
@@ -39,7 +33,7 @@ _OPEN_SQL = """r.podcast_id = e.podcast_id AND r.episode_id = e.episode_id
 
 class ClientRequestMixin:
     def requests_used_today(self, profile_id: int) -> int:
-        return self._used_in(self.get_connection(), profile_id, local_day(self))
+        return self._used_in(self.get_connection(), profile_id, local_day(instance_zone(self)))
 
     def requests_used_today_by_profile(self) -> dict[int, int]:
         """Counted requests of the current UTC day since each profile's last reset, for profiles that have any."""
@@ -47,7 +41,7 @@ class ClientRequestMixin:
             f"""SELECT r.profile_id, COUNT(*) AS used FROM client_processing_requests r
                 JOIN profiles p ON p.id = r.profile_id
                 WHERE {_TODAY_SQL} GROUP BY r.profile_id""",  # noqa: S608
-            (local_day(self),)).fetchall()
+            (local_day(instance_zone(self)),)).fetchall()
         return {r['profile_id']: r['used'] for r in rows}
 
     def requests_remaining_today(self, profile_id: int) -> int:
@@ -63,7 +57,7 @@ class ClientRequestMixin:
         if source not in SOURCES:
             raise ValueError('source must be prepare or audio')
         now = utc_now()
-        stamp, day = _stamp(now), local_day(self, now)
+        stamp, day = _stamp(now), local_day(instance_zone(self), now)
         ids: list[int] = []
         with self.transaction(immediate=True) as conn:
             if counted and limit is not None and self._used_in(conn, profile_id, day) + len(keys) > limit:

@@ -1,11 +1,10 @@
 """Weekly processing window (#992): hold the queue outside operator-set hours."""
 import logging
 from datetime import date, datetime, time, timedelta, timezone
-from zoneinfo import ZoneInfo
 
 from config import PROCESSING_SCHEDULE_DAY_KEYS, coerce_bool_setting
 from database import Database
-from database.settings import registry_current_value
+from database.settings import instance_zone, registry_current_value
 from utils.time import ISO_FORMAT, utc_now
 
 logger = logging.getLogger('podcast.refresh')
@@ -56,13 +55,11 @@ def _active_schedule(db) -> dict | None:
     """Validated schedule with its zone when enabled, else None."""
     if not coerce_bool_setting(db.get_setting(_KEYS['enabled'])):
         return None
-    tz = registry_current_value(db, 'notification_timezone')
-    # The validator accepts UTC without tzdata, so only other names need ZoneInfo.
-    zone = timezone.utc if tz == 'UTC' else ZoneInfo(tz)
+    zone = instance_zone(db)
     return {'enabled': True, 'start': registry_current_value(db, _KEYS['start']),
             'end': registry_current_value(db, _KEYS['end']),
             'days': _ordered_days(registry_current_value(db, _KEYS['days'])),
-            'timezone': tz, 'zone': zone}
+            'timezone': 'UTC' if zone is timezone.utc else zone.key, 'zone': zone}
 
 
 def _windows(schedule: dict, today: date) -> list[tuple[datetime, datetime]]:

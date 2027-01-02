@@ -22,6 +22,7 @@ import main_app.routes as routes_mod  # noqa: E402
 from api import limiter  # noqa: E402
 from client_api.playback import show_key  # noqa: E402
 from database.client_requests import next_reset  # noqa: E402
+from database.settings import instance_zone  # noqa: E402
 from main_app import app, db as app_db  # noqa: E402
 from processing_queue import set_processing_paused  # noqa: E402
 
@@ -127,7 +128,7 @@ def ledger(db, **where):
 
 
 def next_midnight_ms():
-    return int(next_reset(app_db).timestamp() * 1000)
+    return int(next_reset(instance_zone(app_db)).timestamp() * 1000)
 
 
 # --- the route ---------------------------------------------------------------

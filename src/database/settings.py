@@ -8,6 +8,7 @@ import logging
 from contextlib import contextmanager
 from decimal import Decimal, InvalidOperation
 from dataclasses import dataclass
+from datetime import tzinfo
 from typing import Any
 from collections.abc import Callable
 
@@ -79,7 +80,7 @@ from secrets_crypto import (
     CryptoUnavailableError, decrypt, encrypt, is_ciphertext,
     REQUEST_HEADER_SETTINGS, SECRET_SETTING_KEYS,
 )
-from utils.time import is_valid_timezone, utc_now_iso
+from utils.time import is_valid_timezone, resolve_display_timezone, utc_now_iso
 from youtube import settings as yt_settings
 
 logger = logging.getLogger(__name__)
@@ -1540,6 +1541,11 @@ def registry_current_value(db, key: str) -> str | None:
             _warned_invalid_values.add(warn_key)
             logger.warning("Ignoring invalid stored value %r for setting %r", value, key)
     return registry_default(key)
+
+
+def instance_zone(db) -> tzinfo:
+    """The instance time zone: the validated notification_timezone, UTC when it is unusable."""
+    return resolve_display_timezone(registry_current_value(db, 'notification_timezone'))
 
 
 def registry_bool(db, key: str) -> bool:
