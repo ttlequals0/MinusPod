@@ -4,8 +4,8 @@ import { settingsFixture } from './settings-page';
 import { processingTimeouts, sharedStub } from './stubs';
 
 export const PROFILES = [
-  { id: 1, username: 'owner', displayName: 'Owner', createdAt: 1_700_000_000_000, deviceCount: 0 },
-  { id: 2, username: 'alex-k', displayName: 'Alex', createdAt: 1_700_000_000_000, deviceCount: 2 },
+  { id: 1, username: 'owner', displayName: 'Owner', createdAt: 1_700_000_000_000, deviceCount: 0, requestsToday: 0 },
+  { id: 2, username: 'alex-k', displayName: 'Alex', createdAt: 1_700_000_000_000, deviceCount: 2, requestsToday: 12 },
 ];
 
 export interface Stub { body: unknown; status?: number }

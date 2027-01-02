@@ -7,10 +7,11 @@ import { ConfirmModal, Modal, dialogFooterBtn } from '../../../components/Modal'
 import { btnBase, btnOutline, btnPrimary } from '../../../components/buttonStyles';
 import { focusRing, inputBase, invalidFieldBase, labelBase } from '../../../components/fieldStyles';
 import { cardTitle, subHeading } from '../../../components/pageStyles';
+import { badgeBase, tint } from '../../../components/badgeStyles';
 import { tableBody, tableCard } from '../../../components/tableStyles';
 import { getApiErrorCode, getErrorMessage } from '../../../api/client';
 import {
-  PROFILES_QUERY_KEY, createProfile, deleteProfile, listProfiles, profileLabel, removeAllDevices, updateProfile,
+  CLIENT_SETTINGS_QUERY_KEY, PROFILES_QUERY_KEY, createProfile, getClientSettings, resetProfileRequests, deleteProfile, listProfiles, profileLabel, removeAllDevices, updateProfile,
   type ClientProfile,
 } from '../../../api/clientAdmin';
 import DevicesPanel from './DevicesPanel';
@@ -187,9 +188,13 @@ function RenameDialog({ profile, onClose }: { profile: ClientProfile; onClose: (
   );
 }
 
-type RowDialog = 'pair' | 'rename' | 'delete' | 'removeAll';
+type RowDialog = 'pair' | 'rename' | 'delete' | 'removeAll' | 'resetRequests';
 
-function ProfileRow({ profile, isLast }: { profile: ClientProfile; isLast: boolean }) {
+function requestsLabel(used: number, limit: number | undefined) {
+  return limit === undefined ? `${used} ${used === 1 ? 'request' : 'requests'} today` : `${used} of ${limit} ${limit === 1 ? 'request' : 'requests'} today`;
+}
+
+function ProfileRow({ profile, isLast, requestLimit }: { profile: ClientProfile; isLast: boolean; requestLimit?: number }) {
   const queryClient = useQueryClient();
   const panelId = useId();
   const [open, setOpen] = useState(false);
@@ -210,9 +215,18 @@ function ProfileRow({ profile, isLast }: { profile: ClientProfile; isLast: boole
       refreshProfile(queryClient, profile.id);
     },
   });
+  const resetMutation = useMutation({
+    mutationFn: () => resetProfileRequests(profile.id),
+    onSuccess: () => {
+      setDialog(null);
+      queryClient.invalidateQueries({ queryKey: PROFILES_QUERY_KEY });
+    },
+  });
+  const atLimit = requestLimit !== undefined && profile.requestsToday >= requestLimit;
   const show = (next: RowDialog) => {
     deleteMutation.reset();
     removeAllMutation.reset();
+    resetMutation.reset();
     setDialog(next);
   };
 
@@ -230,6 +244,10 @@ function ProfileRow({ profile, isLast }: { profile: ClientProfile; isLast: boole
             <span className="block break-words text-sm font-medium text-foreground">{name}</span>
             <span className="block break-all text-xs text-muted-foreground">Username: {profile.username}</span>
             <span className="block text-xs text-muted-foreground">{countLabel(profile.deviceCount)}</span>
+            <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+              <span className="text-balance">{requestsLabel(profile.requestsToday, requestLimit)}</span>
+              {atLimit && <span className={`${badgeBase} ${tint.warning}`}>Limit reached</span>}
+            </span>
           </span>
           <span className="flex shrink-0 items-center gap-1.5 text-sm text-muted-foreground">
             {open ? 'Hide devices' : 'Show devices'}
@@ -248,6 +266,7 @@ function ProfileRow({ profile, isLast }: { profile: ClientProfile; isLast: boole
             align="right"
             items={[
               { title: 'Rename', onClick: () => show('rename') },
+              { title: "Reset today's requests", onClick: () => show('resetRequests'), disabled: profile.requestsToday === 0 },
               { title: 'Remove all devices', onClick: () => show('removeAll'), disabled: profile.deviceCount === 0 },
               {
                 title: 'Delete profile',
@@ -280,6 +299,19 @@ function ProfileRow({ profile, isLast }: { profile: ClientProfile; isLast: boole
           {deleteMutation.error && <p role="alert" className="text-destructive">{getErrorMessage(deleteMutation.error, 'Could not delete the profile.')}</p>}
         </ConfirmModal>
       )}
+      {dialog === 'resetRequests' && (
+        <ConfirmModal
+          title="Reset today's requests?"
+          confirmLabel="Reset requests"
+          busyLabel="Resetting..."
+          pending={resetMutation.isPending}
+          onCancel={() => setDialog(null)}
+          onConfirm={() => resetMutation.mutate()}
+        >
+          <p>Sets the requests that {name} made today to 0. The profile can request processing again immediately.</p>
+          {resetMutation.error && <p role="alert" className="text-destructive">{getErrorMessage(resetMutation.error, 'Could not reset the requests.')}</p>}
+        </ConfirmModal>
+      )}
       {dialog === 'removeAll' && (
         <ConfirmModal
           title="Remove all devices?"
@@ -299,6 +331,8 @@ function ProfileRow({ profile, isLast }: { profile: ClientProfile; isLast: boole
 
 function ClientProfilesBlock({ enabled = true }: { enabled?: boolean }) {
   const { data: profiles, isError, isLoading } = useQuery({ queryKey: PROFILES_QUERY_KEY, queryFn: listProfiles, enabled });
+  const { data: settings } = useQuery({ queryKey: CLIENT_SETTINGS_QUERY_KEY, queryFn: getClientSettings, enabled });
+  const requestLimit = settings?.limits.requestsPerDay;
   return (
     <div>
       <h3 className={`${subHeading} mb-1`}>Profiles</h3>
@@ -309,7 +343,7 @@ function ClientProfilesBlock({ enabled = true }: { enabled?: boolean }) {
         <p className="text-sm text-muted-foreground">No profiles yet.</p>
       ) : (
         <ul className={`${tableCard} ${tableBody}`}>
-          {profiles.map((p) => <ProfileRow key={p.id} profile={p} isLast={profiles.length === 1} />)}
+          {profiles.map((p) => <ProfileRow key={p.id} profile={p} isLast={profiles.length === 1} requestLimit={requestLimit} />)}
         </ul>
       )}
       <AddProfileForm />

@@ -7,10 +7,13 @@ import ClientProfilesBlock from './ClientProfilesBlock';
 
 const api = vi.hoisted(() => ({
   listProfiles: vi.fn(), createProfile: vi.fn(), updateProfile: vi.fn(), deleteProfile: vi.fn(),
-  listDevices: vi.fn(), removeDevice: vi.fn(), removeAllDevices: vi.fn(),
+  listDevices: vi.fn(), resetRequests: vi.fn(), getSettings: vi.fn(), removeDevice: vi.fn(), removeAllDevices: vi.fn(),
 }));
 vi.mock('../../../api/clientAdmin', () => ({
   PROFILES_QUERY_KEY: ['client-profiles'],
+  CLIENT_SETTINGS_QUERY_KEY: ['client-settings'],
+  getClientSettings: () => api.getSettings(),
+  resetProfileRequests: (id: number) => api.resetRequests(id),
   devicesQueryKey: (id: number) => ['client-devices', id],
   profileLabel: (p: { username: string; displayName: string }) => p.displayName || p.username,
   listProfiles: () => api.listProfiles(),
@@ -25,8 +28,8 @@ vi.mock('./PairingDialog', () => ({
   default: ({ profileName }: { profileName: string }) => <div role="dialog" aria-label="Pairing">{profileName}</div>,
 }));
 
-const OWNER = { id: 1, username: 'owner', displayName: 'Owner', createdAt: 1, deviceCount: 0 };
-const ALEX = { id: 2, username: 'alex-k', displayName: 'Alex', createdAt: 2, deviceCount: 2 };
+const OWNER = { id: 1, username: 'owner', displayName: 'Owner', createdAt: 1, deviceCount: 0, requestsToday: 0 };
+const ALEX = { id: 2, username: 'alex-k', displayName: 'Alex', createdAt: 2, deviceCount: 2, requestsToday: 12 };
 const dev = (deviceId: string, name: string, pairedBy: object, extra: object = {}) => ({
   deviceId, type: 'device', name, appId: 'com.example.player', appVersion: '2.1.0', createdAt: 1,
   lastSeenAt: Date.now() - 5 * 60_000, pairedBy, ...extra,
@@ -42,6 +45,8 @@ function renderBlock() {
 beforeEach(() => {
   Object.values(api).forEach((m) => m.mockReset());
   api.listProfiles.mockResolvedValue([OWNER, ALEX]);
+  api.getSettings.mockResolvedValue({ limits: { requestsPerDay: 50 } });
+  api.resetRequests.mockResolvedValue({ ...ALEX, requestsToday: 0 });
   api.listDevices.mockResolvedValue([PIXEL, TABLET]);
   api.createProfile.mockResolvedValue({ ...OWNER, id: 3 });
   api.updateProfile.mockResolvedValue(ALEX);
@@ -183,5 +188,61 @@ describe('ClientProfilesBlock', () => {
     const row = (await screen.findByText('Alex')).closest('li')!;
     await user.click(within(row).getByRole('button', { name: 'Add a device' }));
     expect(within(await screen.findByRole('dialog')).getByText('Alex')).toBeTruthy();
+  });
+
+  it('shows each profile\'s requests against the limit', async () => {
+    api.listProfiles.mockResolvedValue([OWNER, ALEX, { ...ALEX, id: 3, username: 'sam-r', displayName: 'Sam', requestsToday: 50 }]);
+    renderBlock();
+    expect(await screen.findByText('0 of 50 requests today')).toBeTruthy();
+    expect(screen.getByText('12 of 50 requests today')).toBeTruthy();
+    const full = screen.getByText('50 of 50 requests today').closest('li')!;
+    expect(within(full).getByText('Limit reached')).toBeTruthy();
+    expect(screen.getAllByText('Limit reached')).toHaveLength(1);
+  });
+
+  it('warns when a profile is over the limit', async () => {
+    api.getSettings.mockResolvedValue({ limits: { requestsPerDay: 10 } });
+    renderBlock();
+    expect(await screen.findByText('12 of 10 requests today')).toBeTruthy();
+    expect(screen.getByText('Limit reached')).toBeTruthy();
+  });
+
+  it('shows the count alone while the limit is unknown', async () => {
+    api.getSettings.mockRejectedValue(new Error('x'));
+    renderBlock();
+    expect(await screen.findByText('12 requests today')).toBeTruthy();
+    expect(screen.queryByText('Limit reached')).toBeNull();
+  });
+
+  it('resets the requests after a confirmation', async () => {
+    const user = userEvent.setup();
+    renderBlock();
+    await screen.findByText('Alex');
+    await menuItem(user, 'Alex', "Reset today's requests");
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Sets the requests that Alex made today to 0. The profile can request processing again immediately.')).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Reset requests' }));
+    await waitFor(() => expect(api.resetRequests).toHaveBeenCalledWith(2));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(api.listProfiles.mock.calls.length).toBeGreaterThan(1));
+  });
+
+  it('shows the error if the reset fails', async () => {
+    api.resetRequests.mockRejectedValue(new ApiError('Profile not found', 404));
+    const user = userEvent.setup();
+    renderBlock();
+    await screen.findByText('Alex');
+    await menuItem(user, 'Alex', "Reset today's requests");
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Reset requests' }));
+    expect(await within(dialog).findByText('Profile not found')).toBeTruthy();
+  });
+
+  it('disables the reset when no requests were made', async () => {
+    const user = userEvent.setup();
+    renderBlock();
+    await screen.findByText('Owner');
+    await user.click(screen.getByRole('button', { name: 'Actions for Owner' }));
+    expect((screen.getByRole('menuitem', { name: "Reset today's requests" }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

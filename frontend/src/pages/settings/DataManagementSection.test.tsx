@@ -143,8 +143,8 @@ describe('DataManagementSection OPML address', () => {
   });
 });
 
-const OWNER = { id: 1, username: 'owner', displayName: 'Owner', createdAt: 1, deviceCount: 1 };
-const ALEX = { id: 2, username: 'alex-k', displayName: 'Alex', createdAt: 2, deviceCount: 0 };
+const OWNER = { id: 1, username: 'owner', displayName: 'Owner', createdAt: 1, deviceCount: 1, requestsToday: 0 };
+const ALEX = { id: 2, username: 'alex-k', displayName: 'Alex', createdAt: 2, deviceCount: 0, requestsToday: 0 };
 
 describe('DataManagementSection listening data reset', () => {
   beforeEach(() => {

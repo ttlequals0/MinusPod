@@ -28,6 +28,8 @@ const LIMIT_FIELDS: { name: LimitName; label: string; help: string; min: number;
   },
   { name: 'statisticsRowsPerProfile', label: 'Statistics rows per profile', help: 'A new statistics row is rejected once a profile has this many.', min: 100_000, max: 10_000_000 },
   { name: 'eventRetentionDays', label: 'Change history retention (days)', help: 'How long the change feed and deletion markers are kept.', min: 1, max: 365 },
+  { name: 'requestsPerDay', label: 'Requests per profile per day', help: "Processing requests that one profile can make each day. The day resets at midnight in the server's time zone.", min: 1, max: 1000 },
+  { name: 'latestPerRequest', label: 'Latest episodes per request', help: "How many of a show's latest episodes an app can include in a single request.", min: 1, max: 50 },
 ];
 
 type Draft = Record<LimitName, number | null>;

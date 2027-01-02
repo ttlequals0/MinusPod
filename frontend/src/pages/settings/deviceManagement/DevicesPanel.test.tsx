@@ -13,7 +13,7 @@ vi.mock('../../../api/clientAdmin', () => ({
   removeDevice: (p: number, d: string, w: boolean) => api.removeDevice(p, d, w),
 }));
 
-const ALEX = { id: 2, username: 'alex-k', displayName: 'Alex', createdAt: 2, deviceCount: 2 };
+const ALEX = { id: 2, username: 'alex-k', displayName: 'Alex', createdAt: 2, deviceCount: 2, requestsToday: 0 };
 const dev = (deviceId: string, name: string, pairedBy: object, extra: object = {}) => ({
   deviceId, type: 'device', name, appId: 'com.example.player', appVersion: '2.1.0', createdAt: 1,
   lastSeenAt: Date.now() - 5 * 60_000, pairedBy, ...extra,

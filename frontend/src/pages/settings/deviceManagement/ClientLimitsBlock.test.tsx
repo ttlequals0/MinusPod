@@ -15,6 +15,7 @@ vi.mock('../../../api/clientAdmin', () => ({
 const limits = {
   profiles: 50, devicesPerProfile: 25, itemsPerProfile: 200_000, itemBytesPerProfile: 67_108_864,
   statisticsRowsPerProfile: 1_000_000, eventRetentionDays: 30, pairingCodeMinutes: 10, pairingPinAttempts: 5,
+  requestsPerDay: 50, latestPerRequest: 10,
 };
 
 function renderBlock() {
@@ -28,7 +29,7 @@ beforeEach(() => {
 });
 
 describe('ClientLimitsBlock', () => {
-  it('shows the eight limits', async () => {
+  it('shows the ten limits', async () => {
     renderBlock();
     expect((await screen.findByLabelText('Profiles per server') as HTMLInputElement).value).toBe('50');
     expect((screen.getByLabelText('Devices per profile') as HTMLInputElement).value).toBe('25');
@@ -38,6 +39,10 @@ describe('ClientLimitsBlock', () => {
     expect((screen.getByLabelText('Stored item size per profile (bytes)') as HTMLInputElement).value).toBe('67108864');
     expect((screen.getByLabelText('Statistics rows per profile') as HTMLInputElement).value).toBe('1000000');
     expect((screen.getByLabelText('Change history retention (days)') as HTMLInputElement).value).toBe('30');
+    expect((screen.getByLabelText('Requests per profile per day') as HTMLInputElement).value).toBe('50');
+    expect((screen.getByLabelText('Latest episodes per request') as HTMLInputElement).value).toBe('10');
+    expect(screen.getAllByRole('spinbutton')).toHaveLength(10);
+    expect(screen.getByText(/resets at midnight in the server's time zone/)).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Save limits' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
@@ -77,6 +82,8 @@ describe('ClientLimitsBlock', () => {
     ['Stored item size per profile (bytes)', '8388607', 'Enter a whole number from 8,388,608 to 1,073,741,824.'],
     ['Statistics rows per profile', '10000001', 'Enter a whole number from 100,000 to 10,000,000.'],
     ['Change history retention (days)', '366', 'Enter a whole number from 1 to 365.'],
+    ['Requests per profile per day', '1001', 'Enter a whole number from 1 to 1,000.'],
+    ['Latest episodes per request', '51', 'Enter a whole number from 1 to 50.'],
   ])('blocks %s outside its range', async (label, value, message) => {
     const user = userEvent.setup();
     renderBlock();
@@ -100,6 +107,19 @@ describe('ClientLimitsBlock', () => {
     await user.click(screen.getByRole('button', { name: 'Save limits' }));
     await waitFor(() => expect(api.update).toHaveBeenCalledWith({ limits: { ...limits, itemBytesPerProfile: 134_217_728, eventRetentionDays: 60 } }));
     expect(await screen.findByText('Limits saved.')).toBeTruthy();
+  });
+
+  it('saves the two request limits', async () => {
+    const user = userEvent.setup();
+    renderBlock();
+    const perDay = await screen.findByLabelText('Requests per profile per day');
+    await user.clear(perDay);
+    await user.type(perDay, '120');
+    const latest = screen.getByLabelText('Latest episodes per request');
+    await user.clear(latest);
+    await user.type(latest, '5');
+    await user.click(screen.getByRole('button', { name: 'Save limits' }));
+    await waitFor(() => expect(api.update).toHaveBeenCalledWith({ limits: { ...limits, requestsPerDay: 120, latestPerRequest: 5 } }));
   });
 
   it('shows a server error for a new limit', async () => {

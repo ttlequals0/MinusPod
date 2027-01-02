@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
-import { settingsPageApi } from './fixtures/settings-page-api';
+import { PROFILES, settingsPageApi } from './fixtures/settings-page-api';
 import { shoot } from './fixtures/shots';
 import { expectTargets, noOverflow } from './fixtures/settings-section';
 
@@ -14,10 +14,17 @@ const CLIENT_SETTINGS = {
   limits: {
     profiles: 50, devicesPerProfile: 25, itemsPerProfile: 200_000, itemBytesPerProfile: 67_108_864,
     statisticsRowsPerProfile: 1_000_000, eventRetentionDays: 30, pairingCodeMinutes: 10, pairingPinAttempts: 5,
+    requestsPerDay: 50, latestPerRequest: 10,
   },
 };
 
-const mockApi = (page: Page, clientSettings: unknown = CLIENT_SETTINGS) => settingsPageApi(page, (p) => {
+const THREE_PROFILES = [
+  { ...PROFILES[0], requestsToday: 0 },
+  { ...PROFILES[1], requestsToday: 12 },
+  { id: 3, username: 'sam-r', displayName: 'Sam', createdAt: 1_700_000_000_000, deviceCount: 0, requestsToday: 50 },
+];
+
+const mockApi = (page: Page, clientSettings: unknown = CLIENT_SETTINGS, profiles = PROFILES) => settingsPageApi(page, (p) => {
   if (/^\/profiles\/\d+\/devices$/.test(p)) return { body: { devices: p.startsWith('/profiles/2/') ? DEVICES : [] } };
   if (/^\/profiles\/\d+\/pairing$/.test(p)) {
     return {
@@ -29,7 +36,7 @@ const mockApi = (page: Page, clientSettings: unknown = CLIENT_SETTINGS) => setti
     };
   }
   if (p === '/settings/client') return { body: clientSettings };
-});
+}, profiles);
 
 async function openSection(page: Page) {
   await page.addInitScript(() => localStorage.setItem('settings-section-device-management', 'true'));
@@ -88,15 +95,16 @@ test('section: no sideways scroll, touch floor, screenshots', async ({ page }) =
   await runSection(page);
 });
 
-test('limits block: eight fields, no sideways scroll, touch floor', async ({ page }) => {
+test('limits block: ten fields, no sideways scroll, touch floor', async ({ page }) => {
   await mockApi(page);
   const section = await openSection(page);
   const width = page.viewportSize()!.width;
   const limits = section.locator('form', { has: page.getByRole('button', { name: 'Save limits' }) });
-  await expect(limits.getByRole('spinbutton')).toHaveCount(8);
-  for (const label of ['Sync items per profile', 'Stored item size per profile (bytes)', 'Statistics rows per profile', 'Change history retention (days)']) {
+  await expect(limits.getByRole('spinbutton')).toHaveCount(10);
+  for (const label of ['Sync items per profile', 'Stored item size per profile (bytes)', 'Statistics rows per profile', 'Change history retention (days)', 'Requests per profile per day', 'Latest episodes per request']) {
     await expect(limits.getByLabel(label)).toBeVisible();
   }
+  await expect(limits.getByText(/resets at midnight in the server's time zone/)).toBeVisible();
   await scrollTo(page, section.getByRole('heading', { name: 'Limits' }), 70);
   expect(await noOverflow(page)).toBe(true);
   await expectTargets(page, limits);
@@ -107,10 +115,59 @@ test('limits block: eight fields, no sideways scroll, touch floor', async ({ pag
   await shoot(page, `limits-${width}`, 'limits');
   await scrollTo(page, limits.getByLabel('Stored item size per profile (bytes)'), 200);
   await shoot(page, `limits-more-${width}`, 'limits');
+  await scrollTo(page, limits.getByLabel('Requests per profile per day'), 200);
+  await shoot(page, `limits-requests-${width}`, 'limits');
   await limits.getByLabel('Sync items per profile').fill('9999');
   await expect(limits.getByText('Enter a whole number from 10,000 to 2,000,000.')).toBeVisible();
   expect(await noOverflow(page)).toBe(true);
   await shoot(page, `limits-invalid-${width}`, 'limits');
+});
+
+test('profiles show requests against the limit and the reset dialog fits', async ({ page }) => {
+  await mockApi(page, CLIENT_SETTINGS, THREE_PROFILES);
+  let resets = 0;
+  await page.route('**/api/v1/profiles/2/requests/reset', (route) => {
+    resets += 1;
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...THREE_PROFILES[1], requestsToday: 0 }) });
+  });
+  const section = await openSection(page);
+  const width = page.viewportSize()!.width;
+  await expect(section.getByText('0 of 50 requests today', { exact: true })).toBeVisible();
+  await expect(section.getByText('12 of 50 requests today', { exact: true })).toBeVisible();
+  const sam = section.locator('li', { hasText: 'sam-r' }).first();
+  await expect(sam.getByText('50 of 50 requests today', { exact: true })).toBeVisible();
+  await expect(sam.getByText('Limit reached')).toBeVisible();
+  await expect(section.getByText('Limit reached')).toHaveCount(1);
+  await scrollTo(page, section.getByRole('heading', { name: 'Profiles' }), 70);
+  expect(await noOverflow(page)).toBe(true);
+  await expectTargets(page, section);
+  await shoot(page, `profiles-requests-${width}`, 'profiles');
+
+  const alex = section.locator('li', { hasText: 'alex-k' }).first();
+  await alex.getByRole('button', { name: 'Actions for Alex' }).click();
+  await expect(page.getByRole('menuitem', { name: "Reset today's requests" })).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await section.locator('li', { hasText: 'owner' }).first().getByRole('button', { name: 'Actions for Owner' }).click();
+  await expect(page.getByRole('menuitem', { name: "Reset today's requests" })).toBeDisabled();
+  await page.keyboard.press('Escape');
+
+  await alex.getByRole('button', { name: 'Actions for Alex' }).click();
+  await page.getByRole('menuitem', { name: "Reset today's requests" }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('Sets the requests that Alex made today to 0.')).toBeVisible();
+  await page.waitForTimeout(250);
+  const box = (await dialog.boundingBox())!;
+  const view = page.viewportSize()!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(view.width);
+  expect(box.y + box.height).toBeLessThanOrEqual(view.height);
+  expect(await noOverflow(page)).toBe(true);
+  await expectTargets(page, dialog);
+  await shoot(page, `reset-dialog-${width}`, 'profiles');
+  await dialog.getByRole('button', { name: 'Reset requests' }).click();
+  await expect(dialog).toBeHidden();
+  expect(resets).toBe(1);
 });
 
 test('pairing dialog fits the viewport and meets the touch floor', async ({ page }) => {

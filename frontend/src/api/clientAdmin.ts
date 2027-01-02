@@ -6,6 +6,7 @@ export interface ClientProfile {
   displayName: string;
   createdAt: number;
   deviceCount: number;
+  requestsToday: number;
 }
 
 export const profileLabel = (p: Pick<ClientProfile, 'username' | 'displayName'>) => p.displayName || p.username;
@@ -37,6 +38,8 @@ export interface ClientLimits {
   eventRetentionDays: number;
   pairingCodeMinutes: number;
   pairingPinAttempts: number;
+  requestsPerDay: number;
+  latestPerRequest: number;
 }
 
 export interface ClientSettings {
@@ -60,6 +63,10 @@ export async function createProfile(username: string, displayName: string): Prom
 
 export async function updateProfile(id: number, changes: { username?: string; displayName?: string }): Promise<ClientProfile> {
   return apiRequest<ClientProfile>(`/profiles/${id}`, { method: 'PATCH', body: changes });
+}
+
+export async function resetProfileRequests(id: number): Promise<ClientProfile> {
+  return apiRequest<ClientProfile>(`/profiles/${id}/requests/reset`, { method: 'POST' });
 }
 
 export async function deleteProfile(id: number) {
