@@ -250,3 +250,18 @@ def test_the_admin_episode_list_and_detail_state_the_media_version(client, db):
     detail = admin.get(f'/api/v1/feeds/{SLUG}/episodes/{EPISODES[0][0]}')
     assert detail.get_json()['mediaVersion'] == 2
     assert_response_conforms('get', '/feeds/{slug}/episodes/{episode_id}', detail)
+
+
+def test_every_admin_episode_response_the_schema_gives_a_media_version_returns_it(client, db):
+    admin = app.test_client()
+    assert admin.post('/api/v1/auth/login', json={'password': PW}).status_code == 200
+    expected = {ident: (2 if i == 0 else None) for i, (ident, _) in enumerate(EPISODES)}
+    listing = admin.get(f'/api/v1/feeds/{SLUG}/episodes')
+    assert_response_conforms('get', '/feeds/{slug}/episodes', listing)
+    rows = {e['episodeId']: e for e in listing.get_json()['episodes']}
+    assert set(rows) == set(expected)
+    for ident, version in expected.items():
+        assert 'mediaVersion' in rows[ident] and rows[ident]['mediaVersion'] == version, ident
+        detail = admin.get(f'/api/v1/feeds/{SLUG}/episodes/{ident}')
+        assert_response_conforms('get', '/feeds/{slug}/episodes/{episode_id}', detail)
+        assert 'mediaVersion' in detail.get_json() and detail.get_json()['mediaVersion'] == version, ident
