@@ -61,6 +61,7 @@ release notes.
 - Feeds have a follower count, `followerCount` in the API, and the dashboard shows it on each feed. `GET /api/v1/feeds?followers=none` and the **No followers** filter list the feeds that nobody follows.
 - Audio, transcript, and chapters responses have the header `X-MinusPod-Media-Version`, and episode responses have `mediaVersion`, so a client can tell whether it holds the current cut.
 - History > Downloads shows the device and profile of a download that a device feed key made, in the Subscriber column.
+- A paired app can export its profile's data in the MinusPod import format with `GET /api/v1/client/me/export`. `DELETE /api/v1/client/me/data` erases it and requires the profile's username. An erase removes listening progress, Up Next, shared items, daily listening counters, follows, and change-feed events. It keeps the profile, its devices, and its limits. The export has no sessions, rollups, or reports yet, as the server stores none.
 
 ### Fixed
 

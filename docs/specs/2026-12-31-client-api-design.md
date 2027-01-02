@@ -669,14 +669,16 @@ same canonical URL.
 - A key that a client computes offline is provisional. The match response
   returns the server's key for each show, and the client adopts it.
 - On follow and on match, the server fetches the feed and looks for an
-  existing feed with the same show key before it creates one. Today, a new
-  feed is compared with existing slugs only.
+  existing feed with the same show key, and then for one with the same audio,
+  before it creates one. In 2.x, a new feed is compared with existing slugs
+  only.
 - A private feed has no source GUID today, so that it cannot be identified
   outside the server. For the client API, the server computes the same
   derivation for a private feed and returns it to paired devices only.
 - Two addresses for one show that share no declared GUID, no permanent
   redirect, and no moved-feed notice produce two keys. The server then has two
-  feeds for that show. This spec does not add a way to merge them.
+  feeds for that show, unless a device adds the second address and its audio
+  links match those of the first. This spec does not add a way to merge them.
 
 A feed that a device adds is keyed by a key derived from its own address. The
 GUID that the feed declares is not used for its identity, so that a device
@@ -1024,6 +1026,8 @@ address, and the app then polls the change feed. A poke has one of two types.
   body must include the profile's username. The profile and its devices
   remain.
 - Deleting a profile in the web UI erases its data and revokes its devices.
+- An erase keeps the profile, its devices, and its limit counters. The export
+  has no statistics and no reports until the server stores them.
 
 ## Decision: Retention and episodes in use
 

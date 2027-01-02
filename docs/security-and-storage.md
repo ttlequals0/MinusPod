@@ -306,13 +306,17 @@ A paired app can request processing of episodes. Each profile has a daily reques
 - An audio request with a device feed key that would start processing counts in the same way. Global and subscriber keys are not counted.
 - An administrator can reset one profile's count from the profile list. The provider spend cap remains the limit on spend.
 
+### Export and erase of a profile's data
+
+A paired app can export the data of its profile and erase it. An erase removes the listening progress, Up Next, shared items, daily listening counters, follows, and change-feed events of that profile. It keeps the profile, its devices, its limit counters, and every feed and episode. See [API and webhooks](api-and-webhooks.md#client-api).
+
 ### Feeds that a paired device adds
 
 A paired app can follow a show that the server does not hold. The server then fetches the address once and adds the feed. See [API and webhooks > The library](api-and-webhooks.md#the-library).
 
 - The server fetches a device's address, and every later fetch of that feed, under the strict tier: public addresses only. This covers the refresh, the scheduled refresh, each redirect hop, audio requests, and the redirect of a direct feed's audio.
 - `MINUSPOD_ALLOW_PRIVATE_FEED_HOSTS` and `MINUSPOD_PRIVATE_FEED_HOSTS` apply to feeds that an administrator adds. They never open a loopback, private, or link-local host for a feed that a device added.
-- The show's key is derived from the address that the device sent. A `podcast:guid`, a redirect, or a moved-feed notice in the fetched feed cannot give it another key, so a device cannot take over the key of another show. Two addresses that no permanent redirect joins are two feeds.
+- The show's key is derived from the address that the device sent. A `podcast:guid`, a redirect, or a moved-feed notice in the fetched feed cannot give it another key, so a device cannot take over the key of another show. Two addresses that no permanent redirect joins, and whose audio links differ, are two feeds.
 - Before the server creates a feed from a device's address, it joins the address to an existing feed that serves the same audio: at least 3 distinct audio links among the fetched feed's 10 latest episodes are the same as those of one existing feed, or every link when it has fewer than 3. The existing feed can be one that another paired device added, so a paired device is trusted not to add a copy of a show.
 - Each profile adds at most `newFeedsPerDay` new feeds each day, 50 by default. An address that the server already holds never counts. A library match of a profile first uses a lifetime allowance of 500 new feeds that sits outside the daily limit, and nothing resets it. Settings > Device management > Limits sets it.
 - A device-added marker remains on the feed in the database. It survives the deletion of the profile that added the feed, and it is included in a configuration export. An import never removes it from a feed that has it.
