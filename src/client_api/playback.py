@@ -24,7 +24,7 @@ from streaming_jit import _preview_file_exists, _preview_servable
 from utils.constants import EpisodeStatus
 from utils.episode_paths import episode_public_url, file_link, media_version
 from utils.podcasting_fields import item_persons
-from utils.source_guid import derived_guid
+from utils.source_guid import show_key
 from youtube.sponsorblock import early_published
 from youtube.watch import OPEN_STATES as SPONSORBLOCK_OPEN_STATES
 
@@ -71,11 +71,6 @@ def device_feed_key(db, device: dict | None) -> str | None:
     if device is None or not feed_auth_enabled(db):
         return None
     return _device_key(db, device)
-
-
-def show_key(podcast: dict) -> str | None:
-    """The source guid, else the one derived from the feed address as for a private feed."""
-    return podcast.get('source_guid') or derived_guid(podcast.get('source_url'))
 
 
 def _request_profile_id() -> int | None:

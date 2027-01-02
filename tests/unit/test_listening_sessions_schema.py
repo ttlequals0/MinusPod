@@ -127,7 +127,7 @@ def test_deleting_a_profile_removes_every_new_table_row(db):
     conn.commit()
     assert db.delete_profile(gone)
     for table in NEW_TABLES:
-        assert conn.execute(f"SELECT COUNT(*) FROM {table} WHERE profile_id = ?", (gone,)).fetchone()[0] == 0
-        assert conn.execute(f"SELECT COUNT(*) FROM {table} WHERE profile_id = ?", (keep,)).fetchone()[0] == 1
+        assert conn.execute(f"SELECT COUNT(*) FROM {table} WHERE profile_id = ?", (gone,)).fetchone()[0] == 0  # noqa: S608
+        assert conn.execute(f"SELECT COUNT(*) FROM {table} WHERE profile_id = ?", (keep,)).fetchone()[0] == 1  # noqa: S608
     assert set(NEW_TABLES) <= set(LISTENING_TABLES)
     assert list(LISTENING_TOTALS_TRIGGERS)[-2:] == list(SESSION_TRIGGERS)

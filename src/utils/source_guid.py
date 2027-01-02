@@ -187,6 +187,11 @@ def derived_guid(url: str | None) -> str | None:
     return compute_feed_guid(_normalized(url)) if url else None
 
 
+def show_key(podcast: dict) -> str | None:
+    """The source guid, else the one derived from the feed address as for a private feed."""
+    return podcast.get('source_guid') or derived_guid(podcast.get('source_url'))
+
+
 def declared_guid(raw: str | None) -> str | None:
     """A declared podcast:guid trimmed and lowercased when it is a valid, non-nil UUID."""
     value = (raw or '').strip().lower()
