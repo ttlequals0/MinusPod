@@ -79,14 +79,8 @@ def show_key(podcast: dict) -> str | None:
 
 def resolve_show_key(db, key: str) -> dict | None:
     """The podcast row whose show_key is `key`, or None; a declared guid wins over a derived one."""
-    wanted = key.strip().lower()
-    declared = db.get_podcast_row_by_source_guid(wanted)
-    if declared is not None:
-        return declared
-    derived = _per_request(('derived_show_keys',), lambda: {
-        shown.lower(): podcast for podcast in reversed(db.get_podcast_rows_without_source_guid())
-        if (shown := show_key(podcast))})
-    return derived.get(wanted)
+    return db.get_podcast_row_by_show_key(
+        key, unkeyed_rows=lambda: _per_request(('unkeyed_rows',), db.get_podcast_rows_without_source_guid))
 
 
 def _idle_hold() -> dict:

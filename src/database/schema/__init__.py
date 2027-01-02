@@ -1762,6 +1762,7 @@ class SchemaMixin(DeferredUpgradeMixin):
         try:
             conn.execute("CREATE INDEX IF NOT EXISTS idx_podcasts_network_id ON podcasts(network_id)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_podcasts_dai_platform ON podcasts(dai_platform)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_podcasts_source_guid ON podcasts(lower(source_guid))")
             conn.commit()
         except Exception as e:
             logger.debug(f"Index creation (may already exist): {e}")

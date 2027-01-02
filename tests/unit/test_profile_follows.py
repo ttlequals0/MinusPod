@@ -125,6 +125,7 @@ def _pre_change_database(tmp_path, feeds=4):
     db.create_profile('second.user', 'Second')
     conn = db.get_connection()
     conn.execute('DROP TABLE profile_follows')
+    conn.execute('DROP INDEX idx_podcasts_source_guid')
     conn.execute('DELETE FROM schema_migrations WHERE name = ?', (GATE,))
     conn.commit()
     podcasts = [tuple(r) for r in conn.execute('SELECT id, slug, source_url FROM podcasts ORDER BY id')]
@@ -144,6 +145,12 @@ def test_first_profile_follows_every_existing_feed_through_minuspod(tmp_path):
     assert db.list_profile_follows(second) == []
     assert db.get_connection().execute('SELECT 1 FROM schema_migrations WHERE name = ?', (GATE,)).fetchone()
     assert [tuple(r) for r in db.get_connection().execute('SELECT id, slug, source_url FROM podcasts ORDER BY id')] == podcasts
+
+
+def test_the_upgrade_adds_the_index_without_touching_rows(tmp_path):
+    _pre_change_database(tmp_path)
+    db = Database(data_dir=str(tmp_path))
+    assert db.get_connection().execute("SELECT 1 FROM sqlite_master WHERE name = 'idx_podcasts_source_guid'").fetchone()
 
 
 def test_the_upgrade_runs_once_and_keeps_a_later_unfollow(tmp_path):
@@ -175,6 +182,7 @@ def test_a_fresh_database_gets_the_table_the_gate_and_no_rows(tmp_path):
     conn = db.get_connection()
     assert conn.execute('SELECT COUNT(*) FROM profile_follows').fetchone()[0] == 0
     assert conn.execute('SELECT 1 FROM schema_migrations WHERE name = ?', (GATE,)).fetchone()
+    assert conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'idx_podcasts_source_guid'").fetchone()
     pid = db.create_podcast('first-feed', 'https://example.com/a.xml')
     assert [(f['podcast_id'], f['route']) for f in db.list_profile_follows(db.first_profile_id())] == [(pid, ROUTE_MINUSPOD)]
 
@@ -311,3 +319,44 @@ def test_a_follow_made_inside_a_caller_transaction_rolls_back_with_it(temp_db):
     conn.rollback()
     assert db.get_podcast_row('in-transaction') is None
     assert db.get_connection().execute('SELECT COUNT(*) FROM profile_follows').fetchone()[0] == 0
+
+
+# --- the show key lookup --------------------------------------------------------
+
+def test_lookup_prefers_a_stored_key_and_falls_back_to_the_derived_one(temp_db):
+    from utils.source_guid import derived_guid
+    db = temp_db
+    declared = '11111111-2222-4333-8444-555555555555'
+    db.create_podcast('declared-show', 'https://example.com/declared.xml', follow=False)
+    db.update_podcast('declared-show', source_guid=declared.upper(), source_guid_status='declared')
+    db.create_podcast('derived-show', 'https://example.com/derived.xml', follow=False)
+    assert db.get_podcast_row_by_show_key(declared)['slug'] == 'declared-show'
+    assert db.get_podcast_row_by_show_key(f' {declared.upper()} ')['slug'] == 'declared-show'
+    assert db.get_podcast_row_by_show_key(derived_guid('https://example.com/derived.xml'))['slug'] == 'derived-show'
+    assert db.get_podcast_row_by_show_key('99999999-2222-4333-8444-555555555555') is None
+
+
+def test_a_feed_with_a_stored_key_does_not_answer_to_its_derived_key(temp_db):
+    from utils.source_guid import derived_guid
+    db = temp_db
+    db.create_podcast('keyed-show', 'https://example.com/keyed.xml', follow=False)
+    db.update_podcast('keyed-show', source_guid='11111111-2222-4333-8444-555555555555', source_guid_status='declared')
+    assert db.get_podcast_row_by_show_key(derived_guid('https://example.com/keyed.xml')) is None
+
+
+def test_the_newest_feed_wins_a_shared_key(temp_db):
+    from utils.source_guid import derived_guid
+    db = temp_db
+    db.create_podcast('older', 'https://example.com/same.xml', follow=False)
+    db.create_podcast('newer', 'https://example.com/same.xml', follow=False)
+    conn = db.get_connection()
+    conn.execute("UPDATE podcasts SET created_at = '2026-01-01T00:00:00Z' WHERE slug = 'older'")
+    conn.execute("UPDATE podcasts SET created_at = '2026-02-01T00:00:00Z' WHERE slug = 'newer'")
+    conn.commit()
+    assert db.get_podcast_row_by_show_key(derived_guid('https://example.com/same.xml'))['slug'] == 'newer'
+
+
+def test_the_stored_key_lookup_uses_the_index(temp_db):
+    plan = ' '.join(str(tuple(r)) for r in temp_db.get_connection().execute(
+        "EXPLAIN QUERY PLAN SELECT * FROM podcasts WHERE lower(source_guid) = ? ORDER BY created_at DESC LIMIT 1", ('x',)))
+    assert 'idx_podcasts_source_guid' in plan

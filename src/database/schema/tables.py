@@ -1648,6 +1648,7 @@ CREATE INDEX IF NOT EXISTS idx_queue_status_updated ON auto_process_queue(status
 CREATE INDEX IF NOT EXISTS idx_queue_pending_lane ON auto_process_queue(status, lane) WHERE lane IS NOT NULL;
 
 CREATE INDEX IF NOT EXISTS idx_podcasts_slug ON podcasts(slug);
+CREATE INDEX IF NOT EXISTS idx_podcasts_source_guid ON podcasts(lower(source_guid));
 CREATE INDEX IF NOT EXISTS idx_episodes_podcast_id ON episodes(podcast_id);
 CREATE INDEX IF NOT EXISTS idx_episodes_episode_id ON episodes(episode_id);
 CREATE INDEX IF NOT EXISTS idx_episodes_podcast_episode ON episodes(podcast_id, episode_id);

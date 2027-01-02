@@ -2,6 +2,7 @@
 from database.queue import _ORDERED_BY
 from database.stats import _PROCESSED_EPISODE_EXISTS_SQL
 from database.stream_runs import _decode
+from utils.source_guid import derived_guid
 from utils.sql import chunked
 
 # (podcast_id, episode_id) pairs per statement: two variables each.
@@ -72,6 +73,21 @@ class PlaybackMixin:
         row = self.get_connection().execute(
             "SELECT * FROM podcasts WHERE lower(source_guid) = ? ORDER BY created_at DESC LIMIT 1", (guid.lower(),)).fetchone()
         return dict(row) if row else None
+
+    def get_podcast_row_by_show_key(self, key: str, *, unkeyed_rows=None) -> dict | None:
+        """The podcast row whose show key is `key`: a stored guid first, else the key derived from the feed address.
+
+        The newest row wins a collision; a feed with a stored guid never answers to a derived key.
+        unkeyed_rows: a reader of the rows without a stored guid, so a caller resolving many keys shares one read."""
+        wanted = key.strip().lower()
+        declared = self.get_podcast_row_by_source_guid(wanted)
+        if declared is not None:
+            return declared
+        for row in (unkeyed_rows or self.get_podcast_rows_without_source_guid)():
+            shown = derived_guid(row.get('source_url'))
+            if shown and shown.lower() == wanted:
+                return row
+        return None
 
     def get_podcast_rows_without_source_guid(self) -> list[dict]:
         """Podcast rows that declare no guid, newest first: the shows whose key is derived from the feed address."""
