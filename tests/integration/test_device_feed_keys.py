@@ -1,5 +1,6 @@
 """Device feed keys: accepted on every feed route, personalised into the feed, revoked with the device."""
 import io
+import json
 import logging
 import re
 
@@ -15,7 +16,10 @@ from utils.episode_paths import episode_relative_path
 
 _test_data_dir = bootstrap('device_feed_keys_test_', secret_key='device-feed-keys-test-secret')
 
+import config_transfer
 import database
+import database.device_tokens as device_tokens
+import secrets_crypto
 from api import limiter
 from main_app import app, db as app_db
 import main_app.feeds as feeds_mod
@@ -406,3 +410,89 @@ def test_the_device_key_never_reaches_the_logs(client, db, feeds, device, owner,
         client.get(f'/{slug}?key={key}')
     assert caplog.text
     assert secret not in caplog.text and key not in caplog.text
+
+
+# --- keyed links in the client answers ---------------------------------------
+
+CLIENT_BASE = '/api/v1/client'
+
+
+@pytest.fixture
+def keyed(monkeypatch, db):
+    monkeypatch.setenv('MINUSPOD_MASTER_PASSPHRASE', 'device-link-passphrase')
+    secrets_crypto.reset_cache()
+    yield
+    secrets_crypto.reset_cache()
+
+
+def _playback(client, device, slug='device-feed-a'):
+    response = client.get(f'{CLIENT_BASE}/feeds/{slug}/episodes/{FEEDS[slug]}/playback',
+                          headers={'Authorization': f'Bearer {device["token"]}'})
+    assert response.status_code == 200
+    return response.get_json()['playback']
+
+
+def _path(url):
+    return '/' + url.split('//', 1)[1].split('/', 1)[1]
+
+
+def test_client_links_are_fetchable_as_given_and_each_device_has_its_own_key(client, db, feeds, keyed, owner):
+    _set_auth(db, True)
+    phone = issue_device(db, owner['id'], 'phone-1')
+    tablet = issue_device(db, owner['id'], 'tablet-1')
+    answers = {}
+    for name, device in (('phone', phone), ('tablet', tablet)):
+        playback = _playback(client, device)
+        answers[name] = playback
+        for field in ('audioUrl', 'transcriptUrl', 'chaptersUrl'):
+            assert playback[field].endswith(f'?key={device["feed_key"]}'), field
+            assert client.get(_path(playback[field])).status_code == 200, field
+    assert answers['phone']['audioUrl'] != answers['tablet']['audioUrl']
+    db.revoke_device(owner['id'], 'phone-1')
+    for field in ('audioUrl', 'transcriptUrl', 'chaptersUrl'):
+        assert client.get(_path(answers['phone'][field])).status_code == 401
+        assert client.get(_path(answers['tablet'][field])).status_code == 200
+
+
+def test_client_links_have_no_key_with_feed_authentication_off(client, db, feeds, keyed, owner):
+    _set_auth(db, False)
+    playback = _playback(client, issue_device(db, owner['id'], 'phone-1'))
+    assert 'key=' not in playback['audioUrl'] + playback['transcriptUrl'] + playback['chaptersUrl']
+    assert client.get(_path(playback['audioUrl'])).status_code == 200
+
+
+def test_a_device_paired_without_a_stored_secret_gets_keyless_links(client, db, feeds, keyed, owner):
+    _set_auth(db, True)
+    device = issue_device(db, owner['id'], 'phone-1')
+    assert db.get_connection().execute("SELECT feed_key_secret_enc FROM device_tokens").fetchone()[0].startswith('enc:v1:')
+    db.get_connection().execute("UPDATE device_tokens SET feed_key_secret_enc = NULL")
+    db.get_connection().commit()
+    playback = _playback(client, device)
+    assert 'key=' not in playback['audioUrl']
+    assert client.get(f'{CLIENT_BASE}/me', headers={'Authorization': f'Bearer {device["token"]}'}).status_code == 200
+    assert client.get(f'/device-feed-a?key={device["feed_key"]}').status_code == 200
+
+
+def test_links_are_keyless_and_warn_once_when_the_master_key_is_wrong(client, db, feeds, keyed, owner, caplog,
+                                                                     monkeypatch):
+    _set_auth(db, True)
+    device = issue_device(db, owner['id'], 'phone-1')
+    monkeypatch.setenv('MINUSPOD_MASTER_PASSPHRASE', 'another-passphrase')
+    secrets_crypto.reset_cache()
+    monkeypatch.setattr(device_tokens, '_undecryptable_warned', False)
+    with caplog.at_level(logging.WARNING):
+        first = _playback(client, device)
+        second = _playback(client, device)
+    assert 'key=' not in first['audioUrl'] + second['audioUrl']
+    assert caplog.text.count('cannot be decrypted') == 1
+    secret = device['feed_key'].split('.')[1]
+    assert secret not in caplog.text
+
+
+def test_the_encrypted_secret_is_never_in_a_device_answer_or_config_export(client, db, feeds, keyed, owner):
+    issue_device(db, owner['id'], 'phone-1')
+    stored = db.get_connection().execute("SELECT feed_key_secret_enc FROM device_tokens").fetchone()[0]
+    device = db.list_devices(owner['id'])[0]
+    assert 'feed_key_secret_enc' not in device
+    exported = json.dumps(config_transfer.export_config(db, '0.0.0'), default=str)
+    assert stored not in exported and 'feed_key' not in exported

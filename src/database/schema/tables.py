@@ -740,6 +740,7 @@ TABLE_DDL['device_tokens'] = """CREATE TABLE IF NOT EXISTS device_tokens (
     token_prefix TEXT NOT NULL,
     feed_key_id TEXT NOT NULL UNIQUE,
     feed_key_hash TEXT NOT NULL,
+    feed_key_secret_enc TEXT,
     paired_via TEXT NOT NULL CHECK(paired_via IN ('web', 'device')),
     paired_by_device_id TEXT,
     created_at TEXT NOT NULL,

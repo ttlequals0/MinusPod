@@ -9,6 +9,7 @@ from client_api.shapes import ms
 from config import PROCESSING_MODE_PASSTHROUGH, resolve_processing_mode
 from database.podcasts import has_upstream_audio, is_youtube_feed
 from episode_gate import failed_retry_refusal
+from feed_build_support import feed_auth_enabled
 from rate_limit_hold import (
     HOLD_REASON_ACCOUNT_CHANGED, HOLD_REASON_MANUAL, HOLD_REASON_PAUSED, HOLD_REASON_PROVIDER, HOLD_REASON_SCHEDULE,
 )
@@ -43,9 +44,11 @@ def profile_can_request(db, profile_id: int) -> bool:
     return True
 
 
-def device_feed_key(device: dict | None) -> str | None:
-    """The key to put in feed URLs for this device; None because only its hash is stored."""
-    return None
+def device_feed_key(db, device: dict | None) -> str | None:
+    """The key to put in feed URLs for this device; None with feed authentication off or no stored secret."""
+    if device is None or not feed_auth_enabled(db):
+        return None
+    return db.device_feed_key(device['id'])
 
 
 def original_url(episode: dict, slug: str) -> str | None:
@@ -213,7 +216,7 @@ def compute_playback(db, episodes: list[dict], *, profile_id: int, device: dict 
         [(e['podcast_id'], e['episode_id']) for e in episodes if e['status'] == EpisodeStatus.STREAMED])
     running = _running_jobs({key for key, state in job_states.items() if state == 'processing'})
     flags = db.get_episode_asset_flags([e['id'] for e in episodes])
-    base, key, now, storage = served_base_url(db), device_feed_key(device), time.time(), get_storage()
+    base, key, now, storage = served_base_url(db), device_feed_key(db, device), time.time(), get_storage()
     can_request = profile_can_request(db, profile_id)
     out = []
     for episode in episodes:

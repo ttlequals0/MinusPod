@@ -778,6 +778,8 @@ class SchemaMixin(DeferredUpgradeMixin):
             conn.commit()
         self._add_column_if_missing(
             conn, 'device_tokens', 'app_version', 'TEXT', self._get_table_columns(conn, 'device_tokens'))
+        self._add_column_if_missing(
+            conn, 'device_tokens', 'feed_key_secret_enc', 'TEXT', self._get_table_columns(conn, 'device_tokens'))
         ledger_cols = self._get_table_columns(conn, 'llm_call_usage')
         self._add_column_if_missing(
             conn, 'llm_call_usage', 'logical_call_id', 'TEXT', ledger_cols)

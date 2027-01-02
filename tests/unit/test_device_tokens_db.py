@@ -4,9 +4,12 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 import database.device_tokens as device_tokens
+import secrets_crypto
+import sqlite3
 from database import Database
 from database.device_tokens import DeviceTokenError, hash_device_token
 from tests.client_helpers import issue_device
+from utils.db_backup import snapshot_database
 
 
 @pytest.fixture
@@ -235,3 +238,68 @@ def test_revoke_with_paired_leaves_nothing_listed_and_revokes_all(db, owner):
     result = db.revoke_device(owner, 't', with_paired=True)
     assert result['removed'] == 2 and result['paired_devices'] == []
     assert db.list_devices(owner) == []
+
+
+@pytest.fixture
+def keyed(monkeypatch):
+    monkeypatch.setenv('MINUSPOD_MASTER_PASSPHRASE', 'old-passphrase')
+    secrets_crypto.reset_cache()
+    yield monkeypatch
+    secrets_crypto.reset_cache()
+
+
+def test_the_feed_key_secret_is_stored_encrypted_beside_the_hash(db, owner, keyed):
+    issued = _issue(db, owner)
+    stored = db.get_connection().execute("SELECT feed_key_secret_enc FROM device_tokens").fetchone()[0]
+    assert stored.startswith('enc:v1:') and issued['feed_key'].split('.')[1] not in stored
+    assert db.device_feed_key(issued['id']) == issued['feed_key']
+    assert db.verify_device_feed_key(issued['feed_key'])['id'] == issued['id']
+
+
+def test_without_an_encryption_key_nothing_is_stored_and_links_stay_keyless(db, owner, monkeypatch):
+    monkeypatch.delenv('MINUSPOD_MASTER_PASSPHRASE', raising=False)
+    monkeypatch.setattr(secrets_crypto, 'key_file_path', lambda: db.data_dir / 'missing-key')
+    secrets_crypto.reset_cache()
+    issued = _issue(db, owner)
+    assert db.get_connection().execute("SELECT feed_key_secret_enc FROM device_tokens").fetchone()[0] is None
+    assert db.device_feed_key(issued['id']) is None
+    assert db.verify_device_feed_key(issued['feed_key']) is not None
+
+
+def test_rotation_reencrypts_the_device_secret_and_the_link_still_builds(db, owner, keyed):
+    issued = _issue(db, owner)
+    before = db.get_connection().execute("SELECT feed_key_secret_enc FROM device_tokens").fetchone()[0]
+    assert secrets_crypto.rotate(db, 'old-passphrase', 'new-passphrase') == 1
+    after = db.get_connection().execute("SELECT feed_key_secret_enc FROM device_tokens").fetchone()[0]
+    assert after != before and after.startswith('enc:v1:')
+    assert db.device_feed_key(issued['id']) == issued['feed_key']
+    keyed.setenv('MINUSPOD_MASTER_PASSPHRASE', 'new-passphrase')
+    secrets_crypto.reset_cache()
+    assert db.device_feed_key(issued['id']) == issued['feed_key']
+    keyed.setenv('MINUSPOD_MASTER_PASSPHRASE', 'old-passphrase')
+    secrets_crypto.reset_cache()
+    assert db.device_feed_key(issued['id']) is None
+
+
+def test_a_backup_keeps_the_encrypted_secret(db, owner, keyed, tmp_path):
+    issued = _issue(db, owner)
+    copy = tmp_path / 'backup.db'
+    snapshot_database(db, copy)
+    row = sqlite3.connect(copy).execute("SELECT feed_key_secret_enc FROM device_tokens").fetchone()
+    assert row[0].startswith('enc:v1:')
+    assert secrets_crypto.decrypt(db, row[0]) == issued['feed_key'].split('.')[1]
+
+
+def test_the_column_is_added_to_an_existing_database_without_touching_its_rows(tmp_path):
+    Database._instance = None  # type: ignore[attr-defined]
+    first = Database(data_dir=str(tmp_path))
+    owner = first.list_profiles()[0]['id']
+    issued = _issue(first, owner)
+    first.get_connection().execute("ALTER TABLE device_tokens DROP COLUMN feed_key_secret_enc")
+    first.get_connection().commit()
+    Database._instance = None  # type: ignore[attr-defined]
+    upgraded = Database(data_dir=str(tmp_path))
+    row = upgraded.get_connection().execute("SELECT * FROM device_tokens").fetchone()
+    assert row['feed_key_secret_enc'] is None and row['token_hash'] == hash_device_token(issued['token'])
+    assert upgraded.verify_device_feed_key(issued['feed_key']) is not None
+    Database._instance = None  # type: ignore[attr-defined]

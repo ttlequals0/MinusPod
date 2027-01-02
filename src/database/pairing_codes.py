@@ -50,6 +50,7 @@ class PairingCodeMixin:
     def pair_device(self, *, username: str | None = None, pin: str | None = None, qr_token: str | None = None,
                     device_id: str, device_name: str, app_id: str, app_version: str | None = None):
         """Claim a code and issue the token together: (status, issued); a DeviceTokenError leaves the code live."""
+        self._seal_feed_secret('')  # derives the key, which may write the salt, outside the transaction
         with self.transaction(immediate=True) as conn:
             status, code = self._claim_in(conn, username, pin, qr_token)
             if status != 'ok':

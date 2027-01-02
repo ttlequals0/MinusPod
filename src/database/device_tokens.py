@@ -8,6 +8,7 @@ from datetime import timedelta
 
 from database.client_settings import client_limit
 from database.feed_subscribers import parse_subscriber_token
+from secrets_crypto import CryptoUnavailableError, decrypt, encrypt
 from utils.time import ISO_FORMAT, parse_iso_utc, utc_now, utc_now_iso
 
 logger = logging.getLogger(__name__)
@@ -16,6 +17,7 @@ TOKEN_PREFIX = 'mpd_'
 TOKEN_PATTERN = re.compile(r'mpd_[A-Za-z0-9_-]{43}')
 LAST_SEEN_REFRESH_SECONDS = 300
 PAIRED_VIA = ('web', 'device')
+_undecryptable_warned = False
 
 
 
@@ -91,14 +93,37 @@ class DeviceTokenMixin:
         cursor = conn.execute(
             """INSERT INTO device_tokens
                (profile_id, device_id, device_name, app_id, app_version, token_hash, token_prefix,
-                feed_key_id, feed_key_hash, paired_via, paired_by_device_id, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                feed_key_id, feed_key_hash, feed_key_secret_enc, paired_via, paired_by_device_id, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (profile_id, device_id, device_name, app_id, app_version, hash_device_token(token), prefix,
-             feed_key_id, hashlib.sha256(feed_secret.encode('ascii')).hexdigest(),
+             feed_key_id, hashlib.sha256(feed_secret.encode('ascii')).hexdigest(), self._seal_feed_secret(feed_secret),
              paired_via, paired_by_device_id, now))
         row = conn.execute(f"SELECT {_DEVICE_COLUMNS} FROM device_tokens d WHERE d.id = ?",  # noqa: S608
                            (cursor.lastrowid,)).fetchone()
         return {**_device_dict(row), 'token': token, 'feed_key': f'{feed_key_id}.{feed_secret}'}
+
+    def _seal_feed_secret(self, secret: str) -> str | None:
+        """The secret encrypted for storage, or None when the server has no encryption key (links then carry no key)."""
+        try:
+            return encrypt(self, secret)
+        except CryptoUnavailableError:
+            return None
+
+    def device_feed_key(self, row_id: int) -> str | None:
+        """`id.secret` of an active device, or None when none is stored or it cannot be decrypted."""
+        global _undecryptable_warned
+        row = self.get_connection().execute(
+            "SELECT feed_key_id, feed_key_secret_enc FROM device_tokens WHERE id = ? AND revoked_at IS NULL",
+            (row_id,)).fetchone()
+        if row is None or not row['feed_key_secret_enc']:
+            return None
+        try:
+            return f"{row['feed_key_id']}.{decrypt(self, row['feed_key_secret_enc'])}"
+        except Exception:
+            if not _undecryptable_warned:
+                _undecryptable_warned = True
+                logger.warning("Device feed keys cannot be decrypted; client links carry no key")
+            return None
 
     def verify_device_token(self, token: str) -> dict | None:
         """The active device the token belongs to, with its profile under 'profile', else None. Stamps last seen at most every 5 minutes."""
