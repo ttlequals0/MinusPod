@@ -881,7 +881,7 @@ def _direct_audio_response(slug, episode_id, episode, feed_map):
         url = (ep_data or {}).get('url')
     try:
         reject_url_whitespace(url)
-        target = validate_feed_source_url(url, db.get_podcast_by_slug(slug))
+        target = validate_feed_source_url(url, db.get_podcast_row(slug))
     except (SSRFError, TypeError):
         feed_logger.warning(f"[{slug}:{episode_id}] Direct feed audio URL refused")
         abort(404)
