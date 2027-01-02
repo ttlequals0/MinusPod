@@ -13,6 +13,7 @@ import database  # noqa: E402
 import streaming_jit  # noqa: E402
 from api import get_storage  # noqa: E402
 from client_api import playback  # noqa: E402
+from main_app import app  # noqa: E402
 from processing_queue import set_processing_paused  # noqa: E402
 from utils.episode_paths import episode_relative_path  # noqa: E402
 from utils.time import ISO_FORMAT  # noqa: E402
@@ -350,7 +351,7 @@ def test_an_unknown_wait_until_in_the_past_polls_at_the_queue_interval(db):
 def test_can_request_follows_the_hook(db):
     put(db, 'aaaaaaaaaad5')
     processed_once(db, 'aaaaaaaaaad5')
-    with patch('client_api.playback.profile_can_request', return_value=False):
+    with patch.object(type(db), 'requests_remaining_today', return_value=0):
         assert one(db, 'aaaaaaaaaad5')['canRequest'] is False
 
 
@@ -394,15 +395,18 @@ def test_the_number_of_queries_does_not_depend_on_the_number_of_episodes(db):
     profile_id = db.first_profile_id()
 
     def playbacks(idents):
-        return lambda: playback.compute_playback(
-            db, [rows[i] for i in idents], profile_id=profile_id, podcasts=podcasts)
+        def run():
+            with app.test_request_context():
+                return playback.compute_playback(
+                    db, [rows[i] for i in idents], profile_id=profile_id, podcasts=podcasts)
+        return run
 
     playbacks(small)()
     few = statements_during(db, playbacks(small))
     many = statements_during(db, playbacks(big))
     assert len(playbacks(big)()) == 50
     assert len(many) == len(few), (len(few), len(many))
-    assert len(many) <= 60, many
+    assert len(many) <= 28, many
 
 
 def test_only_the_profile_that_requested_is_polled_quickly(db):

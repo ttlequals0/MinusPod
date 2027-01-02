@@ -67,6 +67,18 @@ class PlaybackMixin:
             "WHERE u.profile_id = ? ORDER BY u.position", (profile_id,))
         return [dict(r) for r in rows]
 
+    def get_podcast_row_by_source_guid(self, guid: str) -> dict | None:
+        """The newest podcast row whose source guid is `guid`, ignoring case."""
+        row = self.get_connection().execute(
+            "SELECT * FROM podcasts WHERE lower(source_guid) = ? ORDER BY created_at DESC LIMIT 1", (guid.lower(),)).fetchone()
+        return dict(row) if row else None
+
+    def get_podcast_rows_without_source_guid(self) -> list[dict]:
+        """Podcast rows that declare no guid, newest first: the shows whose key is derived from the feed address."""
+        rows = self.get_connection().execute(
+            "SELECT * FROM podcasts WHERE source_guid IS NULL OR source_guid = '' ORDER BY created_at DESC")
+        return [dict(r) for r in rows]
+
     def get_podcast_rows_by_ids(self, podcast_ids: list[int]) -> dict[int, dict]:
         """Podcast rows by id, one query."""
         rows: dict[int, dict] = {}

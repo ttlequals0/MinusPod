@@ -41,19 +41,25 @@ def _named_episodes(db, entries) -> list[tuple[dict, dict]]:
     if not isinstance(entries, list) or not 1 <= len(entries) <= MAX_EPISODES:
         raise _Refused(client_error(f'episodes must be a list of 1 to {MAX_EPISODES} episode keys', 400))
     shows: dict[str, dict | None] = {}
-    found: dict[tuple[int, str], tuple[dict, dict]] = {}
+    named: list[tuple[dict | None, str]] = []
+    malformed = False
     for entry in entries:
         if not (isinstance(entry, dict) and isinstance(entry.get('showKey'), str)
                 and isinstance(entry.get('episodeId'), str) and EPISODE_ID.fullmatch(entry['episodeId'])):
-            raise _Refused(client_error('Each episode needs a showKey and an episodeId of 12 hex characters', 400))
-        key = entry['showKey']
-        if key not in shows:
-            shows[key] = resolve_show_key(db, key)
-        podcast = shows[key]
-        episode = podcast and db.get_client_episode(podcast['id'], entry['episodeId'])
+            malformed = True
+            break
+        if entry['showKey'] not in shows:
+            shows[entry['showKey']] = resolve_show_key(db, entry['showKey'])
+        named.append((shows[entry['showKey']], entry['episodeId']))
+    rows = db.get_client_episodes_by_keys([(podcast['id'], episode_id) for podcast, episode_id in named if podcast])
+    found: dict[tuple[int, str], tuple[dict, dict]] = {}
+    for podcast, episode_id in named:
+        episode = podcast and rows.get((podcast['id'], episode_id))
         if not episode:
             raise _Refused(client_error('Episode not found', 404, 'unknown_episode'))
         found.setdefault((podcast['id'], episode['episode_id']), (podcast, episode))
+    if malformed:
+        raise _Refused(client_error('Each episode needs a showKey and an episodeId of 12 hex characters', 400))
     return list(found.values())
 
 
@@ -139,8 +145,10 @@ def prepare_episodes():
     if running:
         db.record_client_requests(
             profile_id, device_id, [(p['id'], e['episode_id']) for p, e in running], 'prepare', counted=False)
-    rows = [db.get_client_episode(p['id'], e['episode_id']) for p, e in named]
+    found = db.get_client_episodes_by_keys([(p['id'], e['episode_id']) for p, e in named])
+    remaining = db.requests_remaining_today(profile_id)
     return json_response({
-        'episodes': client_episodes(db, rows, profile_id=profile_id, device=g.client_device, podcasts=podcasts),
-        'requestsRemainingToday': db.requests_remaining_today(profile_id),
+        'episodes': client_episodes(db, [found[(p['id'], e['episode_id'])] for p, e in named], profile_id=profile_id,
+                                    device=g.client_device, podcasts=podcasts, remaining=remaining),
+        'requestsRemainingToday': remaining,
     }, 202)

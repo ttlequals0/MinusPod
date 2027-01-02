@@ -126,6 +126,7 @@ def _attribute_device_key(db, supplied) -> bool:
     device = db.verify_device_feed_key(supplied)
     if device is None:
         return False
+    device.pop('profile')
     g.feed_device = device
     g.feed_profile_id = device['profile_id']
     return True

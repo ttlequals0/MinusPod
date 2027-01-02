@@ -24,7 +24,7 @@ from utils.markers import held_marker_window, held_review_proposal, is_auto_clos
 from utils.short_asks import is_short_ask
 from chapter_notes import format_chapter_block
 from utils.constants import EpisodeStatus
-from utils.episode_paths import episode_public_url, media_version
+from utils.episode_paths import episode_public_url, file_link, media_version
 import episode_runs
 import streaming_jit
 from api.episodes import common
@@ -350,7 +350,6 @@ def get_episode(slug, episode_id):
     is_local = is_local_feed(podcast)
 
     feed_auth_key = get_feed_auth_key(db)
-    key_suffix = f"?key={feed_auth_key}" if feed_auth_key else ""
 
     # Ad markers go into four buckets: pendingReviewMarkers (held_for_review and not was_cut,
     # checked first), keptMarkers (keep-like action_applied, not held; actionApplied tells keep
@@ -524,10 +523,10 @@ def get_episode(slug, episode_id):
                              or ('whisper' if episode.get('transcript_text') else None)),
         'chaptersRegenerating': bool(episode.get('chapters_regen_active')),
         'chaptersRegenError': redact_error(episode.get('chapters_regen_error')),
-        'transcriptVttUrl': (public_path(f"/episodes/{slug}/{episode_id}.vtt{key_suffix}")
+        'transcriptVttUrl': (public_path(file_link('', slug, episode_id, 'transcript', feed_auth_key))
                              if transcript_vtt_available else None),
         'chaptersAvailable': chapters_available,
-        'chaptersUrl': (public_path(f"/episodes/{slug}/{episode_id}/chapters.json{key_suffix}")
+        'chaptersUrl': (public_path(file_link('', slug, episode_id, 'chapters', feed_auth_key))
                         if chapters_available else None),
         'firstPassPrompt': episode.get('first_pass_prompt'),
         'firstPassResponse': episode.get('first_pass_response'),

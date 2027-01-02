@@ -67,6 +67,18 @@ _DEVICE_COLUMNS = """d.id, d.profile_id, d.device_id, d.device_name, d.app_id, d
                       ORDER BY pb.id DESC LIMIT 1) AS paired_by_device_name"""
 
 
+# What an authenticated request needs besides the device: its sealed feed key and its profile (table aliased p).
+_AUTH_COLUMNS = """d.feed_key_id, d.feed_key_secret_enc, p.username AS profile_username,
+                   p.display_name AS profile_display_name, p.created_at AS profile_created_at"""
+
+
+def _active_device(row) -> dict:
+    """The device dict of an authenticated read, with its profile under 'profile' and its sealed feed key."""
+    profile = {'id': row['profile_id'], 'username': row['profile_username'],
+               'display_name': row['profile_display_name'], 'created_at': row['profile_created_at']}
+    return {**_device_dict(row), 'profile': profile, 'sealed_feed_key': (row['feed_key_id'], row['feed_key_secret_enc'])}
+
+
 class DeviceTokenMixin:
     def _issue_in(self, conn, profile_id: int, device_id: str, device_name: str, app_id: str, *,
                   paired_via: str, paired_by_device_id: str | None, app_version: str | None) -> dict:
@@ -111,14 +123,18 @@ class DeviceTokenMixin:
 
     def device_feed_key(self, row_id: int) -> str | None:
         """`id.secret` of an active device, or None when none is stored or it cannot be decrypted."""
-        global _undecryptable_warned
         row = self.get_connection().execute(
             "SELECT feed_key_id, feed_key_secret_enc FROM device_tokens WHERE id = ? AND revoked_at IS NULL",
             (row_id,)).fetchone()
-        if row is None or not row['feed_key_secret_enc']:
+        return self.open_feed_key(row['feed_key_id'], row['feed_key_secret_enc']) if row else None
+
+    def open_feed_key(self, key_id: str, sealed: str | None) -> str | None:
+        """`id.secret` from a stored device key id and its encrypted secret, or None when it cannot be opened."""
+        global _undecryptable_warned
+        if not sealed:
             return None
         try:
-            return f"{row['feed_key_id']}.{decrypt(self, row['feed_key_secret_enc'])}"
+            return f"{key_id}.{decrypt(self, sealed)}"
         except Exception:
             if not _undecryptable_warned:
                 _undecryptable_warned = True
@@ -130,32 +146,31 @@ class DeviceTokenMixin:
         if not isinstance(token, str) or not TOKEN_PATTERN.fullmatch(token):
             return None
         row = self.get_connection().execute(
-            f"""SELECT {_DEVICE_COLUMNS}, p.username AS profile_username,
-                       p.display_name AS profile_display_name, p.created_at AS profile_created_at
+            f"""SELECT {_DEVICE_COLUMNS}, {_AUTH_COLUMNS}
                 FROM device_tokens d JOIN profiles p ON p.id = d.profile_id
                 WHERE d.token_hash = ? AND d.revoked_at IS NULL""",  # noqa: S608
             (hash_device_token(token),)).fetchone()
         if row is None:
             return None
         self._stamp_device_seen(row['id'], row['last_seen_at'])
-        profile = {'id': row['profile_id'], 'username': row['profile_username'],
-                   'display_name': row['profile_display_name'], 'created_at': row['profile_created_at']}
-        return {**_device_dict(row), 'profile': profile}
+        return _active_device(row)
 
     def verify_device_feed_key(self, key: str) -> dict | None:
-        """The active device a feed key belongs to, else None. Stamps last seen at most every 5 minutes."""
+        """The active device a feed key belongs to, with its profile under 'profile', else None. Stamps last seen at most every 5 minutes."""
         parsed = parse_subscriber_token(key)
         if parsed is None:
             return None
         key_id, secret = parsed
         row = self.get_connection().execute(
-            f"SELECT {_DEVICE_COLUMNS}, d.feed_key_hash FROM device_tokens d "  # noqa: S608
-            "WHERE d.feed_key_id = ? AND d.revoked_at IS NULL", (key_id,)).fetchone()
+            f"""SELECT {_DEVICE_COLUMNS}, d.feed_key_hash, {_AUTH_COLUMNS}
+                FROM device_tokens d JOIN profiles p ON p.id = d.profile_id
+                WHERE d.feed_key_id = ? AND d.revoked_at IS NULL""",  # noqa: S608
+            (key_id,)).fetchone()
         supplied = hashlib.sha256(secret.encode('ascii')).hexdigest()
         if row is None or not secrets.compare_digest(supplied, row['feed_key_hash']):
             return None
         self._stamp_device_seen(row['id'], row['last_seen_at'])
-        return _device_dict(row)
+        return _active_device(row)
 
     def _stamp_device_seen(self, row_id: int, last_seen_at: str | None) -> None:
         now = utc_now()

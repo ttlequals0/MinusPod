@@ -80,6 +80,19 @@ def episode_public_url(base_url: str, slug: str, episode_id: str,
     return f"{url}?key={key}" if key else url
 
 
+_FILE_LINK_PATHS = {
+    'transcript': '/episodes/{slug}/{episode_id}.vtt',
+    'chapters': '/episodes/{slug}/{episode_id}/chapters.json',
+    'original': '/api/v1/client/feeds/{slug}/episodes/{episode_id}/original.mp3',
+}
+
+
+def file_link(base_url: str, slug: str, episode_id: str, kind: str, key: str | None = None) -> str:
+    """The URL of an episode's transcript, chapters or retained original, with `?key=` when a key is given."""
+    url = base_url + _FILE_LINK_PATHS[kind].format(slug=slug, episode_id=episode_id)
+    return f"{url}?key={key}" if key else url
+
+
 def peaks_file_path(audio_path: Path | str) -> Path:
     """Return the sibling ``.peaks`` path for an audio file."""
     return Path(audio_path).with_suffix('.peaks')

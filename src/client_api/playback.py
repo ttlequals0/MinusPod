@@ -3,21 +3,26 @@ import logging
 import math
 import time
 
+from flask import g, has_request_context
+
 from api import get_storage
 from base_url import served_base_url
 from client_api.shapes import ms
 from config import PROCESSING_MODE_PASSTHROUGH, resolve_processing_mode
 from database.podcasts import has_upstream_audio, is_youtube_feed
 from episode_gate import failed_retry_refusal
+from feed_build_support import feed_auth_enabled
 from listening_position import convert_progress
 from media_address import load_media_links
-from feed_build_support import feed_auth_enabled
+from processing_queue import is_processing_paused
+from processing_schedule import schedule_state
 from rate_limit_hold import (
     HOLD_REASON_ACCOUNT_CHANGED, HOLD_REASON_MANUAL, HOLD_REASON_PAUSED, HOLD_REASON_PROVIDER, HOLD_REASON_SCHEDULE,
 )
+from status_service import StatusService
 from streaming_jit import _preview_file_exists, _preview_servable
 from utils.constants import EpisodeStatus
-from utils.episode_paths import episode_public_url, media_version
+from utils.episode_paths import episode_public_url, file_link, media_version
 from utils.source_guid import derived_guid
 from youtube.sponsorblock import early_published
 from youtube.watch import OPEN_STATES as SPONSORBLOCK_OPEN_STATES
@@ -41,22 +46,30 @@ _MODE_COLUMNS = ('queue_lane', 'feed_passthrough_enabled', 'skip_ad_detection', 
                  'chapters_mode', 'episode_passthrough_enabled', 'episode_reprocess_mode')
 
 
-def profile_can_request(db, profile_id: int) -> bool:
-    """Whether the profile has requests left today."""
-    return db.requests_remaining_today(profile_id) > 0
+def _per_request(key: tuple, build):
+    """`build()` once per request for `key`; every call builds inside no request."""
+    if not has_request_context():
+        return build()
+    memo = g.setdefault('_playback_memo', {})
+    if key not in memo:
+        memo[key] = build()
+    return memo[key]
+
+
+def _device_key(db, device: dict | None) -> str | None:
+    """The device's stored feed key, decrypted once per request; never kept past it."""
+    if device is None:
+        return None
+    sealed = device.get('sealed_feed_key')
+    return _per_request(('device_key', device['id']), lambda: (
+        db.open_feed_key(*sealed) if sealed else db.device_feed_key(device['id'])))
 
 
 def device_feed_key(db, device: dict | None) -> str | None:
     """The key to put in feed URLs for this device; None with feed authentication off or no stored secret."""
     if device is None or not feed_auth_enabled(db):
         return None
-    return db.device_feed_key(device['id'])
-
-
-def original_url(base: str, slug: str, episode_id: str, key: str | None = None) -> str:
-    """The absolute URL of the client route for the server's retained original, with the device feed key when given."""
-    url = f'{base}/api/v1/client/feeds/{slug}/episodes/{episode_id}/original.mp3'
-    return f'{url}?key={key}' if key else url
+    return _device_key(db, device)
 
 
 def show_key(podcast: dict) -> str | None:
@@ -65,13 +78,15 @@ def show_key(podcast: dict) -> str | None:
 
 
 def resolve_show_key(db, key: str) -> dict | None:
-    """The podcast row whose show_key is `key`, or None."""
+    """The podcast row whose show_key is `key`, or None; a declared guid wins over a derived one."""
     wanted = key.strip().lower()
-    for podcast in db.get_all_podcast_rows():
-        shown = show_key(podcast)
-        if shown and shown.lower() == wanted:
-            return podcast
-    return None
+    declared = db.get_podcast_row_by_source_guid(wanted)
+    if declared is not None:
+        return declared
+    derived = _per_request(('derived_show_keys',), lambda: {
+        shown.lower(): podcast for podcast in reversed(db.get_podcast_rows_without_source_guid())
+        if (shown := show_key(podcast))})
+    return derived.get(wanted)
 
 
 def _idle_hold() -> dict:
@@ -82,9 +97,8 @@ def _holds(db, places: dict) -> dict:
     """Admission explanation per queued row, computed once per distinct mode of run, never raising."""
     if not places:
         return {}
+    # Inline: main_app imports the client blueprint, whose modules import this one.
     from main_app.pipeline.admission import _admission_gates, _resolve_route_snapshot, admission_explanation
-    from processing_queue import is_processing_paused
-    from processing_schedule import schedule_state
     try:
         shared = {'snapshot': _resolve_route_snapshot(), 'gates': _admission_gates(db),
                   'paused': is_processing_paused(db), 'schedule': schedule_state(db), 'hold_cache': {}}
@@ -109,7 +123,6 @@ def _running_jobs(keys: set) -> dict:
     """(slug, episode_id) to the published job of a running episode, from the shared status file."""
     if not keys:
         return {}
-    from status_service import StatusService
     return {(j.slug, j.episode_id): j for j in StatusService().get_status().jobs if (j.slug, j.episode_id) in keys}
 
 
@@ -143,7 +156,7 @@ def _audio_removed(episode: dict) -> bool:
             and not episode.get('processed_file') and not episode.get('original_file'))
 
 
-def _state_fields(episode, podcast, *, job, place, hold, job_detail, preview, can_request) -> dict:
+def _state_fields(episode, podcast, *, job, place, hold, job_detail, preview) -> dict:
     """The state and its state-only fields. Order: feed mode, preview, job, then the episode's status."""
     status = episode['status']
     if resolve_processing_mode(podcast, episode) == PROCESSING_MODE_PASSTHROUGH:
@@ -177,7 +190,7 @@ def _state_fields(episode, podcast, *, job, place, hold, job_detail, preview, ca
         refusal = failed_retry_refusal(episode)
         return {'state': 'failed', 'retryable': not (refusal and refusal[0] == 'max_retries')}
     if _audio_removed(episode):
-        return {'state': 'audio_removed', 'canRequest': can_request}
+        return {'state': 'audio_removed'}
     return {'state': 'not_requested'}
 
 
@@ -199,11 +212,10 @@ def _audio_fields(state: str, episode, podcast, base: str, flags, key) -> dict:
         out.update(mediaVersion=episode.get('processed_version') or 0, provisional=preview or early,
                    provisionalReason='preview' if preview else ('known_ads_only' if early else None))
     out['audioUrl'] = episode_public_url(base, slug, episode_id, version, key=key)
-    suffix = f'?key={key}' if key else ''
     if flags[0]:
-        out['transcriptUrl'] = f'{base}/episodes/{slug}/{episode_id}.vtt{suffix}'
+        out['transcriptUrl'] = file_link(base, slug, episode_id, 'transcript', key)
     if flags[1]:
-        out['chaptersUrl'] = f'{base}/episodes/{slug}/{episode_id}/chapters.json{suffix}'
+        out['chaptersUrl'] = file_link(base, slug, episode_id, 'chapters', key)
     new, original = episode.get('new_duration'), episode.get('original_duration')
     if has_cut and new is not None:
         out['durationSeconds'] = new
@@ -213,11 +225,12 @@ def _audio_fields(state: str, episode, podcast, base: str, flags, key) -> dict:
 
 
 def compute_playback(db, episodes: list[dict], *, profile_id: int, device: dict | None = None,
-                     podcasts: dict | None = None) -> list[dict]:
+                     podcasts: dict | None = None, remaining: int | None = None) -> list[dict]:
     """The playback object of each episode row, in order; the rows are episodes rows with has_been_processed.
 
     The queries are the podcasts, job states, queue places, stream runs, asset flags and the settings
-    the admission check reads. None of them depends on the number of episodes.
+    the admission check reads. None of them depends on the number of episodes. `remaining` is the profile's
+    requests left today when the caller knows it; it is read only for an audio_removed episode.
     """
     if not episodes:
         return []
@@ -233,10 +246,9 @@ def compute_playback(db, episodes: list[dict], *, profile_id: int, device: dict 
     running = _running_jobs({key for key, state in job_states.items() if state == 'processing'})
     flags = db.get_episode_asset_flags([e['id'] for e in episodes])
     base, key, now, storage = served_base_url(db), device_feed_key(db, device), time.time(), get_storage()
-    media_links = load_media_links(db)
+    media_links = _per_request(('media_links',), lambda: load_media_links(db))
     # The original route always needs a credential, so its link carries the key whatever the feed authentication setting is.
-    original_key = key or (db.device_feed_key(device['id']) if device else None)
-    can_request = profile_can_request(db, profile_id)
+    original_key = _device_key(db, device)
     requested = db.open_requests_of_profile(profile_id, [(e['podcast_id'], e['episode_id']) for e in episodes])
     out = []
     for episode in episodes:
@@ -244,12 +256,16 @@ def compute_playback(db, episodes: list[dict], *, profile_id: int, device: dict 
         where = (podcast['slug'], episode['episode_id'])
         fields = _state_fields(
             episode, podcast, job=job_states.get(where), place=places.get(where), hold=holds.get(where),
-            job_detail=running.get(where), can_request=can_request,
+            job_detail=running.get(where),
             preview=_has_preview(storage, where[0], episode, runs.get((episode['podcast_id'], where[1]))))
+        if fields['state'] == 'audio_removed':
+            if remaining is None:
+                remaining = db.requests_remaining_today(profile_id)
+            fields['canRequest'] = remaining > 0
         playback = {**fields, **_audio_fields(
             fields['state'], episode, podcast, media_links.base(podcast.get('media_address_override'), bool(key)) or base, flags.get(episode['id'], (False, False)), key)}
         playback['publisherAudioUrl'] = episode.get('original_url') or None
-        playback['originalUrl'] = original_url(base, *where, original_key) if episode.get('original_file') else None
+        playback['originalUrl'] = file_link(base, *where, 'original', original_key) if episode.get('original_file') else None
         playback['pollAfter'] = _poll_after(
             fields['state'], playback.get('waitUntil'), now, (episode['podcast_id'], episode['episode_id']) in requested)
         out.append(playback)
@@ -257,10 +273,11 @@ def compute_playback(db, episodes: list[dict], *, profile_id: int, device: dict 
 
 
 def client_episodes(db, episodes: list[dict], *, profile_id: int, device: dict | None = None,
-                    podcasts: dict | None = None) -> list[dict]:
+                    podcasts: dict | None = None, remaining: int | None = None) -> list[dict]:
     """ClientEpisode objects for episode rows: the playback object and this profile's progress."""
     podcasts = podcasts or db.get_podcast_rows_by_ids(sorted({e['podcast_id'] for e in episodes}))
-    playbacks = compute_playback(db, episodes, profile_id=profile_id, device=device, podcasts=podcasts)
+    playbacks = compute_playback(db, episodes, profile_id=profile_id, device=device, podcasts=podcasts,
+                                 remaining=remaining)
     progress = db.get_profile_progress_for(profile_id, [(e['podcast_id'], e['episode_id']) for e in episodes])
     contexts = db.listening_cut_context(db.get_connection(), list(progress))
     return [_client_episode(e, podcasts[e['podcast_id']], playback, _progress_json(
