@@ -28,10 +28,11 @@ from utils.validation import is_valid_slug
 logger = logging.getLogger('podcast.client')
 
 FETCH_TIMEOUT_S = 15
-# Feeds fetched at once for one match request, the time one of them may take, and the time the whole request may take.
+# Feeds fetched at once across all match requests, the time one of them may take, and the time one request may take.
 MATCH_WORKERS = 8
 MATCH_ITEM_SECONDS = 20
 MATCH_CEILING_SECONDS = 60
+_match_slots = threading.BoundedSemaphore(MATCH_WORKERS)
 
 # Fixed error categories: what a device is told about a failed add, never a fetched body or an address.
 INVALID_URL = 'invalid_url'
@@ -91,30 +92,42 @@ def check_feed_url(url) -> str:
     return url
 
 
-def fetch_feed(parser: RSSParser, url: str) -> FetchedFeed:
-    """Fetch a checked address once and work out the show's title and key; raises FeedAddError."""
-    meta: dict = {}
-    content, _, _ = parser.fetch_feed_conditional(
-        url, timeout=FETCH_TIMEOUT_S, podcast=DEVICE_ADDED_FEED, meta=meta, log_ssrf_reason=False)
-    if not content:
-        kind = meta.get('kind')
-        if kind == 'timeout':
-            raise FeedAddError(TIMEOUT)
-        if kind in ('blocked_address', 'insecure_redirect'):
-            raise FeedAddError(BLOCKED_ADDRESS)
-        if kind == 'invalid_url':
-            raise FeedAddError(INVALID_URL)
-        raise FeedAddError(NOT_A_FEED if kind == 'not_feed' else UNREACHABLE)
+# What a failed fetch reported (feed_problems kinds) to the category a device is told.
+_KIND_CATEGORY = {'timeout': TIMEOUT, 'blocked_address': BLOCKED_ADDRESS, 'insecure_redirect': BLOCKED_ADDRESS,
+                  'invalid_url': INVALID_URL, 'not_feed': NOT_A_FEED}
+
+
+def category_of(kind: str | None) -> str:
+    """The error category of a failed fetch's kind; an unlisted kind is unreachable."""
+    return _KIND_CATEGORY.get(kind, UNREACHABLE)
+
+
+def parse_checked(parser: RSSParser, content: str, url: str):
+    """The parsed feed, or raises FeedAddError(NOT_A_FEED) when the text is not a podcast feed."""
     parsed = parser.parse_feed(content, source=safe_url_for_log(url))
     if not (parsed and parsed.feed and (parsed.feed.get('title') or parsed.entries)):
         raise FeedAddError(NOT_A_FEED)
-    identity = parser.extract_source_identity(parser.find_channel_element(content))
+    return parsed
+
+
+def identify_feed(parser: RSSParser, url: str, channel, title: str, permanent_url: str | None) -> FetchedFeed:
+    """The FetchedFeed of a parsed feed: the key its channel declares (or the address gives) and the address it settled on."""
+    identity = parser.extract_source_identity(channel)
     guid, status = resolve_source_guid(
-        url, permanent_url=meta.get('permanent_url'), moved_url=identity['moved_url'],
+        url, permanent_url=permanent_url, moved_url=identity['moved_url'],
         declared=identity['declared_guid'], blocked=identity['blocked'], generator=identity['generator'])
+    return FetchedFeed(url, title, guid, status, guid or derived_guid(url), permanent_url or url)
+
+
+def fetch_feed(parser: RSSParser, url: str) -> FetchedFeed:
+    """Fetch a checked address once and work out the show's title and key; raises FeedAddError."""
+    meta: dict = {}
+    content, _, _ = parser.fetch_feed_conditional(url, timeout=FETCH_TIMEOUT_S, podcast=DEVICE_ADDED_FEED, meta=meta)
+    if not content:
+        raise FeedAddError(category_of(meta.get('kind')))
+    parsed = parse_checked(parser, content, url)
     title = (parsed.feed.get('title') or '').strip()
-    canonical = meta.get('permanent_url') or url
-    return FetchedFeed(url, title, guid, status, guid or derived_guid(url), canonical)
+    return identify_feed(parser, url, parser.find_channel_element(content), title, meta.get('permanent_url'))
 
 
 def _free_slug(db, title: str, url: str) -> str:
@@ -188,14 +201,15 @@ def start_refresh(slug: str) -> None:
 
 
 def fetch_many(parser: RSSParser, urls: list[str]) -> dict[str, FetchedFeed | FeedAddError]:
-    """Fetch checked addresses with a bounded pool; an address not done in time or when the ceiling passes answers a retryable timeout."""
+    """Fetch checked addresses; an address not done in time or when the ceiling passes answers a retryable timeout."""
     results: dict[str, FetchedFeed | FeedAddError] = {}
-    pool = ThreadPoolExecutor(max_workers=MATCH_WORKERS, thread_name_prefix='client-match')
     started = time.monotonic()
+    ceiling = started + MATCH_CEILING_SECONDS
     app = current_app._get_current_object()
-    futures = {url: pool.submit(_fetch_quietly, app, parser, url) for url in urls}
+    pool = ThreadPoolExecutor(max_workers=MATCH_WORKERS, thread_name_prefix='client-match')
+    futures = {url: pool.submit(_fetch_quietly, app, parser, url, ceiling) for url in urls}
     for url, future in futures.items():
-        wait = min(MATCH_ITEM_SECONDS, MATCH_CEILING_SECONDS - (time.monotonic() - started))
+        wait = min(MATCH_ITEM_SECONDS, ceiling - time.monotonic())
         try:
             results[url] = future.result(timeout=max(wait, 0))
         except FutureTimeout:
@@ -205,7 +219,10 @@ def fetch_many(parser: RSSParser, urls: list[str]) -> dict[str, FetchedFeed | Fe
     return results
 
 
-def _fetch_quietly(app, parser: RSSParser, url: str) -> FetchedFeed | FeedAddError:
+def _fetch_quietly(app, parser: RSSParser, url: str, ceiling: float) -> FetchedFeed | FeedAddError:
+    """Fetch one address once a slot is free; no slot before the request's ceiling means no fetch."""
+    if not _match_slots.acquire(timeout=max(ceiling - time.monotonic(), 0)):
+        return FeedAddError(TIMEOUT)
     try:
         with app.app_context():
             return fetch_feed(parser, check_feed_url(url))
@@ -214,4 +231,5 @@ def _fetch_quietly(app, parser: RSSParser, url: str) -> FetchedFeed | FeedAddErr
     except Exception as exc:
         logger.warning("Unexpected %s while fetching a feed for a client", type(exc).__name__)
         return FeedAddError(INTERNAL)
-
+    finally:
+        _match_slots.release()

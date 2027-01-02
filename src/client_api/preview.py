@@ -11,7 +11,7 @@ from client_api import client
 from client_api.auth import client_error
 from client_api.binding import bind_after_fetch, lookup_before_fetch
 from client_api.feed_add import (
-    BLOCKED_ADDRESS, CATEGORY_TEXT, INTERNAL, INVALID_URL, NOT_A_FEED, TIMEOUT, UNREACHABLE, FeedAddError, FetchedFeed, check_feed_url,
+    CATEGORY_TEXT, INTERNAL, NOT_A_FEED, FeedAddError, category_of, check_feed_url, identify_feed, parse_checked,
 )
 from client_api.limits import search_limit
 from client_api.playback import show_key
@@ -20,9 +20,8 @@ from database.search import strip_html
 from feed_problems import classify_exception
 from rss_parser import RSSParser, _content_type_looks_like_feed
 from user_agent import feed_user_agent
-from utils.http import safe_url_for_log
 from utils.safe_http import (
-    DEVICE_ADDED_FEED, IncompleteResponseError, ResponseDeadlineError, ResponseTooLargeError, URLTrust, read_response_capped, safe_get,
+    DEVICE_ADDED_FEED, IncompleteResponseError, ResponseDeadlineError, ResponseTooLargeError, feed_trust, read_response_capped, safe_get,
 )
 from utils.source_guid import STATUS_PRIVATE, derived_guid, permanent_redirect_target, resolve_source_guid
 from utils.url import SSRFError
@@ -62,7 +61,7 @@ def _fetch_body(url: str) -> tuple[str, str | None]:
     """
     deadline = time.monotonic() + PREVIEW_DEADLINE_SECONDS
     try:
-        response = safe_get(url, trust=URLTrust.FEED_CONTENT, timeout=PREVIEW_TIMEOUT_SECONDS, max_redirects=PREVIEW_MAX_REDIRECTS,
+        response = safe_get(url, trust=feed_trust(DEVICE_ADDED_FEED), timeout=PREVIEW_TIMEOUT_SECONDS, max_redirects=PREVIEW_MAX_REDIRECTS,
                             stream=True, headers={'User-Agent': feed_user_agent(DEVICE_ADDED_FEED)}, deadline=deadline)
         try:
             response.raise_for_status()
@@ -77,9 +76,7 @@ def _fetch_body(url: str) -> tuple[str, str | None]:
     except (ResponseTooLargeError, IncompleteResponseError):
         raise FeedAddError(NOT_A_FEED) from None
     except (SSRFError, requests.RequestException, ResponseDeadlineError) as exc:
-        kind = classify_exception(exc)[0]
-        raise FeedAddError({'timeout': TIMEOUT, 'blocked_address': BLOCKED_ADDRESS, 'insecure_redirect': BLOCKED_ADDRESS,
-                            'invalid_url': INVALID_URL}.get(kind, UNREACHABLE)) from None
+        raise FeedAddError(category_of(classify_exception(exc)[0])) from None
     return body.decode('utf-8', errors='replace'), permanent if permanent != url else None
 
 
@@ -104,16 +101,11 @@ def preview_feed(db, url) -> dict:
     url = check_feed_url(url)
     content, permanent = _fetch_body(url)
     parser = RSSParser()
-    parsed = parser.parse_feed(content, source=safe_url_for_log(url))
-    if not (parsed and parsed.feed and (parsed.feed.get('title') or parsed.entries)):
-        raise FeedAddError(NOT_A_FEED)
+    parsed = parse_checked(parser, content, url)
     channel = parser.find_channel_element(content)
     fields = parser.resolve_channel_fields(content, parsed_feed=parsed, channel=channel)
-    identity = parser.extract_source_identity(channel)
-    guid, status = resolve_source_guid(url, permanent_url=permanent, moved_url=identity['moved_url'],
-                                       declared=identity['declared_guid'], blocked=identity['blocked'],
-                                       generator=identity['generator'])
-    fetched = FetchedFeed(url, fields['title'], guid, status, guid or derived_guid(url), permanent or url)
+    fetched = identify_feed(parser, url, channel, fields['title'], permanent)
+    status = fetched.source_guid_status
     existing = bind_after_fetch(db, fetched)
     artwork = next((a for a in parser.extract_podcast_artwork_url(content, channel=channel) if clean_url(a)), None)
     return {
