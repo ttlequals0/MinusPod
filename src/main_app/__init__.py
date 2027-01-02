@@ -821,6 +821,23 @@ def _start_culvert(is_leader: bool):
     return thread
 
 
+def _start_feed_marker_stamp():
+    """Mark feeds cached before the render marker existed, off the startup path; not under tests."""
+    if not _background_threads_enabled():
+        return None
+
+    def run():
+        try:
+            stamped, settled = stamp_cached_feeds(db, storage, should_stop=shutdown_event.is_set)
+            logger.info("Cached feed markers: %d added%s", stamped, '' if settled else ', the rest on the next start')
+        except Exception as exc:
+            logger.warning("Cached feed markers not added: %s", type(exc).__name__)
+
+    thread = threading.Thread(target=run, name='feed-marker-stamp', daemon=True)
+    thread.start()
+    return thread
+
+
 # Startup initialization (runs when module is imported by gunicorn)
 def _startup():
     """Initialize the application on startup.
@@ -843,10 +860,7 @@ def _startup():
         processing_queue.reconcile_dead_owners()
         reset_stuck_processing_episodes()
         reconcile_startup_state(db)
-        try:
-            stamp_cached_feeds(db, storage)
-        except Exception as exc:
-            logger.warning("Cached feed markers not added: %s", type(exc).__name__)
+        _start_feed_marker_stamp()
         community_outbox.release_stranded(db)
         announce_generated_setup_token(db)
     else:

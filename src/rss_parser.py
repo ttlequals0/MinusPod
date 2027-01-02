@@ -492,6 +492,10 @@ class RSSParser:
             return self._explicit_base_url
         return get_base_url()
 
+    def _is_own_url(self, url) -> bool:
+        """True for a publisher-supplied URL under this server's base address; the renderer drops it, so every such link in a feed is its own."""
+        return isinstance(url, str) and url.startswith(self._resolved_base_url().rstrip('/') + '/')
+
     @staticmethod
     def _skip_for_capacity(url, exc, breaker, probe_token, meta=None):
         """A local stall budget refusal: no breaker failure, and meta flags it so the refresh counts no feed failure."""
@@ -1314,7 +1318,7 @@ class RSSParser:
         # Channel artwork comes from raw XML (feedparser's feed.image.href is corrupted by
         # per-episode overrides); emit both the <image> block and the preferred <itunes:image>.
         artwork_candidates = self.extract_podcast_artwork_url(feed_content, channel=channel_elem)
-        artwork_url = artwork_candidates[0] if artwork_candidates else None
+        artwork_url = next((url for url in artwork_candidates if not self._is_own_url(url)), None)
         # With the watermark on and the cover cached, point the channel image at the badged
         # variant (issue #420) via the podcast-level path; a stable /episodes/ alias still
         # serves apps that cached the old URL. Falls back to upstream when the cover is not cached.
@@ -1494,7 +1498,7 @@ class RSSParser:
                 artwork_url = entry.image.href
             elif 'itunes_image' in entry:
                 artwork_url = entry.itunes_image.get('href')
-            if artwork_url:
+            if artwork_url and not self._is_own_url(artwork_url):
                 lines.append(f'  <itunes:image href="{self._escape_xml(artwork_url)}" />')
 
             # Podcasting 2.0 tags (transcript and chapters). Emits a
@@ -1661,7 +1665,7 @@ class RSSParser:
         explicit = explicit_line(ep.get('itunes_explicit'))
         if explicit:
             lines.append(explicit)
-        if ep.get('artwork_url'):
+        if ep.get('artwork_url') and not self._is_own_url(ep['artwork_url']):
             lines.append(f'  <itunes:image href="{self._escape_xml(ep["artwork_url"])}" />')
         self._append_podcasting2_tags(lines, slug, ep_id, storage, feed_auth_key,
                                       **self._flags_for(podcasting2_flags, ep_id))

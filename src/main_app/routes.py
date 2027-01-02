@@ -42,7 +42,7 @@ from ad_chapters import served_chapters_body
 from database.downloads import capture_request
 from database.podcasts import has_upstream_audio, is_youtube_feed
 from database.queue import compute_queue_priority
-from feed_key_state import has_keyed_links, rekey_cached_feed
+from feed_key_state import rekey_cached_feed, stamp_legacy_feed
 from storage import RssBuildLockTimeout
 from rss_parser import (
     RSS_RENDER_VERSION,
@@ -162,45 +162,70 @@ def _on_remote_address(rss: str, cached_base: str | None) -> str:
 REPAIR_MIN_GAP_SECONDS = 60
 
 
-def _repair_allowed(slug: str, last_attempt: str | None) -> bool:
-    """False while the feed's refresh hold is active or its last refresh attempt is newer than the minimum gap."""
-    if db.get_refresh_hold_until(slug):
-        return False
-    attempted = parse_iso_utc(last_attempt)
-    return attempted is None or (datetime.now(timezone.utc) - attempted).total_seconds() >= REPAIR_MIN_GAP_SECONDS
+_unmarked_repair_claims: dict[str, str] = {}
+_unmarked_repair_lock = threading.Lock()
+
+
+def _claim_unmarked_repair(slug: str, last_attempt: str | None) -> bool:
+    """True once for each refresh hold or attempt that blocks the repair, so an unmarked cache gets one early attempt."""
+    held = db.get_refresh_hold_until(slug)
+    blocker = held.isoformat() if held else f'attempt:{last_attempt}'
+    with _unmarked_repair_lock:
+        if _unmarked_repair_claims.get(slug) == blocker:
+            return False
+        _unmarked_repair_claims[slug] = blocker
+        return True
+
+
+def _repair_allowed(slug: str, last_attempt: str | None, unmarked: bool = False) -> bool:
+    """False while the feed's refresh hold is active or its last refresh attempt is newer than the minimum gap.
+
+    A cache that cannot be served without its marker may still make one attempt for each blocker.
+    """
+    if not db.get_refresh_hold_until(slug):
+        attempted = parse_iso_utc(last_attempt)
+        if attempted is None or (datetime.now(timezone.utc) - attempted).total_seconds() >= REPAIR_MIN_GAP_SECONDS:
+            return True
+    return unmarked and _claim_unmarked_repair(slug, last_attempt)
 
 
 def _own_bases() -> set[str]:
     return {get_base_url().rstrip('/'), served_base_url().rstrip('/')}
 
 
-def _at_current_key_state(cached_rss: str) -> str | None:
+def _at_current_key_state(slug: str, cached_rss: str) -> str | None:
     """The cached feed with its links set to the feed key state in force now; None when the cache cannot be trusted."""
     active = active_feed_key(db)
     base = extract_cached_base_url(cached_rss)
     if base is None:
-        # No marker: safe only when no key is in force and none is in the feed.
-        return cached_rss if not active and not has_keyed_links(cached_rss) else None
+        return None
     if extract_cached_feed_key_id(cached_rss) == feed_key_id(active):
         return cached_rss
     if base.rstrip('/') not in _own_bases():
         return None
-    return rekey_cached_feed(cached_rss, active)
+    return rekey_cached_feed(cached_rss, active, slug)
 
 
-def _serve_at_current_key_state(slug: str, cached_rss: str) -> str | None:
-    """_at_current_key_state, saving a re-keyed feed as the new cache when the build lock is free."""
-    fixed = _at_current_key_state(cached_rss)
+def _stamped(slug: str, cached_rss: str) -> str:
+    """A cache from before the marker with its marker added when its own links make that safe; otherwise unchanged."""
+    if extract_cached_base_url(cached_rss) is not None:
+        return cached_rss
+    return stamp_legacy_feed(slug, cached_rss, get_base_url()) or cached_rss
+
+
+def _update_cache(slug: str, cached_rss: str, update) -> str | None:
+    """update(cached feed) saved as the new cache when the build lock is free, and returned; served unsaved when it is not."""
+    fixed = update(cached_rss)
     if fixed is None or fixed == cached_rss:
         return fixed
     try:
         with storage.rss_build_lock(slug, timeout=2):
             latest = storage.get_rss(slug) or cached_rss
-            fixed = _at_current_key_state(latest)
+            fixed = update(latest)
             if fixed is not None and fixed != latest:
                 storage.save_rss(slug, fixed)
     except RssBuildLockTimeout:
-        pass  # served re-keyed, saved by a later request
+        pass  # served as computed, saved by a later request
     return fixed
 
 
@@ -894,6 +919,7 @@ def register_routes(app):
             # Repairs re-render from the upstream feed, so each one waits out the refresh hold and a
             # minimum gap after the last attempt: a mismatch a refresh cannot fix never fetches per request.
             repair = None
+            cached_rss = _update_cache(slug, cached_rss, lambda text: _stamped(slug, text))
             cached_base = extract_cached_base_url(cached_rss)
             if extract_cached_render_version(cached_rss) != RSS_RENDER_VERSION:
                 repair = "renderer version mismatch"
@@ -902,7 +928,7 @@ def register_routes(app):
             elif cached_base != get_base_url():
                 # Issue #193: a BASE_URL change since the cache was written.
                 repair = f"BASE_URL mismatch ({cached_base} != {get_base_url()})"
-            if repair and _repair_allowed(slug, last_attempt):
+            if repair and _repair_allowed(slug, last_attempt, unmarked=cached_base is None):
                 should_refresh = True
                 force_refresh = True
                 feed_logger.info(f"[{slug}] cached RSS {repair}, forcing refresh")
@@ -945,7 +971,7 @@ def register_routes(app):
                 _kick_background_refresh(slug, feed_map[slug]['in'])
 
         if cached_rss:
-            cached_rss = _serve_at_current_key_state(slug, cached_rss)
+            cached_rss = _update_cache(slug, cached_rss, lambda text: _at_current_key_state(slug, _stamped(slug, text)))
             if cached_rss is None:
                 feed_logger.warning(f"[{slug}] cached RSS cannot be trusted, not served until it is re-rendered")
                 busy = Response('', status=503)
