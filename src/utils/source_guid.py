@@ -160,6 +160,19 @@ def private_reason(url: str | None, *, blocked: bool = False, public_hosts=()) -
     return None
 
 
+def listed_public_hosts(db) -> list:
+    """The host signatures of the ad platforms whose feed addresses are known to be public."""
+    return [sig for _, sigs in db.get_ad_scope_signatures('platforms') for sig in sigs]
+
+
+def address_is_public(podcast: dict, public_hosts: list) -> bool:
+    """Whether the publisher address may be shown: no status that says otherwise, and the current address passes the private check."""
+    status = podcast.get('source_guid_status')
+    if status and status not in (STATUS_DECLARED, STATUS_DERIVED):
+        return False
+    return private_reason(podcast.get('source_url'), public_hosts=public_hosts) is None
+
+
 def _normalized(url: str) -> str:
     """The URL with a lowercase host and no explicit default port, so spelling variants derive one guid."""
     parts = urlsplit(url)

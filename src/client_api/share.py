@@ -7,12 +7,11 @@ from api import get_database, json_response
 from base_url import get_base_url, served_base_url
 from client_api import client
 from client_api.auth import client_error
-from client_api.library import _address_is_public, listed_public_hosts
 from client_api.limits import library_limit
 from client_api.shapes import configured_addresses
 from media_address import has_feed_key, load_media_links
 from utils.publisher_data import clean_url
-from utils.source_guid import private_reason
+from utils.source_guid import address_is_public, listed_public_hosts, private_reason
 
 
 def _own_hosts(db) -> set[str]:
@@ -49,7 +48,7 @@ def get_share_link(slug, episode_id):
         except ValueError:
             return client_error('t must be a number of seconds from 0', 400)
     hosts = listed_public_hosts(db)
-    if not _address_is_public(db, podcast, hosts):
+    if not address_is_public(podcast, hosts):
         return json_response({'url': None, 'showUrl': None})
     own = _own_hosts(db)
     return json_response({'url': public_link(episode.get('item_link'), hosts, own),

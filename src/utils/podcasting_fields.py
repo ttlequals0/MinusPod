@@ -20,6 +20,16 @@ def _person(name, attrs) -> dict | None:
             'img': clean_url(attrs.get('img')), 'href': clean_url(attrs.get('href'))}
 
 
+def _remote(attrs) -> dict:
+    """The feedGuid and feedUrl a mapping sets, cleaned; empty when it sets neither."""
+    return {k: v for k, v in (('feedGuid', clean_text(attrs.get('feedGuid'), 100)), ('feedUrl', clean_url(attrs.get('feedUrl')))) if v}
+
+
+def _funding(url, text) -> dict | None:
+    url = clean_url(url)
+    return {'url': url, 'text': clean_text(text, 200) or ''} if url else None
+
+
 def item_persons(item_extras) -> list[dict]:
     """The podcast:person tags of an item's stored extras, in order; empty for none or a block that cannot be parsed."""
     if not item_extras or 'podcast:person' not in item_extras:
@@ -44,8 +54,7 @@ def _podroll(container) -> list[dict]:
     for child in container:
         if _local(child) != 'remoteItem':
             continue
-        item = {k: v for k, v in (('feedGuid', clean_text(child.attrib.get('feedGuid'), 100)),
-                                  ('feedUrl', clean_url(child.attrib.get('feedUrl')))) if v}
+        item = _remote(child.attrib)
         if item:
             items.append(item)
     return items[:MAX_PODROLL]
@@ -61,10 +70,8 @@ def channel_fields(channel) -> dict:
         elif local == 'podroll':
             podroll.extend(_podroll(elem))
         elif local == 'funding':
-            url = clean_url(elem.attrib.get('url'))
-            if url:
-                funding.append({'url': url, 'text': clean_text(elem.text, 200) or ''})
-    return {'persons': [p for p in persons if p][:MAX_PERSONS], 'podroll': podroll[:MAX_PODROLL], 'funding': funding[:MAX_FUNDING]}
+            funding.append(_funding(elem.attrib.get('url'), elem.text))
+    return {'persons': [p for p in persons if p][:MAX_PERSONS], 'podroll': podroll[:MAX_PODROLL], 'funding': [f for f in funding if f][:MAX_FUNDING]}
 
 
 def channel_extras_json(channel) -> str | None:
@@ -89,8 +96,7 @@ def show_fields(podcast: dict) -> dict:
     stored = stored if isinstance(stored, dict) else {}
     rows = {key: [r for r in stored.get(key) or [] if isinstance(r, dict)] for key in ('persons', 'podroll', 'funding')}
     persons = (_person(r.get('name'), r) for r in rows['persons'])
-    podroll = ({k: v for k, v in (('feedGuid', clean_text(r.get('feedGuid'), 100)), ('feedUrl', clean_url(r.get('feedUrl')))) if v}
-               for r in rows['podroll'])
-    funding = ({'url': url, 'text': clean_text(r.get('text'), 200) or ''} for r in rows['funding'] if (url := clean_url(r.get('url'))))
+    podroll = (_remote(r) for r in rows['podroll'])
+    funding = (_funding(r.get('url'), r.get('text')) for r in rows['funding'])
     return {'persons': [p for p in persons if p][:MAX_PERSONS], 'podroll': [p for p in podroll if p][:MAX_PODROLL],
-            'funding': list(funding)[:MAX_FUNDING]}
+            'funding': [f for f in funding if f][:MAX_FUNDING]}

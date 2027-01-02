@@ -25,7 +25,7 @@ from utils.cursor import encode_cursor
 from utils.opml import modified_feed_url, podcast_title
 from utils.podcasting_fields import show_fields
 from utils.publisher_data import clean_url
-from utils.source_guid import STATUS_DECLARED, STATUS_DERIVED, private_reason
+from utils.source_guid import address_is_public, listed_public_hosts
 
 logger = logging.getLogger('podcast.client')
 MAX_MATCH_SHOWS = 500
@@ -33,24 +33,11 @@ MAX_MATCH_SHOWS = 500
 _create_lock = threading.Lock()
 
 
-def listed_public_hosts(db) -> list:
-    """The host signatures of the ad platforms whose feed addresses are known to be public."""
-    return [sig for _, sigs in db.get_ad_scope_signatures('platforms') for sig in sigs]
-
-
-def _address_is_public(db, podcast: dict, public_hosts: list) -> bool:
-    """Whether the publisher address may be shown: no status that says otherwise, and the current address passes the private check."""
-    status = podcast.get('source_guid_status')
-    if status and status not in (STATUS_DECLARED, STATUS_DERIVED):
-        return False
-    return private_reason(podcast.get('source_url'), public_hosts=public_hosts) is None
-
-
 def show_json(db, podcast: dict, *, route: str, following: bool, base: str, key: str | None,
               refused: bool = False, public_hosts: list | None = None) -> dict:
     """The LibraryShow of a feed."""
     mode = resolve_feed_processing_mode(podcast)
-    private = not _address_is_public(db, podcast, public_hosts or [])
+    private = not address_is_public(podcast, public_hosts or [])
     out = {
         'showKey': show_key(podcast),
         'slug': podcast['slug'],
