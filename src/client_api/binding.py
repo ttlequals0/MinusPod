@@ -1,31 +1,24 @@
 """Which existing feed a device's follow binds to: the address first, then a shared show key only when something corroborates it."""
-from urllib.parse import urlsplit
-
 from client_api.feed_add import FetchedFeed
 from utils.source_guid import STATUS_DERIVED, derived_guid
-from utils.url import normalize_host
 
 
-def _host(url: str | None) -> str:
-    try:
-        return normalize_host(urlsplit((url or '').strip()).hostname or '')
-    except ValueError:
-        return ''
-
-
-def corroborated_cheaply(row: dict, url: str) -> bool:
-    """A key match that needs no fetch to trust: the feed was added by the administrator, or the addresses share a host."""
-    return not row.get('device_added') or (_host(url) != '' and _host(url) == _host(row.get('source_url')))
+def corroborated_cheaply(row: dict) -> bool:
+    """A key match that needs no fetch to trust: the feed was added by the administrator."""
+    return not row.get('device_added')
 
 
 def corroborated(row: dict, fetched: FetchedFeed) -> bool:
-    """A feed that shares the fetched feed's key is the same show: cheap corroboration, the fetched feed's permanent redirect or moved-feed notice points at it, or both derive one canonical address."""
-    if corroborated_cheaply(row, fetched.url):
+    """A feed that shares the fetched feed's key is the same show: the administrator added it, or a permanent redirect or moved-feed notice links the two addresses.
+
+    Host equality is not evidence: shows share hosts.
+    """
+    if corroborated_cheaply(row):
         return True
-    if derived_guid(row.get('source_url')) == derived_guid(fetched.canonical):
-        return True
-    return (row.get('source_guid_status') == STATUS_DERIVED and fetched.source_guid_status == STATUS_DERIVED
-            and bool(row.get('source_guid')) and row['source_guid'] == fetched.source_guid)
+    keyed_by = (row.get('source_guid') or '').lower()
+    return (derived_guid(row.get('source_url')) == derived_guid(fetched.canonical)
+            or (row.get('source_guid_status') == STATUS_DERIVED and keyed_by in (
+                derived_guid(fetched.canonical), derived_guid(fetched.url))))
 
 
 def lookup_before_fetch(url: str, client_key: str | None, by_address: dict, by_key: dict) -> tuple[dict | None, dict | None]:
@@ -34,7 +27,7 @@ def lookup_before_fetch(url: str, client_key: str | None, by_address: dict, by_k
     if found is not None:
         return found, None
     candidate = by_key.get(client_key.strip().lower()) if client_key and client_key.strip() else None
-    if candidate is not None and corroborated_cheaply(candidate, url):
+    if candidate is not None and corroborated_cheaply(candidate):
         return candidate, None
     return None, candidate
 

@@ -287,11 +287,12 @@ def test_a_declared_guid_is_the_key_and_a_client_computed_key_matches_the_server
     assert b['showKey'] == derived_guid(plain)
 
 
-def test_two_addresses_of_one_show_on_one_host_end_as_one_feed(client, db, device, web):
-    one, two = 'https://example.com/one.xml', 'https://example.com/two.xml'
+def test_two_addresses_of_one_show_linked_by_a_redirect_end_as_one_feed(client, db, device, web):
+    one, two = 'https://example.com/one.xml', 'https://mirror.example.org/two.xml'
     guid = '88888888-8888-4888-8888-888888888888'
     web.feeds[one] = feed_xml('Show', guid=guid)
     web.feeds[two] = feed_xml('Show', guid=guid)
+    web.permanent[two] = one
     a = put_show(client, guid, device(), feedUrl=one).get_json()
     assert db.new_feeds_used_today(db.first_profile_id()) == 1
     b = put_show(client, '99999999-9999-4999-8999-999999999999', device(), feedUrl=two).get_json()
@@ -575,10 +576,11 @@ def test_a_match_over_the_limit_is_400_and_an_empty_one_is_fine(client, db, devi
 
 
 def test_two_addresses_of_one_show_in_a_match_end_as_one_feed(client, db, device, web):
-    one, two = 'https://example.com/m1.xml', 'https://example.com/m2.xml'
+    one, two = 'https://example.com/m1.xml', 'https://mirror.example.org/m2.xml'
     guid = '25252525-2525-4252-8252-252525252525'
     web.feeds[one] = feed_xml('Twin', guid=guid)
     web.feeds[two] = feed_xml('Twin', guid=guid)
+    web.permanent[two] = one
     results = client.post(f'{BASE}/library/match', headers=device(),
                           json={'shows': [{'feedUrl': one}, {'feedUrl': two}]}).get_json()['results']
     assert [r['result'] for r in results] == ['added_direct', 'followed_existing']
@@ -1052,3 +1054,12 @@ def test_the_admin_edit_of_the_address_clears_the_status_and_the_next_refresh_re
         feeds_mod.refresh_rss_feed('moving', 'https://example.com/new-home.xml', force=True)
     row = db.get_podcast_row('moving')
     assert row['source_guid'] == '61616161-6161-4616-8616-616161616161' and row['source_guid_status'] == 'declared'
+
+
+def test_a_shared_host_is_not_evidence_of_the_same_publisher(client, db, device, second, web):
+    one, two = 'https://hosting.example.com/shows/a.xml', 'https://hosting.example.com/shows/b.xml'
+    web.feeds[one] = feed_xml('Tenant A', guid=GUID)
+    web.feeds[two] = feed_xml('Tenant B', guid=GUID)
+    a = put_show(client, GUID, device(), feedUrl=one).get_json()
+    b = put_show(client, GUID, second, feedUrl=two).get_json()
+    assert a['slug'] != b['slug'] and b['publisherFeedUrl'] == two
