@@ -2,6 +2,7 @@
 import io
 import json
 import socket
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -15,6 +16,7 @@ from tests.integration.openapi_conformance import assert_response_conforms
 bootstrap('client_discovery_', secret_key='client-discovery-secret', passphrase='client-discovery-passphrase')
 
 import database  # noqa: E402
+import lookup_cache  # noqa: E402
 import main_app.feeds as feeds_mod  # noqa: E402
 from api import limiter  # noqa: E402
 from api.podcast_search import DirectorySearchError  # noqa: E402
@@ -210,7 +212,7 @@ def test_a_chart_request_with_a_bad_category_country_or_limit_is_400_before_any_
 
 def test_a_chart_is_kept_an_hour_for_each_provider_category_and_country(client, db, device, itunes, monkeypatch):
     clock = [1000.0]
-    monkeypatch.setattr(charts.time, 'monotonic', lambda: clock[0])
+    monkeypatch.setattr(lookup_cache, 'time', SimpleNamespace(time=lambda: clock[0]))
     get = lambda query='': client.get(f'{BASE}/podcast-search/top{query}', headers=device())  # noqa: E731
     get()
     get('?limit=2')
@@ -233,7 +235,7 @@ def test_a_chart_is_kept_an_hour_for_each_provider_category_and_country(client, 
 def test_the_chart_cache_has_a_bounded_size(client, db, device, itunes):
     for n in range(charts.CACHE_ENTRIES + 10):
         assert client.get(f'{BASE}/podcast-search/top?category={n}', headers=device()).status_code == 200
-    assert len(charts._cache) <= charts.CACHE_ENTRIES
+    assert len(charts._charts._cache) <= charts.CACHE_ENTRIES
 
 
 def test_a_show_without_a_feed_address_or_with_a_bad_one_is_left_out(client, db, device, monkeypatch):

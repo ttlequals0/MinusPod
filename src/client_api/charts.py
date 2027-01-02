@@ -1,15 +1,15 @@
 """Charts for the client path: the top shows of the configured search provider, kept in process for an hour."""
 import json
 import logging
-import threading
 import time
 from urllib.parse import quote, urlsplit
 
 import requests
 
 from api.podcast_search import DirectorySearchError, _get_podcast_index_credentials, _podcast_index_headers, resolve_search_provider
-from utils.publisher_data import clean_text, clean_url
 from config import HTTP_MAX_REDIRECTS_API, HTTP_TIMEOUT_API, SEARCH_PROVIDER_ITUNES
+from lookup_cache import TTLCache
+from utils.publisher_data import clean_text, clean_url
 from utils.safe_http import ResponseDeadlineError, ResponseTooLargeError, URLTrust, read_response_capped, safe_get
 from utils.url import SSRFError
 
@@ -29,12 +29,12 @@ FETCH_DEADLINE_SECONDS = 20
 DEFAULT_COUNTRY = 'us'
 FAILED_MESSAGE = 'The chart provider did not answer'
 
+
 class InvalidCategory(ValueError):
     """A category the configured provider has no chart for."""
 
 
-_cache: dict[tuple, tuple[float, list[dict]]] = {}
-_cache_lock = threading.Lock()
+_charts = TTLCache(CACHE_SECONDS, CACHE_ENTRIES)
 
 
 def _get_json(url: str, headers: dict):
@@ -109,21 +109,13 @@ def top_shows(category: str | None, country: str) -> list[dict]:
     """
     provider = resolve_search_provider()
     key = (provider, category, country if provider == SEARCH_PROVIDER_ITUNES else None)
-    now = time.monotonic()
-    with _cache_lock:
-        cached = _cache.get(key)
-        if cached and cached[0] > now:
-            return cached[1]
+    cached = _charts.get(key)
+    if cached is not None:
+        return cached
     rows = _clean(_itunes_chart(category, country) if provider == SEARCH_PROVIDER_ITUNES else _podcastindex_chart(category))
-    with _cache_lock:
-        for stale in [k for k, (expires, _) in _cache.items() if expires <= now]:
-            del _cache[stale]
-        while len(_cache) >= CACHE_ENTRIES:
-            del _cache[min(_cache, key=lambda k: _cache[k][0])]
-        _cache[key] = (now + CACHE_SECONDS, rows)
+    _charts.set(key, rows)
     return rows
 
 
 def clear_cache() -> None:
-    with _cache_lock:
-        _cache.clear()
+    _charts.invalidate()
