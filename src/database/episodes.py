@@ -1202,6 +1202,16 @@ class EpisodeMixin:
         ).fetchone()
         return row['created_at'] if row else None
 
+    def _discard_episode_details(self, conn, db_ids: list[int], *, keep_transcript: bool) -> None:
+        """Store the listening positions the cut maps give, then drop the details (all of them, or the ad data only)."""
+        marks = ','.join('?' for _ in db_ids)
+        self.listening_backfill_original_positions(conn, db_ids)
+        if keep_transcript:
+            conn.execute(f"UPDATE episode_details {AD_DATA_NULL_SET_SQL} WHERE episode_id IN ({marks})", db_ids)  # noqa: S608
+        else:
+            conn.execute(f"DELETE FROM episode_details WHERE episode_id IN ({marks})", db_ids)  # noqa: S608
+        conn.execute(f"UPDATE episodes SET pending_review_count = 0 WHERE id IN ({marks})", db_ids)  # noqa: S608
+
     def clear_episode_details(self, slug: str, episode_id: str,
                               *, commit: bool = True):
         """Clear transcript and ad markers for an episode."""
@@ -1211,15 +1221,7 @@ class EpisodeMixin:
         if not db_episode_id:
             return
 
-        self.listening_backfill_original_positions(conn, [db_episode_id])
-        conn.execute(
-            "DELETE FROM episode_details WHERE episode_id = ?",
-            (db_episode_id,)
-        )
-        conn.execute(
-            "UPDATE episodes SET pending_review_count = 0 WHERE id = ?",
-            (db_episode_id,)
-        )
+        self._discard_episode_details(conn, [db_episode_id], keep_transcript=False)
         if commit:
             conn.commit()
         logger.debug(f"[{slug}:{episode_id}] Cleared episode details from database")
@@ -1239,17 +1241,7 @@ class EpisodeMixin:
         if not db_episode_id:
             return
 
-        self.listening_backfill_original_positions(conn, [db_episode_id])
-        conn.execute(
-            f"""UPDATE episode_details
-               {AD_DATA_NULL_SET_SQL}
-               WHERE episode_id = ?""",
-            (db_episode_id,)
-        )
-        conn.execute(
-            "UPDATE episodes SET pending_review_count = 0 WHERE id = ?",
-            (db_episode_id,)
-        )
+        self._discard_episode_details(conn, [db_episode_id], keep_transcript=True)
         conn.commit()
         logger.debug(
             f"[{slug}:{episode_id}] Cleared ad-detection data "
@@ -1698,16 +1690,7 @@ class EpisodeMixin:
             return
         db_ids = [ep['id'] for ep in episodes]
         conn = self.get_connection()
-        placeholders = ','.join('?' for _ in db_ids)
-        self.listening_backfill_original_positions(conn, db_ids)
-        conn.execute(
-            f"DELETE FROM episode_details WHERE episode_id IN ({placeholders})",  # noqa: S608
-            db_ids
-        )
-        conn.execute(
-            f"UPDATE episodes SET pending_review_count = 0 WHERE id IN ({placeholders})",  # noqa: S608
-            db_ids
-        )
+        self._discard_episode_details(conn, db_ids, keep_transcript=False)
         conn.commit()
 
     def batch_clear_episode_ad_data(self, slug: str, episode_ids: list[str]) -> None:
@@ -1722,18 +1705,7 @@ class EpisodeMixin:
             return
         db_ids = [ep['id'] for ep in episodes]
         conn = self.get_connection()
-        placeholders = ','.join('?' for _ in db_ids)
-        self.listening_backfill_original_positions(conn, db_ids)
-        conn.execute(
-            f"""UPDATE episode_details
-                {AD_DATA_NULL_SET_SQL}
-                WHERE episode_id IN ({placeholders})""",
-            db_ids
-        )
-        conn.execute(
-            f"UPDATE episodes SET pending_review_count = 0 WHERE id IN ({placeholders})",  # noqa: S608
-            db_ids
-        )
+        self._discard_episode_details(conn, db_ids, keep_transcript=True)
         conn.commit()
 
     def mark_episode_fetched(self, slug: str, episode_id: str) -> bool:

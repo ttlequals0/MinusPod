@@ -331,3 +331,30 @@ def test_a_database_without_the_columns_gains_them_and_keeps_its_rows(db):
     row = conn.execute('SELECT position_seconds, original_position_seconds, audio, chapter_original_start '
                        'FROM listening_progress').fetchone()
     assert tuple(row) == (5.0, None, None, None)
+
+
+def test_one_batch_backfills_every_episode_with_its_own_cut_map_and_skips_an_unreadable_one(db):
+    others = ['b1b1b1b1b1b1', 'c2c2c2c2c2c2', 'd3d3d3d3d3d3']
+    for ident in others:
+        db.upsert_episode(SLUG, ident, title=ident, status='processed', processed_file=f'episodes/{ident}.mp3')
+        db.upsert_episode(SLUG, ident, processed_version=1)
+    db.upsert_episode(SLUG, EP, processed_version=1)
+    cuts = {EP: [cut(100, 160)], others[0]: [cut(10, 20)], others[1]: [cut(50, 80)]}
+    for ident, cut_list in cuts.items():
+        db.save_processing_assets(SLUG, ident, {'applied_cuts': cut_list})
+    db.save_processing_assets(SLUG, others[2], {'applied_cuts': []})
+    conn = db.get_connection()
+    conn.execute("UPDATE episode_details SET applied_cuts_json = 'not json' "
+                 "WHERE episode_id = (SELECT id FROM episodes WHERE episode_id = ?)", (others[2],))
+    conn.commit()
+    pid = db.get_podcast_row(SLUG)['id']
+    conn.executemany(
+        "INSERT INTO listening_progress (profile_id, podcast_id, episode_id, position_seconds, duration_seconds, played, "
+        "processed_version, changed_at, device_id, seq, deleted) VALUES (1, ?, ?, 150.0, NULL, 0, 1, ?, 'phone', 0, 0)",
+        [(pid, ident, NOW) for ident in (EP, *others)])
+    conn.commit()
+    db.batch_clear_episode_details(SLUG, [EP, *others])
+    found = {r['episode_id']: r['original_position_seconds'] for r in conn.execute(
+        'SELECT episode_id, original_position_seconds FROM listening_progress')}
+    assert found == {EP: 210.0, others[0]: to_original(150.0, [cut(10, 20)]),
+                     others[1]: to_original(150.0, [cut(50, 80)]), others[2]: None}

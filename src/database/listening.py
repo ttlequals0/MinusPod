@@ -54,6 +54,12 @@ def _entry(row, titles: bool = False, originals: bool = False) -> dict:
     return entry
 
 
+def _original_position(position: float, cuts_json: str) -> float | None:
+    """The point on the original audio of a saved position, or None when the cut map cannot be read."""
+    cuts = parse_applied_cuts(cuts_json)
+    return None if cuts is None else to_original(position, cuts)
+
+
 def _converted_entry(row, context) -> dict:
     """A sync entry with the position converted to the current cut, and converted, approximate, originalPositionSeconds."""
     entry = _entry(row, titles=True)
@@ -423,25 +429,19 @@ class ListeningMixin:
         listening_version_changed.
         """
         try:
+            conn.create_function('minuspod_original_position', 2, _original_position)
             for chunk in _chunks(list(episode_ids)):
-                for episode in conn.execute(
-                        "SELECT e.podcast_id, e.episode_id, e.processed_version, ed.applied_cuts_json "  # noqa: S608
-                        "FROM episodes e JOIN episode_details ed ON ed.episode_id = e.id "
-                        f"WHERE e.id IN ({', '.join('?' * len(chunk))}) AND ed.applied_cuts_json IS NOT NULL "
-                        "AND e.processed_version IS NOT NULL", chunk).fetchall():
-                    cuts = parse_applied_cuts(episode['applied_cuts_json'])
-                    if cuts is None:
-                        continue
-                    rows = conn.execute(
-                        "SELECT profile_id, position_seconds FROM listening_progress WHERE podcast_id = ? "
-                        "AND episode_id = ? AND deleted = 0 AND original_position_seconds IS NULL "
-                        "AND audio IS NULL AND processed_version = ?",
-                        (episode['podcast_id'], episode['episode_id'], episode['processed_version'])).fetchall()
-                    conn.executemany(
-                        "UPDATE listening_progress SET original_position_seconds = ? "
-                        "WHERE profile_id = ? AND podcast_id = ? AND episode_id = ?",
-                        [(to_original(r['position_seconds'], cuts), r['profile_id'], episode['podcast_id'],
-                          episode['episode_id']) for r in rows])
+                conn.execute(
+                    "UPDATE listening_progress SET original_position_seconds = "  # noqa: S608
+                    "minuspod_original_position(listening_progress.position_seconds, src.applied_cuts_json) "
+                    "FROM (SELECT e.podcast_id, e.episode_id, e.processed_version, ed.applied_cuts_json "
+                    "FROM episodes e JOIN episode_details ed ON ed.episode_id = e.id "
+                    f"WHERE e.id IN ({', '.join('?' * len(chunk))}) AND ed.applied_cuts_json IS NOT NULL "
+                    "AND e.processed_version IS NOT NULL) src "
+                    "WHERE listening_progress.podcast_id = src.podcast_id AND listening_progress.episode_id = src.episode_id "
+                    "AND listening_progress.deleted = 0 AND listening_progress.original_position_seconds IS NULL "
+                    "AND listening_progress.audio IS NULL AND listening_progress.processed_version = src.processed_version",
+                    chunk)
         except Exception as exc:
             logger.warning("Could not store original positions before a cut map was discarded: %s", exc)
 
