@@ -126,6 +126,51 @@ HEAD_UPSTREAM_DEADLINE_S = 15
 _CULVERT_ETAG_SALT = b'culvert\n'
 
 
+class _AudioRequestLedger:
+    """The counted ledger row an audio request reserves before it starts processing, and its uncounted note."""
+
+    def __init__(self, profile_id, slug, episode_id, podcast):
+        self.profile_id, self.slug, self.episode_id, self.podcast = profile_id, slug, episode_id, podcast
+        self.ids: list[int] = []
+        self.failed = False  # the ledger write raised, as opposed to the daily limit refusing it
+
+    def reserve(self) -> bool:
+        """Reserve one counted request; False when the daily limit refuses or the ledger write fails."""
+        try:
+            self.ids = db.record_client_requests(
+                self.profile_id, g.feed_device['id'], [(self.podcast['id'], self.episode_id)], 'audio',
+                limit=client_limit(db, 'requestsPerDay')) or []
+        except Exception:
+            feed_logger.exception(f"[{self.slug}:{self.episode_id}] Could not reserve the processing request")
+            self.failed = True
+        return bool(self.ids)
+
+    def release(self) -> None:
+        if self.ids:
+            try:
+                db.delete_client_requests(self.ids)
+            except Exception:
+                feed_logger.exception(f"[{self.slug}:{self.episode_id}] Could not release the processing request")
+            self.ids = []
+
+    @contextmanager
+    def releasing_on_error(self):
+        try:
+            yield
+        except BaseException:
+            self.release()
+            raise
+
+    def note_uncounted(self) -> None:
+        if self.profile_id is None:
+            return
+        try:
+            db.record_client_requests(self.profile_id, g.feed_device['id'], [(self.podcast['id'], self.episode_id)],
+                                      'audio', counted=False)
+        except Exception:
+            feed_logger.exception(f"[{self.slug}:{self.episode_id}] Could not record the processing request")
+
+
 def _awaiting_approval_response(slug, episode_id):
     feed_logger.info(f"[{slug}:{episode_id}] Awaiting manual approval")
     return Response('{"error": "awaiting_approval"}', status=503,
@@ -1138,48 +1183,15 @@ def register_routes(app):
         profile_id = getattr(g, 'feed_profile_id', None)
         already_queued = profile_id is not None and (
             status == EpisodeStatus.PENDING or db.get_episode_job_states([episode_id]).get((slug, episode_id)) is not None)
-        reserved: list[int] = []
-        if profile_id is not None and not already_queued:
-            try:
-                reserved = db.record_client_requests(
-                    profile_id, g.feed_device['id'], [(podcast['id'], episode_id)], 'audio',
-                    limit=client_limit(db, 'requestsPerDay'))
-            except Exception:
-                feed_logger.exception(f"[{slug}:{episode_id}] Could not reserve the processing request")
-                reserved = False
-            if not reserved:
-                if serves_own_audio:
-                    original_response = _routes._local_original_response(slug, episode_id, requested_version)
-                    if original_response is not None:
-                        return original_response
-                if reserved is False:
-                    return Response('Could not record the request, retry soon', status=503, headers={'Retry-After': '30'})
-                return daily_limit_response(db)
-
-        def release_request():
-            if reserved:
-                try:
-                    db.delete_client_requests(reserved)
-                except Exception:
-                    feed_logger.exception(f"[{slug}:{episode_id}] Could not release the processing request")
-                reserved.clear()
-
-        @contextmanager
-        def unreserve_on_error():
-            try:
-                yield
-            except BaseException:
-                release_request()
-                raise
-
-        def note_uncounted():
-            if profile_id is None:
-                return
-            try:
-                db.record_client_requests(profile_id, g.feed_device['id'], [(podcast['id'], episode_id)], 'audio',
-                                          counted=False)
-            except Exception:
-                feed_logger.exception(f"[{slug}:{episode_id}] Could not record the processing request")
+        ledger = _AudioRequestLedger(profile_id, slug, episode_id, podcast)
+        if profile_id is not None and not already_queued and not ledger.reserve():
+            if serves_own_audio:
+                original_response = _routes._local_original_response(slug, episode_id, requested_version)
+                if original_response is not None:
+                    return original_response
+            if ledger.failed:
+                return Response('Could not record the request, retry soon', status=503, headers={'Retry-After': '30'})
+            return daily_limit_response(db)
 
         def enqueue_play():
             feed_priority = db.get_podcast_queue_priority(slug)
@@ -1193,13 +1205,13 @@ def register_routes(app):
         # Streaming JIT (#1235): request a stream and hold the connection while the stream lane runs it;
         # a refusal leaves nothing queued and the classic path below answers.
         if stream_action == streaming_jit.SERVE_START and episode is not None:
-            with unreserve_on_error():
+            with ledger.releasing_on_error():
                 stream_started = streaming_jit.request_stream_start(
                     db, storage, slug, episode_id, relay=relay,
                     source=_jit_start_source(slug, podcast, ep_data, podcast_name))
             if stream_started:
                 if already_queued:
-                    note_uncounted()
+                    ledger.note_uncounted()
                 resp = _stream_hold_response(slug, episode_id, podcast, episode, ep_data)
                 if serves_own_audio and resp.status_code == 503:
                     original_response = _routes._local_original_response(slug, episode_id, requested_version)
@@ -1208,7 +1220,7 @@ def register_routes(app):
                 return resp
 
         live = None
-        with unreserve_on_error():
+        with ledger.releasing_on_error():
             # An own-audio play is user intent; acquire treats a stamp as manual, never over an existing one.
             if serves_own_audio:
                 _stamp_jit_play(slug, episode_id, episode)
@@ -1222,7 +1234,7 @@ def register_routes(app):
         started = False
         live_response = None
         try:
-            with unreserve_on_error():
+            with ledger.releasing_on_error():
                 started, reason = start_background_processing(
                     slug, episode_id, original_url, episode_title,
                     podcast_name, episode_description, episode_artwork_url,
@@ -1236,7 +1248,7 @@ def register_routes(app):
 
         if started:
             if already_queued:
-                note_uncounted()
+                ledger.note_uncounted()
             feed_logger.info(f"[{slug}:{episode_id}] Started background processing")
             if live_response is not None:
                 return live_response
@@ -1250,8 +1262,8 @@ def register_routes(app):
                 headers={'Retry-After': '30'}
             )
         elif reason == "already_processing":
-            release_request()
-            note_uncounted()
+            ledger.release()
+            ledger.note_uncounted()
             feed_logger.info(f"[{slug}:{episode_id}] Already processing")
             busy = Response(
                 "Episode is being processed",
@@ -1264,12 +1276,12 @@ def register_routes(app):
             # past the drainer's auto-process gate on a feed with auto-process off.
             # Never over an existing stamp: relabelling a person's reprocess as a
             # play request would let automatic policies act on their run.
-            with unreserve_on_error():
+            with ledger.releasing_on_error():
                 if not serves_own_audio:
                     _stamp_jit_play(slug, episode_id, episode)
                 enqueue_play()
             if already_queued:
-                note_uncounted()
+                ledger.note_uncounted()
             queue_position = status_service.get_queue_position(slug, episode_id)
             feed_logger.info(f"[{slug}:{episode_id}] Queue busy ({reason}), queued at position {queue_position}")
             busy = Response(
