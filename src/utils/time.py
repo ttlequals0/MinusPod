@@ -257,13 +257,7 @@ def shift_for_merged_cuts(original_time: float, merged: list[list[float]]) -> fl
 
 
 def unadjust_timestamp(processed_time, cuts, replacement_duration=0.0):
-    """Inverse of utils.time.adjust_timestamp: map a processed-timeline time to the original.
-
-    Values are seconds; cuts are in original-episode coordinates. A timestamp
-    inside a replacement beep has no original content and maps to the cut's
-    start. A span's own 'replacement_duration' (utils.time.merge_cut_spans) wins
-    over the `replacement_duration` argument, the fallback for legacy persisted
-    cuts without it."""
+    """Inverse of adjust_timestamp: a processed-timeline time as its original time; a point inside a beep maps to the cut start."""
     removed = 0.0
     replaced = 0.0
     for start, end, _n_spans, total_replacement in merge_cut_spans(

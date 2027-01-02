@@ -2101,10 +2101,7 @@ class EpisodeMixin:
                                     reprocess_requested_at: str = None,
                                     extra_columns: dict | None = None,
                                     keep_retry_state: bool = False) -> int:
-        """Set multiple episodes pending in one query; ``extra_columns`` are written alongside.
-
-        ``keep_retry_state`` leaves the retry count and the rate-limit stamp, for the retry of a failed episode.
-        """
+        """Set episodes pending in one query; ``keep_retry_state`` leaves the retry count and rate-limit stamp of a retried failure."""
         if not episode_ids:
             return 0
         conn = self.get_connection()

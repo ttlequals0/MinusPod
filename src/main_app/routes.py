@@ -1178,8 +1178,7 @@ def register_routes(app):
             feed_logger.info(f"[{slug}:{episode_id}] Matched feed filters, serving original: {episode_title}")
             return redirect(original_url, code=302)
 
-        # A device key that would start processing reserves a counted request first, so concurrent starts
-        # cannot pass the daily limit together. The row goes back when nothing was started or queued.
+        # A device key that would start processing reserves a counted request first, so concurrent starts cannot pass the limit.
         profile_id = getattr(g, 'feed_profile_id', None)
         already_queued = profile_id is not None and (
             status == EpisodeStatus.PENDING or db.get_episode_job_states([episode_id]).get((slug, episode_id)) is not None)

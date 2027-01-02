@@ -49,11 +49,7 @@ class ClientRequestMixin:
 
     def record_client_requests(self, profile_id: int, device_id: int | None, keys: list[tuple[int, str]],
                                source: str, *, counted: bool = True, limit: int | None = None) -> list[int] | None:
-        """One ledger row for each (podcast id, episode id); returns the new row ids.
-
-        An uncounted row is skipped while the profile has an open request for the episode. With `limit`, a
-        batch that would take the day's count past it writes nothing and returns None.
-        """
+        """One ledger row per (podcast id, episode id), returning the ids; None when `limit` would be passed, and an uncounted row is skipped while one is open."""
         if source not in SOURCES:
             raise ValueError('source must be prepare or audio')
         now = utc_now()

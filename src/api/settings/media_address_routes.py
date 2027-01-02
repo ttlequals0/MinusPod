@@ -96,11 +96,7 @@ def _head(url: str):
 @limiter.limit('10 per minute')
 @log_request
 def test_media_address():
-    """Fetch one public file through the media address and through the server address and compare status, type and length.
-
-    With feed authentication on, the request carries the feed key only while the key switch is on. The answer
-    holds a fixed result and the compared values, never a response body.
-    """
+    """Compare one public file fetched through the media address and the server address; the key goes along only while the switch is on."""
     db = get_database()
     state = media_address.media_address_state(db)
     if not state['value']:

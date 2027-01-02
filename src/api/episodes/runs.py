@@ -316,8 +316,7 @@ def enqueue_pending_episodes(db, podcast, episodes):
     slug = podcast['slug']
     for ep in episodes:
         try:
-            # Bulk work enqueues at base + fresh only: stamping a whole backlog with
-            # the manual boost starved JIT plays and single reprocesses for days.
+            # No manual boost in bulk: a boosted backlog starved JIT plays and single reprocesses.
             priority = compute_queue_priority(
                 podcast.get('queue_priority'), ep.get('published_at'), bulk=True)
             if is_youtube_feed(podcast):

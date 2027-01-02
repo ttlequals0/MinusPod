@@ -423,11 +423,7 @@ class ListeningMixin:
         return found
 
     def listening_backfill_original_positions(self, conn, episode_ids: list[int]) -> None:
-        """Store the original-audio position of every progress row saved on an episode's current cut, before its cut map goes.
-
-        Never raises: a failure is logged and the run goes on. Rows are not re-sequenced here, see
-        listening_version_changed.
-        """
+        """Store the original-audio position of progress rows on each episode's current cut before its cut map goes; never raises."""
         try:
             conn.create_function('minuspod_original_position', 2, _original_position)
             for chunk in _chunks(list(episode_ids)):

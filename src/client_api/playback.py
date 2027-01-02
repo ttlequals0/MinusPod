@@ -226,12 +226,8 @@ def _audio_fields(state: str, episode, podcast, base: str, flags, key) -> dict:
 
 def compute_playback(db, episodes: list[dict], *, profile_id: int, device: dict | None = None,
                      podcasts: dict | None = None, remaining: int | None = None) -> list[dict]:
-    """The playback object of each episode row, in order; the rows are episodes rows with has_been_processed.
+    """The playback object of each episode row in order, in a fixed number of queries; `remaining` is read lazily when unknown."""
 
-    The queries are the podcasts, job states, queue places, stream runs, asset flags and the settings
-    the admission check reads. None of them depends on the number of episodes. `remaining` is the profile's
-    requests left today when the caller knows it; it is read only for an audio_removed episode.
-    """
     if not episodes:
         return []
     podcasts = podcasts or db.get_podcast_rows_by_ids(sorted({e['podcast_id'] for e in episodes}))

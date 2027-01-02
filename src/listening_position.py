@@ -52,12 +52,7 @@ def keep_in_chapter(position: float, saved_start: float, starts: list[float]) ->
 
 
 def convert_progress(row: dict, current_version: int | None, context: tuple | None) -> dict:
-    """Convert one stored progress row to the current cut.
-
-    row: position_seconds, processed_version, original_position_seconds, audio, chapter_original_start.
-    context: (applied_cuts_json, chapters_json) of the current cut, or None when nothing is stored.
-    Returns positionSeconds, processedVersion, converted (the position is valid on the current cut) and approximate.
-    """
+    """Convert one stored progress row to the current cut; `context` is (applied_cuts_json, chapters_json) or None."""
     stored, version = row['position_seconds'], row['processed_version']
     publisher = row.get('audio') == 'publisher'
     original = row.get('original_position_seconds')
