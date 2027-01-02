@@ -323,6 +323,8 @@ DEMO_SETTINGS_EXCLUDE: frozenset[str] = RUN_STATE_SETTINGS | frozenset({
     'client_requests_per_day', 'client_retention_protect_days', 'client_device_can_add_show',
     'client_retention_protect_in_use', 'client_feedback_mode', 'client_poke_allowed_hosts',
     'client_poke_access_tokens',
+    # The demo serves its own files: no media address and no key switch
+    'media_base_url', 'media_send_feed_keys',
     # Pattern server consent, schedule and sync state
     'community_server_url', 'community_sync_frequency', 'community_sync_slot', 'community_consent',
     'community_instance_id',

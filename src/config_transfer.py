@@ -104,6 +104,8 @@ EXCLUDED_SETTINGS = RUN_STATE_SETTINGS | frozenset({
     'youtube_ytdlp_last_check_at', 'youtube_ytdlp_last_error',
     # the addresses a client reaches this instance on belong to this instance
     'client_addresses', 'client_poke_allowed_hosts', 'client_poke_access_tokens',
+    # the media address and the switch that sends it feed keys belong to this instance's delivery layer
+    'media_base_url', 'media_send_feed_keys',
     # proxy URL may embed credentials
     'youtube_proxy_url',
 })
@@ -220,7 +222,7 @@ FEED_COLUMNS = (
     'keep_original_audio_override', 'author', 'explicit',
     'audio_replacement_sound_override', 'audio_mp3_stream_copy_override',
     'audio_normalize_override', 'vad_gap_cut_speechless_override',
-    'stream_jit_override', 'stream_followup_override',
+    'stream_jit_override', 'stream_followup_override', 'media_address_override',
     'categories', 'p20_channel_json',
     *_YOUTUBE_COLUMN_ORDER,
 )
@@ -245,7 +247,7 @@ FEED_BOOL_COLUMNS = frozenset({
     'keep_original_audio_override',
     'audio_replacement_sound_override', 'audio_mp3_stream_copy_override',
     'audio_normalize_override', 'vad_gap_cut_speechless_override',
-    'stream_jit_override', 'stream_followup_override',
+    'stream_jit_override', 'stream_followup_override', 'media_address_override',
     *YOUTUBE_BOOL_COLUMNS,
 })
 
@@ -1638,7 +1640,7 @@ def _validated_feed_updates(db, podcast, payload, feed_type, *, confirmed_ceilin
                      'keep_original_audio_override', 'audio_replacement_sound_override',
                      'audio_mp3_stream_copy_override', 'audio_normalize_override',
                      'vad_gap_cut_speechless_override', 'stream_jit_override',
-                     'stream_followup_override'):
+                     'stream_followup_override', 'media_address_override'):
             value, error = feed_api._normalize_cue_bool_override(value, key)
             if error:
                 raise ConfigTransferError(error)

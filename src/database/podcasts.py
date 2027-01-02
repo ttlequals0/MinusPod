@@ -593,7 +593,7 @@ class PodcastMixin:
                 'retention_days_override', 'keep_original_audio_override',
                 'audio_replacement_sound_override', 'audio_mp3_stream_copy_override',
                 'audio_normalize_override', 'vad_gap_cut_speechless_override',
-                'stream_jit_override', 'stream_followup_override',
+                'stream_jit_override', 'stream_followup_override', 'media_address_override',
                 'p20_channel_json', 'author', 'explicit', 'categories',
                 'artwork_failure_state',
                 'youtube_source_kind', 'youtube_source_id', 'youtube_include_shorts',

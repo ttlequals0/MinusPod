@@ -174,6 +174,7 @@ TABLE_DDL['podcasts'] = """CREATE TABLE IF NOT EXISTS podcasts (
     vad_gap_cut_speechless_override INTEGER,
     stream_jit_override INTEGER,
     stream_followup_override INTEGER,
+    media_address_override INTEGER,
     max_episodes INTEGER,
     only_expose_processed_episodes INTEGER,
     require_manual_approval INTEGER,

@@ -774,6 +774,9 @@ paths:
                 streamFollowupOverride:
                   type: [boolean, 'null']
                   description: Whether a normal run follows a finished stream of this feed. null inherits the global streamFollowupEnabled setting, true queues the normal run and false keeps the streamed audio as the episode. A stream that fails, or whose audio does not fit the declared size, still gets the normal run.
+                mediaAddressOverride:
+                  type: [boolean, 'null']
+                  description: Override the media address for this feed; null inherits it, true moves this feed's file links to the media address when one is set, false keeps them on the feed address. Links that carry a feed key also need sendFeedKeys on the media address settings.
                 keepOriginalAudioOverride:
                   type:
                     - boolean
@@ -1597,6 +1600,9 @@ paths:
                 streamFollowupOverride:
                   type: [boolean, 'null']
                   description: Whether a normal run follows a finished stream of this feed. null inherits the global streamFollowupEnabled setting, true queues the normal run and false keeps the streamed audio as the episode. A stream that fails, or whose audio does not fit the declared size, still gets the normal run.
+                mediaAddressOverride:
+                  type: [boolean, 'null']
+                  description: Override the media address for this feed; null inherits it, true moves this feed's file links to the media address when one is set, false keeps them on the feed address. Links that carry a feed key also need sendFeedKeys on the media address settings.
                 keepOriginalAudioOverride:
                   type:
                     - boolean
@@ -13180,6 +13186,107 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
 
+  /settings/media-address:
+    get:
+      tags: [Settings]
+      summary: Get the media address
+      description: >-
+        The second address for episode file links (audio, transcript, chapters, chapter images, episode artwork and
+        the watermarked channel cover) and whether feed keys are sent to it. Unset links are on the feed address.
+      operationId: getMediaAddress
+      responses:
+        '200':
+          description: The media address with its source and the key switch
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MediaAddressSettings' }
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+    put:
+      tags: [Settings]
+      summary: Save the media address and the key switch
+      description: >-
+        Saves the address that file links use instead of the feed address, and whether feed keys are sent to it.
+        Feed URLs, item GUIDs and the show key never change. A blank or null `mediaAddress` clears it. The address
+        is validated like a client address: http or https with a host, https unless the host is on a loopback,
+        private, link-local or mesh VPN address or is a `.local` or single-label name, no credentials, query,
+        fragment or relative path segment, a trailing slash is removed, and when `MINUSPOD_URL_PREFIX` is set the
+        path must end with it. It applies on the next feed request, cached feeds included. While
+        `sendFeedKeys` is false, a feed whose links carry a feed key keeps its links on the feed address. Rejected
+        with 409 while the `MEDIA_BASE_URL` environment variable is set and the body has `mediaAddress`. Session
+        only: an API token gets 403. Limited to 30/hour.
+      operationId: updateMediaAddress
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                mediaAddress:
+                  type: [string, 'null']
+                  example: 'https://media.example.com'
+                sendFeedKeys: { type: boolean }
+      responses:
+        '200':
+          description: Saved; the effective state
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MediaAddressSettings' }
+        '400':
+          description: Neither field given, an address that does not validate, or sendFeedKeys not a boolean
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: Called with an API token, or missing CSRF token
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: The MEDIA_BASE_URL environment variable is set (code `media_address_from_env`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /settings/media-address/test:
+    post:
+      tags: [Settings]
+      summary: Test the media address
+      description: >-
+        Fetches one small public file of a recent episode (a transcript, else a chapters file) with HEAD through the
+        media address and through the feed address, and compares status, content type and length. With feed
+        authentication on, the request carries the feed key only while `sendFeedKeys` is true. Both requests pass the
+        outbound address checks. The answer holds a fixed result and the compared values, never a response body.
+        Limited to 10/minute.
+      operationId: testMediaAddress
+      responses:
+        '200':
+          description: The result
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MediaAddressTestResult' }
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
   /settings/retention:
     get:
       tags:
@@ -21659,6 +21766,9 @@ components:
         streamFollowupOverride:
           type: [boolean, 'null']
           description: Whether a normal run follows a finished stream of this feed. null inherits the global streamFollowupEnabled setting, true queues the normal run and false keeps the streamed audio as the episode. A stream that fails, or whose audio does not fit the declared size, still gets the normal run.
+        mediaAddressOverride:
+          type: [boolean, 'null']
+          description: Override the media address for this feed; null inherits it, true moves this feed's file links to the media address when one is set, false keeps them on the feed address. Links that carry a feed key also need sendFeedKeys on the media address settings.
         keepOriginalAudioOverride:
           type:
             - boolean
@@ -23878,6 +23988,50 @@ components:
           type: string
           enum: [env, saved, app, default]
           description: '`env` is the BASE_URL environment variable (wins), `saved` the address saved in the app, `app` the MINUSPOD_APP_BASE_URL an app launcher supplies when none is saved, `default` none of these'
+
+    MediaAddressSettings:
+      type: object
+      required: [mediaAddress, sendFeedKeys]
+      properties:
+        mediaAddress:
+          type: object
+          required: [value, source]
+          properties:
+            value: { type: [string, 'null'], example: 'https://media.example.com' }
+            source:
+              type: string
+              enum: [env, saved, none]
+              description: '`env` is the MEDIA_BASE_URL environment variable (wins, and its value is null when it does not validate), `saved` an address saved in the app, `none` no address'
+        sendFeedKeys:
+          type: boolean
+          description: Whether links that carry a feed key may use the media address. Off by default.
+
+    MediaAddressTestResult:
+      type: object
+      required: [result]
+      properties:
+        result:
+          type: string
+          enum: [ok, mismatch, unreachable, no_file, not_set]
+          description: '`no_file` means no recent episode has a transcript or chapters file to compare; `not_set` means no media address is set'
+        unreachable:
+          type: string
+          enum: [media, server]
+          description: Which address did not answer; present with `unreachable`
+        differs:
+          type: array
+          items: { type: string, enum: [status, type, length] }
+          description: Which compared values differ; present with `ok` (empty) and `mismatch`
+        media: { $ref: '#/components/schemas/MediaAddressProbe' }
+        server: { $ref: '#/components/schemas/MediaAddressProbe' }
+
+    MediaAddressProbe:
+      type: object
+      required: [status, type, length]
+      properties:
+        status: { type: integer }
+        type: { type: string, description: Content type without parameters, lowercase }
+        length: { type: [string, 'null'], description: The Content-Length header as sent }
 
     ProviderStatus:
       type: object
