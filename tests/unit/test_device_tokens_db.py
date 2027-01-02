@@ -303,3 +303,29 @@ def test_the_column_is_added_to_an_existing_database_without_touching_its_rows(t
     assert row['feed_key_secret_enc'] is None and row['token_hash'] == hash_device_token(issued['token'])
     assert upgraded.verify_device_feed_key(issued['feed_key']) is not None
     Database._instance = None  # type: ignore[attr-defined]
+
+
+def test_the_settings_revert_keeps_the_encryption_salt_that_device_ciphertext_depends_on(db, owner, keyed):
+    from tests.conftest import _settings_snapshot, revert_leaked_settings
+    db.clear_setting('provider_crypto_salt')
+    secrets_crypto.reset_cache()
+    before = _settings_snapshot(db)
+    issued = _issue(db, owner)
+    revert_leaked_settings(db, before, _settings_snapshot(db))
+    secrets_crypto.reset_cache()
+    assert db.get_setting('provider_crypto_salt')
+    assert db.device_feed_key(issued['id']) == issued['feed_key']
+
+
+def test_pairing_without_the_salt_row_but_with_ciphertext_stores_no_secret(db, owner, keyed, caplog):
+    first = _issue(db, owner, 'dev-1')
+    db.clear_setting('provider_crypto_salt')
+    secrets_crypto.reset_cache()
+    second = _issue(db, owner, 'dev-2')
+    row = db.get_connection().execute(
+        "SELECT feed_key_secret_enc FROM device_tokens WHERE device_id = 'dev-2'").fetchone()
+    assert row[0] is None
+    assert db.device_feed_key(second['id']) is None
+    assert db.verify_device_feed_key(second['feed_key']) is not None
+    assert db.device_feed_key(first['id']) is None
+    assert second['feed_key'].split('.')[1] not in caplog.text

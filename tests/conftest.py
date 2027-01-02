@@ -266,6 +266,19 @@ def _settings_snapshot(db):
     return {row['key']: (row['value'], bool(row['is_default'])) for row in rows}
 
 
+# Lazily created key material: device_tokens ciphertext outlives a reverted salt row.
+_KEPT_SETTING_KEYS = frozenset({'provider_crypto_salt'})
+
+
+def revert_leaked_settings(db, before, after):
+    """Put the settings table from `after` back to the `before` snapshot, except key material."""
+    for key, (value, is_default) in before.items():
+        if key not in _KEPT_SETTING_KEYS and after.get(key) != (value, is_default):
+            db.set_setting(key, value, is_default)
+    for key in after.keys() - before.keys() - _KEPT_SETTING_KEYS:
+        db.clear_setting(key)
+
+
 @pytest.fixture(autouse=True)
 def _undo_leaked_settings():
     """Revert setting writes a test leaves behind: tests share one database,
@@ -282,11 +295,7 @@ def _undo_leaked_settings():
         after = _settings_snapshot(db)
     except Exception:
         return
-    for key, (value, is_default) in before.items():
-        if after.get(key) != (value, is_default):
-            db.set_setting(key, value, is_default)
-    for key in after.keys() - before.keys():
-        db.clear_setting(key)
+    revert_leaked_settings(db, before, after)
     clear_settings_cache()
 
 
