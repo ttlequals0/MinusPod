@@ -183,6 +183,7 @@ def _normalize_feed_user_agent_override(value):
 
 
 _TITLE_OVERRIDE_MAX = 500
+FOLLOWERS_NONE = 'none'  # the one ?followers= value: feeds nobody follows
 _DESCRIPTION_OVERRIDE_MAX = 10000
 # C0 control characters that XML 1.0 forbids even when escaped (everything
 # below 0x20 except tab/LF/CR), plus DEL. Left in a title they make the served
@@ -1278,7 +1279,7 @@ def list_feeds():
         return error_response("sortDir must be 'asc' or 'desc'", 400)
 
     followers = request.args.get('followers')
-    if followers not in (None, 'none'):
+    if followers not in (None, FOLLOWERS_NONE):
         return error_response("followers must be 'none'", 400)
 
     def whole_list():
