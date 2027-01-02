@@ -745,7 +745,7 @@ def test_a_500_day_statistics_sync_takes_a_handful_of_statements(db, monkeypatch
     monkeypatch.setattr(db, 'transaction', counted)
     days = [day(date=f'2026-{1 + n // 28:02d}-{1 + n % 28:02d}', listened=n + 1) for n in range(500)]
     sync(db, 'device-a', statistics=stats(0, *days))
-    assert 0 < len(calls) < 20
+    assert 0 < len(calls) < 25
     assert plain_row_count(db, 'listening_statistics') == 500
 
 

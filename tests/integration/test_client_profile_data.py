@@ -165,7 +165,7 @@ def seed_sessions(db, profile_id):
     with db.transaction(immediate=True) as conn:
         db.listening_roll_up(conn, [r['session_id'] for r in oldest], profile_id=profile_id)
     db.get_connection().execute(
-        "INSERT INTO listening_wraps (profile_id, year, version, body, announced) VALUES (?, 2026, 1, '{}', 1)",
+        "INSERT OR REPLACE INTO listening_wraps (profile_id, year, version, body, announced) VALUES (?, 2026, 1, '{}', 1)",
         (profile_id,))
     db.get_connection().commit()
 

@@ -515,6 +515,7 @@ def sync(db, req: dict, now_ms: int, *, profile_id: int) -> dict:
                                       profile_id=profile_id, device_id=device_id)
         if shared is not None:
             db.listening_apply_items(conn, shared_fit, planned=True, profile_id=profile_id)
+        db.listening_announce_wrap(conn, profile_id, now_ms)
         top = db.listening_seq(conn)
         since, paging = _cursor(req['since'])
         items_cursor, items_paging = _cursor(shared['cursor']) if shared is not None else (0, False)

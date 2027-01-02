@@ -2,10 +2,12 @@
 import calendar
 import json
 import sqlite3
+from datetime import datetime, timezone
 from itertools import chain
 
 from database.listening import CHUNK, _chunks, _pairs_sql
-from listening_time import mask_days
+from database.settings import instance_zone
+from listening_time import mask_days, resolve_today
 from utils.source_guid import show_key
 
 COUNTS = ('listened_ms', 'saved_by_speed_ms', 'saved_by_trimming_ms', 'skipped_ms', 'saved_by_ad_cuts_ms',
@@ -238,3 +240,34 @@ class ListeningStatsMixin:
                 "ON CONFLICT(profile_id, year) DO UPDATE SET version = excluded.version, body = excluded.body",
                 (profile_id, year, version, json.dumps(body)))
         return body
+
+    def listening_add_rollups(self, conn, rows: list[dict], *, profile_id: int, import_id: str) -> int:
+        """Store the monthly rows of one import, replacing that import's earlier rows, and bump the statistics version."""
+        columns = ('show_title', *COUNTS, 'days_mask')
+        conn.executemany(
+            f"INSERT INTO listening_rollups (profile_id, show_key, month, import_id, {', '.join(columns)}) "  # noqa: S608
+            f"VALUES (?, ?, ?, ?, {', '.join('?' * len(columns))}) "
+            "ON CONFLICT(profile_id, show_key, month, import_id) DO UPDATE SET "
+            + ', '.join(f'{c} = excluded.{c}' for c in columns),
+            [(profile_id, r['show_key'], r['month'], import_id, *(r.get(c, 0 if c != 'show_title' else None) for c in columns))
+             for r in rows])
+        self.listening_touch_statistics(conn, profile_id=profile_id)
+        return len(rows)
+
+    def listening_announce_wrap(self, conn, profile_id: int, now_ms: int) -> int | None:
+        """Send wrap_ready once for the year that just ended in the listener's zone, if they listened in it; the year or None."""
+        now = datetime.fromtimestamp(now_ms / 1000, tz=timezone.utc)
+        year = resolve_today(None, self.latest_session_offset(conn, profile_id), instance_zone(self), now).year - 1
+        first, last = f'{year}-01-01', f'{year}-12-31'
+        ready = conn.execute(
+            "SELECT NOT COALESCE((SELECT announced FROM listening_wraps WHERE profile_id = ?1 AND year = ?2), 0) AND ("
+            "EXISTS(SELECT 1 FROM listening_session_parts WHERE profile_id = ?1 AND day BETWEEN ?3 AND ?4) OR "
+            "EXISTS(SELECT 1 FROM listening_rollups WHERE profile_id = ?1 AND month BETWEEN ?5 AND ?6) OR "
+            "EXISTS(SELECT 1 FROM listening_statistics WHERE profile_id = ?1 AND day BETWEEN ?3 AND ?4))",
+            (profile_id, year, first, last, first[:7], last[:7])).fetchone()[0]
+        if not ready:
+            return None
+        conn.execute("INSERT INTO listening_wraps (profile_id, year, announced) VALUES (?, ?, 1) "
+                     "ON CONFLICT(profile_id, year) DO UPDATE SET announced = 1", (profile_id, year))
+        self.record_client_event('wrap_ready', profile_id=profile_id, year=year, conn=conn)
+        return year
