@@ -225,11 +225,7 @@ DEVICE_ADDED_FEED = {'device_added': 1}
 
 
 def feed_trust(podcast: dict | None = None) -> URLTrust:
-    """SSRF tier for feed URLs: strict by default, MINUSPOD_ALLOW_PRIVATE_FEED_HOSTS opens all,
-    MINUSPOD_PRIVATE_FEED_HOSTS only the listed hosts and ranges.
-
-    A feed row marked device_added always gets the strict tier: the operator's allowance is for the administrator's own feeds.
-    """
+    """SSRF tier for feed URLs: strict by default, widened by the private-feed-host settings, but never for a device_added row."""
     if podcast and podcast.get('device_added'):
         return URLTrust.FEED_CONTENT
     opt_in = os.environ.get('MINUSPOD_ALLOW_PRIVATE_FEED_HOSTS', '').strip().lower()
@@ -423,9 +419,19 @@ def call_within_deadline(call, deadline: float, url: str = ''):
     return _call_within_deadline(lambda _timeout: _Returned(call()), 0.0, deadline, host=_host_key(url)).value
 
 
-def _send(session, owned: bool, stream: bool, timeout: float, deadline: float | None, call, url: str = ''):
+def _preflight(url: str, trust: URLTrust, deadline: float | None):
+    """Check the address now, or with a deadline return the check for _send to run under it (resolving the host can stall)."""
+    if deadline is None:
+        _validate_for_tier(url, trust)
+        return None
+    return lambda: call_within_deadline(lambda: _validate_for_tier(url, trust), deadline, url)
+
+
+def _send(session, owned: bool, stream: bool, timeout: float, deadline: float | None, call, url: str = '', check=None):
     """Run the request; an owned session is closed here unless a stream succeeded, or by the worker when it was abandoned."""
     try:
+        if check is not None:
+            check()
         response = _call_within_deadline(call, timeout, deadline, session.close if owned else None, _host_key(url))
     except _WorkerAbandoned:
         raise
@@ -463,12 +469,12 @@ def safe_get(
     ``read_response_capped`` on the returned response to enforce size.
     """
     # Pre-flight verdict only; PinnedHTTPAdapter re-validates at connect time.
-    _validate_for_tier(url, trust)
+    check = _preflight(url, trust, deadline)
     session = _RevalidatingSession(trust, max_redirects)
     headers = merge_headers(headers, custom_headers)
     return _send(session, True, stream, timeout, deadline,
                  _track_sensitive(lambda t: session.get(
-                     url, timeout=t, stream=stream, headers=headers, proxies=proxies), custom_headers or ()), url)
+                     url, timeout=t, stream=stream, headers=headers, proxies=proxies), custom_headers or ()), url, check)
 
 
 def get_feed_content_with_agents(url: str, agents: list[str], accept: str, *,
@@ -531,10 +537,10 @@ def safe_head(
     deadline: float | None = None,
 ) -> requests.Response:
     """HEAD ``url`` via a session that revalidates every redirect hop; ``deadline`` as in ``safe_get``."""
-    _validate_for_tier(url, trust)
+    check = _preflight(url, trust, deadline)
     session = _RevalidatingSession(trust, max_redirects)
     return _send(session, True, False, timeout, deadline,
-                 lambda t: session.head(url, timeout=t, headers=headers, allow_redirects=True), url)
+                 lambda t: session.head(url, timeout=t, headers=headers, allow_redirects=True), url, check)
 
 
 def safe_request(
@@ -556,7 +562,7 @@ def safe_request(
     """Send ``method`` to ``url`` with per-hop revalidation as in ``safe_get``; raises ``SSRFError`` on rejected URLs.
 
     A caller-supplied ``session`` is reused and never closed; with ``stream=True`` the caller closes the response."""
-    _validate_for_tier(url, trust)
+    check = _preflight(url, trust, deadline)
     owned = session is None
     if not owned and deadline is not None:
         # An abandoned worker would keep using a session the caller goes on to reuse.
@@ -569,7 +575,7 @@ def safe_request(
     headers = merge_headers(headers, custom_headers)
     return _send(session, owned, stream, timeout, deadline, _track_sensitive(lambda t: session.request(
         method, url, timeout=t, data=data, json=json, files=files, headers=headers, stream=stream),
-        custom_headers or ()), url)
+        custom_headers or ()), url, check)
 
 
 def safe_post(url: str, trust: URLTrust, *, max_redirects: int = HTTP_MAX_REDIRECTS_API,

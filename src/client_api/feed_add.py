@@ -3,8 +3,7 @@ import logging
 import sqlite3
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
-from concurrent.futures import TimeoutError as FutureTimeout
+from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
@@ -17,6 +16,7 @@ from config import PROCESSING_MODE_COLUMN_UPDATES, PROCESSING_MODE_STANDARD, is_
 from database.client_settings import client_bool_setting
 from database.follows import ROUTE_DIRECT, ROUTE_MINUSPOD
 from database.podcasts import BUILTIN_FEED_SLUGS
+from main_app.feeds import invalidate_feed_cache, refresh_single_feed
 from rss_parser import RSSParser
 from utils.http import log_ssrf_failure, safe_url_for_log
 from utils.publisher_data import MAX_URL_LENGTH
@@ -28,14 +28,18 @@ from utils.validation import is_valid_slug
 logger = logging.getLogger('podcast.client')
 
 FETCH_TIMEOUT_S = 15
-# Feeds fetched at once across all match requests, how many of those one match may hold, the time one of them may take,
-# and the time one request may take. A follow that adds a feed has slots of its own, so matches cannot starve it.
+# Match fetch slots: shared across matches, held per match, and the item and request time limits.
+# Follows have slots of their own so matches cannot starve them.
 MATCH_WORKERS = 8
 MATCH_PROFILE_SLOTS = 3
 FOLLOW_SLOTS = 4
 MATCH_ITEM_SECONDS = 20
 MATCH_CEILING_SECONDS = 60
+# A lease outlasts the worst case by this much, so a crashed worker's lease lapses soon after.
+MATCH_LEASE_MARGIN_SECONDS = 10
 _match_slots = threading.BoundedSemaphore(MATCH_WORKERS)
+_profile_slots_by_id: dict[tuple[int, int], threading.BoundedSemaphore] = {}
+_profile_slots_lock = threading.Lock()
 _follow_slots = threading.BoundedSemaphore(FOLLOW_SLOTS)
 
 # Fixed error categories: what a device is told about a failed add, never a fetched body or an address.
@@ -189,8 +193,6 @@ def create_feed(db, fetched: FetchedFeed, requested: str | None) -> tuple[dict, 
             continue
     else:
         raise FeedAddError(INTERNAL)
-    # Inline: main_app imports the client blueprint, whose modules import this one.
-    from main_app.feeds import invalidate_feed_cache
     invalidate_feed_cache()
     start_refresh(slug)
     webhook_service.fire_feed_library_event(
@@ -201,59 +203,98 @@ def create_feed(db, fetched: FetchedFeed, requested: str | None) -> tuple[dict, 
 
 def start_refresh(slug: str) -> None:
     """Load the new feed's episodes in the background, so the request that added it returns at once."""
-    from main_app.feeds import refresh_single_feed
     threading.Thread(target=run_context.run_in_worker_thread(refresh_single_feed), args=(slug,), daemon=True).start()
 
 
-def fetch_many(parser: RSSParser, urls: list[str]) -> dict[str, FetchedFeed | FeedAddError]:
-    """Fetch checked addresses for one profile's match; an address not done in time or by the ceiling answers a retryable timeout.
+class _Slots:
+    """The slots one fetch holds, given back once: by the thread that ends the fetch, never before it has really ended."""
 
-    A fetch needs a slot of the match's own and a shared one, and its address check and fetch end within MATCH_ITEM_SECONDS
-    and before the ceiling. The call returns only when every worker has ended, so the caller's lease covers all slot use.
+    def __init__(self, mine: threading.BoundedSemaphore):
+        self._mine = mine
+        self._lock = threading.Lock()
+        self._held: list[threading.BoundedSemaphore] = []
+
+    def acquire(self, ceiling: float) -> bool:
+        for slot in (self._mine, _match_slots):
+            if not slot.acquire(timeout=max(ceiling - time.monotonic(), 0)):
+                self.release()
+                return False
+            with self._lock:
+                self._held.append(slot)
+        return True
+
+    def release(self) -> None:
+        with self._lock:
+            held, self._held = self._held, []
+        for slot in reversed(held):
+            slot.release()
+
+
+def _profile_slots(profile_id: int) -> threading.BoundedSemaphore:
+    """The profile's own slots, shared by its overlapping matches so a stalled fetch of one still counts against the next."""
+    with _profile_slots_lock:
+        return _profile_slots_by_id.setdefault((profile_id, MATCH_PROFILE_SLOTS), threading.BoundedSemaphore(MATCH_PROFILE_SLOTS))
+
+
+def match_worst_case_seconds() -> float:
+    """The longest a match waits for its fetches: the ceiling plus one item timeout."""
+    return MATCH_CEILING_SECONDS + MATCH_ITEM_SECONDS
+
+
+def match_lease_seconds() -> float:
+    """How long a profile's match lease lasts, longer than the worst case so only a crashed worker's lease lapses."""
+    return match_worst_case_seconds() + MATCH_LEASE_MARGIN_SECONDS
+
+
+def fetch_many(parser: RSSParser, urls: list[str], profile_id: int) -> dict[str, FetchedFeed | FeedAddError]:
+    """Fetch checked addresses for one profile's match; an address not done by its deadline answers a retryable timeout.
+
+    Each item's whole job (address check, fetch, parse) runs under one deadline that is never after the ceiling, and the
+    wait here ends by ceiling plus one item timeout. A resolver that cannot be interrupted leaves an abandoned thread that
+    keeps its slots until it really ends, so stalled lookups cost capacity for at most the resolver's own timeout.
     """
-    results: dict[str, FetchedFeed | FeedAddError] = {}
     ceiling = time.monotonic() + MATCH_CEILING_SECONDS
-    mine = threading.BoundedSemaphore(MATCH_PROFILE_SLOTS)
+    mine = _profile_slots(profile_id)
     app = current_app._get_current_object()
     pool = ThreadPoolExecutor(max_workers=MATCH_WORKERS, thread_name_prefix='client-match')
-    futures = {url: pool.submit(_fetch_quietly, app, parser, url, mine, ceiling) for url in urls}
+    futures = {url: pool.submit(_fetch_quietly, app, parser, url, _Slots(mine), ceiling) for url in urls}
+    wait(list(futures.values()), timeout=max(ceiling + MATCH_ITEM_SECONDS - time.monotonic(), 0))
+    results: dict[str, FetchedFeed | FeedAddError] = {}
     for url, future in futures.items():
-        try:
-            results[url] = future.result(timeout=max(min(MATCH_ITEM_SECONDS, ceiling - time.monotonic()), 0) + 1)
-        except FutureTimeout:
-            future.cancel()
-            results[url] = FeedAddError(TIMEOUT)
-    pool.shutdown(wait=True, cancel_futures=True)
+        results[url] = future.result() if future.done() and not future.cancelled() else FeedAddError(TIMEOUT)
+        future.cancel()
+    pool.shutdown(wait=False, cancel_futures=True)
     return results
 
 
-def _fetch_quietly(app, parser: RSSParser, url: str, mine: threading.BoundedSemaphore, ceiling: float):
-    """Fetch one address once both slots are free, under a hard deadline; no slots before the ceiling means no fetch."""
-    if not mine.acquire(timeout=max(ceiling - time.monotonic(), 0)):
+def _fetch_quietly(app, parser: RSSParser, url: str, slots: _Slots, ceiling: float):
+    """Fetch one address once both slots are free; the fetch thread gives the slots back when it really ends."""
+    if not slots.acquire(ceiling):
         return FeedAddError(TIMEOUT)
-    try:
-        if not _match_slots.acquire(timeout=max(ceiling - time.monotonic(), 0)):
-            return FeedAddError(TIMEOUT)
+    deadline = min(time.monotonic() + MATCH_ITEM_SECONDS, ceiling)
+    begun = threading.Event()
+
+    def job():
+        begun.set()
         try:
-            # One deadline for the item, fixed before any DNS work; the address check and the fetch both end by it.
-            deadline = min(time.monotonic() + MATCH_ITEM_SECONDS, ceiling)
-            checked = call_within_deadline(lambda: check_feed_url(url), deadline, url)
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                return FeedAddError(TIMEOUT)
             with app.app_context():
-                return fetch_feed(parser, checked, remaining)
-        except ResponseDeadlineError:
-            return FeedAddError(TIMEOUT)
+                return fetch_feed(parser, check_feed_url(url), max(deadline - time.monotonic(), 0.001))
         except FeedAddError as exc:
             return exc
+        except ResponseDeadlineError:
+            return FeedAddError(TIMEOUT)
         except Exception as exc:
             logger.warning("Unexpected %s while fetching a feed for a client", type(exc).__name__)
             return FeedAddError(INTERNAL)
         finally:
-            _match_slots.release()
-    finally:
-        mine.release()
+            slots.release()
+
+    try:
+        return call_within_deadline(job, deadline, url)
+    except ResponseDeadlineError:
+        if not begun.is_set():
+            slots.release()
+        return FeedAddError(TIMEOUT)
 
 
 def fetch_for_follow(parser: RSSParser, url: str) -> FetchedFeed:

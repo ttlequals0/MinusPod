@@ -656,7 +656,7 @@ def test_stalled_fetches_never_exceed_the_bound_and_every_slot_is_free_soon_afte
 
     def match(tag):
         with app.app_context():
-            outcomes.append(feed_add.fetch_many(None, [f'https://{tag}-{n}.example.com/f.xml' for n in range(20)]))
+            outcomes.append(feed_add.fetch_many(None, [f'https://{tag}-{n}.example.com/f.xml' for n in range(20)], ord(tag)))
 
     threads = [threading.Thread(target=match, args=(t,)) for t in ('a', 'b', 'c')]
     for t in threads:
@@ -698,12 +698,13 @@ def test_a_second_concurrent_match_of_one_profile_is_429_and_another_profile_is_
     assert _post_match(device(), slow[:1]).status_code == 200
 
 
-def test_every_match_slot_is_free_after_the_ceiling(client, db, device, web, monkeypatch):
+def test_every_match_slot_is_free_once_the_abandoned_fetches_have_really_ended(client, db, device, web, monkeypatch):
     monkeypatch.setattr(feed_add, 'MATCH_CEILING_SECONDS', 0.4)
     monkeypatch.setattr(feed_add, 'MATCH_ITEM_SECONDS', 0.3)
     web.delay = 1.5
     response = _post_match(device(), [f'https://stuck-{n}.example.com/f.xml' for n in range(10)])
     assert response.status_code == 200
+    time.sleep(web.delay + 0.3)
     assert feed_add._match_slots._value == feed_add.MATCH_WORKERS
 
 
@@ -719,7 +720,7 @@ def test_a_plain_follow_is_not_starved_by_matches(client, db, device, web):
             feed_add._match_slots.release()
 
 
-def test_a_stalled_address_check_times_out_and_frees_its_slot_within_one_item_timeout(monkeypatch):
+def test_a_stalled_address_check_answers_timeout_at_the_deadline_and_frees_its_slot_when_it_ends(monkeypatch):
     monkeypatch.setattr(feed_add, 'MATCH_ITEM_SECONDS', 0.3)
     monkeypatch.setattr(feed_add, 'MATCH_CEILING_SECONDS', 0.6)
     monkeypatch.setattr(feed_add, 'check_feed_url', lambda url: time.sleep(1) or url)
@@ -727,11 +728,11 @@ def test_a_stalled_address_check_times_out_and_frees_its_slot_within_one_item_ti
     monkeypatch.setattr(feed_add, 'fetch_feed', lambda parser, url, deadline_seconds=None: fetched.append(url))
     started = time.monotonic()
     with app.app_context():
-        results = feed_add.fetch_many(None, [f'https://stall-{n}.example.com/f.xml' for n in range(6)])
+        results = feed_add.fetch_many(None, [f'https://stall-{n}.example.com/f.xml' for n in range(6)], 1)
     assert time.monotonic() - started < feed_add.MATCH_CEILING_SECONDS + feed_add.MATCH_ITEM_SECONDS
     assert {r.category for r in results.values()} == {'timeout'} and fetched == []
-    assert feed_add._match_slots._value == feed_add.MATCH_WORKERS
     time.sleep(1.2)
+    assert feed_add._match_slots._value == feed_add.MATCH_WORKERS
 
 
 def test_a_second_match_of_a_profile_is_refused_until_the_first_matchs_workers_have_ended(client, db, device, web, monkeypatch):
@@ -746,12 +747,54 @@ def test_a_second_match_of_a_profile_is_refused_until_the_first_matchs_workers_h
     deadline = time.monotonic() + 5
     while not web.fetched and time.monotonic() < deadline:
         time.sleep(0.02)
-    time.sleep(0.4)
+    time.sleep(0.1)
     assert _post_match(device(), [url]).status_code == 429
     holder.join(10)
+    time.sleep(1.0)
     assert results[0].status_code == 200
     web.delay = 0.0
     assert _post_match(device(), [url]).status_code == 200
+
+
+def test_the_worker_wait_is_bounded_and_the_lease_outlasts_it_and_is_released_when_workers_end(client, db, device, web, monkeypatch):
+    monkeypatch.setattr(feed_add, 'MATCH_ITEM_SECONDS', 0.4)
+    monkeypatch.setattr(feed_add, 'MATCH_CEILING_SECONDS', 0.6)
+    assert feed_add.match_lease_seconds() > feed_add.MATCH_CEILING_SECONDS + feed_add.MATCH_ITEM_SECONDS + 1 - 1e-9
+    seen = []
+    real = type(db).claim_match_lease
+    monkeypatch.setattr(type(db), 'claim_match_lease', lambda self, pid, seconds: seen.append(seconds) or real(self, pid, seconds))
+    monkeypatch.setattr(feed_add, 'check_feed_url', lambda url: time.sleep(1.5) or url)
+    started = time.monotonic()
+    response = _post_match(device(), [f'https://bound-{n}.example.com/f.xml' for n in range(4)])
+    assert response.status_code == 200 and time.monotonic() - started < feed_add.MATCH_CEILING_SECONDS + feed_add.MATCH_ITEM_SECONDS + 1
+    assert seen and seen[0] >= feed_add.MATCH_CEILING_SECONDS + feed_add.MATCH_ITEM_SECONDS + 1
+    owner = db.first_profile_id()
+    assert db.get_connection().execute("SELECT match_lease_until FROM profiles WHERE id = ?", (owner,)).fetchone()[0] is None
+    time.sleep(1.7)
+
+
+def test_a_stalled_lookup_keeps_its_slots_until_it_really_ends_and_one_profile_never_exceeds_its_bound(monkeypatch):
+    monkeypatch.setattr(feed_add, 'MATCH_ITEM_SECONDS', 0.2)
+    monkeypatch.setattr(feed_add, 'MATCH_CEILING_SECONDS', 0.3)
+    running, peak, lock = [0], [0], threading.Lock()
+
+    def lookup(url):
+        with lock:
+            running[0] += 1
+            peak[0] = max(peak[0], running[0])
+        time.sleep(1.0)
+        with lock:
+            running[0] -= 1
+        raise feed_add.FeedAddError(feed_add.TIMEOUT)
+
+    monkeypatch.setattr(feed_add, 'check_feed_url', lookup)
+    with app.app_context():
+        first = feed_add.fetch_many(None, [f'https://a-{n}.example.com/f.xml' for n in range(6)], 99)
+        second = feed_add.fetch_many(None, [f'https://b-{n}.example.com/f.xml' for n in range(6)], 99)
+    assert {r.category for r in (*first.values(), *second.values())} == {'timeout'}
+    assert peak[0] <= feed_add.MATCH_PROFILE_SLOTS
+    time.sleep(1.2)
+    assert running[0] == 0 and feed_add._match_slots._value == feed_add.MATCH_WORKERS
 
 
 def _allowance(db, profile_id):

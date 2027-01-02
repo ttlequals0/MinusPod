@@ -12,7 +12,7 @@ from client_api.episodes import paging
 from client_api.binding import bind_after_fetch, lookup_before_fetch
 from client_api.feed_add import (
     CATEGORY_TEXT, DAILY_LIMIT, INTERNAL, INVALID_URL, FeedAddError, FetchedFeed, check_feed_url, create_feed, default_route,
-    MATCH_CEILING_SECONDS, fetch_for_follow, fetch_many, route_for_feed,
+    fetch_for_follow, fetch_many, match_lease_seconds, route_for_feed,
 )
 from client_api.limits import library_limit
 from client_api.playback import client_episodes, device_feed_key, resolve_show_key, show_key
@@ -30,8 +30,6 @@ from utils.source_guid import address_is_public, listed_public_hosts
 logger = logging.getLogger('podcast.client')
 MAX_MATCH_SHOWS = 500
 MATCH_RETRY_SECONDS = 5
-# A match lease outlasts the request's ceiling by this much, so a crashed worker's lease lapses soon after.
-MATCH_LEASE_MARGIN_SECONDS = 10
 # One lock for "look the key up, then create the feed", so two addresses of one show end as one feed.
 _create_lock = threading.Lock()
 
@@ -245,7 +243,7 @@ def match_library():
     shows = body.get('shows') if body else None
     if not isinstance(shows, list) or len(shows) > MAX_MATCH_SHOWS:
         return client_error(f'shows must be a list of at most {MAX_MATCH_SHOWS}', 400)
-    lease = db.claim_match_lease(profile_id, MATCH_CEILING_SECONDS + MATCH_LEASE_MARGIN_SECONDS)
+    lease = db.claim_match_lease(profile_id, match_lease_seconds())
     if lease is None:
         return retry_after_response('A match of this profile is already running; try again shortly', MATCH_RETRY_SECONDS, 429,
                                     in_body=True, extra={'pollAfter': MATCH_RETRY_SECONDS})
@@ -273,7 +271,7 @@ def _match(db, profile_id: int, shows: list):
                 reservations[index] = reservation
             else:
                 refused[index] = DAILY_LIMIT
-    fetched = fetch_many(RSSParser(), list(dict.fromkeys(items[i][0] for i in reservations)))
+    fetched = fetch_many(RSSParser(), list(dict.fromkeys(items[i][0] for i in reservations)), profile_id)
     results, podcasts, follows, shown_refused = [], {}, {}, set()
     for index, (url, client_key, usable) in enumerate(items):
         if not usable:

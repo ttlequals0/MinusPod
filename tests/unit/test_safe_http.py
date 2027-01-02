@@ -455,3 +455,15 @@ def test_custom_headers_refuse_a_plain_session():
     with pytest.raises(ValueError, match='custom_headers'):
         safe_post('http://127.0.0.1:1/', URLTrust.OPERATOR_CONFIGURED, session=MagicMock(),
                   custom_headers={'X-Key': 'v'})
+
+
+def test_a_stalled_resolution_in_the_preflight_ends_at_the_deadline_when_one_is_given(monkeypatch):
+    import time
+    from utils import safe_http
+    monkeypatch.setattr(safe_http, '_validate_for_tier', lambda url, trust, private_hosts=None: time.sleep(1.0))
+    started = time.monotonic()
+    for call in (safe_http.safe_get, safe_http.safe_head):
+        with pytest.raises(safe_http.ResponseDeadlineError):
+            call('https://stall.example.com/f.xml', safe_http.URLTrust.FEED_CONTENT, deadline=time.monotonic() + 0.2)
+    assert time.monotonic() - started < 0.8
+    time.sleep(1.0)
