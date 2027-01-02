@@ -569,6 +569,7 @@ def _record_download(slug, episode_id):
             slug, episode_id, client_ip(),
             (request.user_agent.string or '')[:200],
             subscriber_key_id=getattr(g, 'subscriber_key_id', None),
+            device_id=(getattr(g, 'feed_device', None) or {}).get('id'),
             request_line=line, request_headers=headers)
     except Exception as exc:
         feed_logger.debug(f"[{slug}:{episode_id}] download not recorded: {exc}")

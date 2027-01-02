@@ -762,6 +762,10 @@ class SchemaMixin(DeferredUpgradeMixin):
         self._add_column_if_missing(conn, 'episode_downloads', 'last_request_line', 'TEXT', dl_cols)
         self._add_column_if_missing(conn, 'episode_downloads', 'last_request_headers', 'TEXT', dl_cols)
         self._add_column_if_missing(
+            conn, 'episode_downloads', 'device_id',
+            'INTEGER REFERENCES device_tokens(id) ON DELETE SET NULL', dl_cols)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_episode_downloads_device ON episode_downloads(device_id)")
+        self._add_column_if_missing(
             conn, 'profiles', 'listening_library_id', 'TEXT', self._get_table_columns(conn, 'profiles'))
         self._add_column_if_missing(
             conn, 'profiles', 'listening_purged_seq', 'INTEGER NOT NULL DEFAULT 0',

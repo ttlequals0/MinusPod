@@ -6,6 +6,7 @@ import pytest
 
 from database import downloads
 from database.downloads import capture_request
+from tests.client_helpers import issue_device
 
 SLUG = 'example-podcast'
 EPISODE = 'a1b2c3d4e5f6'
@@ -220,3 +221,55 @@ def test_failed_geo_retries_after_a_day(db):
     db.store_geo_many([(IP, 'failed', None, None, None)], now='2026-10-13T00:00:00Z')
     assert db.pending_geo_ips(now='2026-10-13T12:00:00Z') == []
     assert db.pending_geo_ips(now='2026-10-14T01:00:00Z') == [IP]
+
+
+def _device(db, device_id='dev-1', name='Example Phone'):
+    profile = db.list_profiles()[0]
+    return issue_device(db, profile['id'], device_id, name=name), profile['username']
+
+
+def test_device_download_lists_the_device_and_profile(db):
+    device, username = _device(db)
+    db.record_download(SLUG, EPISODE, IP, 'Player', device_id=device['id'], now='2026-10-14T10:00:00Z')
+    row = _rows(db)['downloads'][0]
+    assert row['device'] == {'id': device['id'], 'name': 'Example Phone', 'profileUsername': username}
+    assert row['subscriberKeyId'] is None and row['subscriberLabel'] is None
+
+
+def test_download_without_a_device_lists_none(db):
+    db.record_download(SLUG, EPISODE, IP, 'Player', now='2026-10-14T10:00:00Z')
+    assert _rows(db)['downloads'][0]['device'] is None
+
+
+def test_two_devices_behind_one_client_do_not_merge(db):
+    first, _ = _device(db, 'dev-1', 'Phone')
+    second, _ = _device(db, 'dev-2', 'Tablet')
+    db.record_download(SLUG, EPISODE, IP, 'Player', device_id=first['id'], now='2026-10-14T10:00:00Z')
+    db.record_download(SLUG, EPISODE, IP, 'Player', device_id=second['id'], now='2026-10-14T10:05:00Z')
+    assert {r['device']['name'] for r in _rows(db)['downloads']} == {'Phone', 'Tablet'}
+
+
+def test_device_column_added_to_existing_table_keeps_rows(db):
+    device, _ = _device(db)
+    db.record_download(SLUG, EPISODE, IP, 'Player', now='2026-10-14T10:00:00Z')
+    conn = db.get_connection()
+    conn.execute("DROP INDEX idx_episode_downloads_device")
+    conn.execute("ALTER TABLE episode_downloads DROP COLUMN device_id")
+    conn.commit()
+    db._run_schema_migrations()
+    cols = {r['name'] for r in conn.execute("PRAGMA table_info(episode_downloads)")}
+    assert 'device_id' in cols
+    row = _rows(db)['downloads'][0]
+    assert row['clientIp'] == IP and row['device'] is None and row['requestCount'] == 1
+    db.record_download(SLUG, EPISODE, '203.0.113.9', 'Player', device_id=device['id'], now='2026-10-14T11:00:00Z')
+    assert _rows(db)['total'] == 2
+
+
+def test_removing_the_device_row_keeps_the_download(db):
+    device, _ = _device(db)
+    db.record_download(SLUG, EPISODE, IP, 'Player', device_id=device['id'], now='2026-10-14T10:00:00Z')
+    conn = db.get_connection()
+    conn.execute("DELETE FROM device_tokens WHERE id = ?", (device['id'],))
+    conn.commit()
+    row = _rows(db)['downloads'][0]
+    assert row['device'] is None and row['requestCount'] == 1

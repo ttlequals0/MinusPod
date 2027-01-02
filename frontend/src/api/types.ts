@@ -2083,6 +2083,7 @@ export interface DownloadHistoryEntry {
   subscriberLabel: string | null;
   subscriberKeyId: string | null;
   subscriberRevoked: boolean;
+  device?: { id: number; name: string; profileUsername: string } | null;
   userAgentBlocked: boolean;
   lastRequestLine: string | null;
   lastRequestHeaders: Record<string, string> | null;

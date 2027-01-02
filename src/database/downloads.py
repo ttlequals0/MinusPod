@@ -64,20 +64,20 @@ def _shift(stamp: str, delta: timedelta) -> str:
     return (parse_iso_utc(stamp) + delta).strftime(ISO_FORMAT)
 
 
-def _recent_download(conn, podcast_id, episode_id, client_ip, user_agent, now):
+def _recent_download(conn, podcast_id, episode_id, client_ip, user_agent, now, device_id=None):
     return conn.execute(
         """SELECT id, last_seen_at FROM episode_downloads
            WHERE podcast_id = ? AND episode_id = ? AND client_ip = ?
-             AND user_agent = ? AND last_seen_at >= ?
+             AND user_agent = ? AND last_seen_at >= ? AND device_id IS ?
            ORDER BY last_seen_at DESC LIMIT 1""",
-        (podcast_id, episode_id, client_ip, user_agent, _shift(now, -DEDUPE_WINDOW)),
+        (podcast_id, episode_id, client_ip, user_agent, _shift(now, -DEDUPE_WINDOW), device_id),
     ).fetchone()
 
 
 class DownloadHistoryMixin:
     def record_download(self, slug: str, episode_id: str, client_ip: str,
                         user_agent: str, subscriber_key_id: str | None = None,
-                        now: str | None = None, request_line: str | None = None,
+                        device_id: int | None = None, now: str | None = None, request_line: str | None = None,
                         request_headers: str | None = None) -> None:
         """Count a download, merging repeats from one client inside 15 minutes.
 
@@ -90,7 +90,7 @@ class DownloadHistoryMixin:
             "SELECT id FROM podcasts WHERE slug = ?", (slug,)).fetchone()
         if not podcast:
             return
-        key = (podcast['id'], episode_id, client_ip, user_agent, now)
+        key = (podcast['id'], episode_id, client_ip, user_agent, now, device_id)
         existing = _recent_download(conn, *key)
         if existing and existing['last_seen_at'] >= _shift(now, -BURST_WINDOW):
             return
@@ -107,11 +107,11 @@ class DownloadHistoryMixin:
             else:
                 conn.execute(
                     """INSERT INTO episode_downloads
-                       (podcast_id, episode_id, subscriber_key_id, client_ip,
+                       (podcast_id, episode_id, subscriber_key_id, device_id, client_ip,
                         user_agent, first_seen_at, last_seen_at,
                         last_request_line, last_request_headers)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                    (podcast['id'], episode_id, subscriber_key_id, client_ip,
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (podcast['id'], episode_id, subscriber_key_id, device_id, client_ip,
                      user_agent, now, now, request_line, request_headers))
 
     def list_downloads(self, page: int, limit: int, sort_by: str, sort_dir: str,
@@ -144,6 +144,8 @@ class DownloadHistoryMixin:
                   LEFT JOIN episodes e
                     ON e.podcast_id = d.podcast_id AND e.episode_id = d.episode_id
                   LEFT JOIN feed_subscriber_keys k ON k.id = d.subscriber_key_id
+                  LEFT JOIN device_tokens dt ON dt.id = d.device_id
+                  LEFT JOIN profiles dp ON dp.id = dt.profile_id
                   LEFT JOIN ip_geo_cache g ON g.ip = d.client_ip"""
         conn = self.get_connection()
         total = conn.execute(
@@ -157,6 +159,7 @@ class DownloadHistoryMixin:
                        COALESCE(p.title_override, p.title, p.slug) AS podcast_title,
                        e.title AS episode_title, k.label AS subscriber_label,
                        d.subscriber_key_id, k.revoked_at AS subscriber_revoked_at,
+                       d.device_id, dt.device_name, dp.username AS device_profile_username,
                        d.last_request_line, d.last_request_headers,
                        g.country, g.region, g.city, g.status AS geo_status
                 {join} {clause}
@@ -174,6 +177,9 @@ class DownloadHistoryMixin:
             'subscriberLabel': r['subscriber_label'],
             'subscriberKeyId': r['subscriber_key_id'],
             'subscriberRevoked': r['subscriber_revoked_at'] is not None,
+            'device': None if r['device_id'] is None else {
+                'id': r['device_id'], 'name': r['device_name'],
+                'profileUsername': r['device_profile_username']},
             'country': r['country'],
             'region': r['region'],
             'city': r['city'],

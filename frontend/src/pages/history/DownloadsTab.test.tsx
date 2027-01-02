@@ -221,6 +221,16 @@ describe('DownloadsTab row actions', () => {
     expect(screen.queryByRole('menuitem', { name: 'Revoke subscriber' })).toBeNull();
   });
 
+  it('shows a device download as device name and profile username', async () => {
+    renderTab([makeRow({
+      subscriberLabel: null, subscriberKeyId: null, device: { id: 7, name: 'Example Phone', profileUsername: 'owner' },
+    })]);
+    const table = await screen.findByRole('table');
+    expect(within(table).getByText('Example Phone (owner)')).toBeTruthy();
+    await openMenu();
+    expect(screen.queryByRole('menuitem', { name: 'Revoke subscriber' })).toBeNull();
+  });
+
   it('confirms the exact pattern then appends it without duplicating', async () => {
     renderTab([makeRow({ userAgent: 'Pocket Casts/7.0 (Android)' })], true, ['AntennaPod']);
     await openMenu();

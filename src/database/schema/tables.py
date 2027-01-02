@@ -773,6 +773,7 @@ TABLE_DDL['episode_downloads'] = """CREATE TABLE IF NOT EXISTS episode_downloads
     podcast_id INTEGER NOT NULL REFERENCES podcasts(id) ON DELETE CASCADE,
     episode_id TEXT NOT NULL,
     subscriber_key_id TEXT REFERENCES feed_subscriber_keys(id) ON DELETE SET NULL,
+    device_id INTEGER REFERENCES device_tokens(id) ON DELETE SET NULL,
     client_ip TEXT NOT NULL,
     user_agent TEXT NOT NULL DEFAULT '',
     first_seen_at TEXT NOT NULL,

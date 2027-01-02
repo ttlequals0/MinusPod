@@ -28237,6 +28237,14 @@ components:
         subscriberRevoked:
           type: boolean
           description: True when the subscriber key has been revoked.
+        device:
+          type: [object, 'null']
+          description: The paired device whose device feed key made the download; null for any other key. Such a row has no subscriber key.
+          required: [id, name, profileUsername]
+          properties:
+            id: {type: integer}
+            name: {type: string}
+            profileUsername: {type: string}
         userAgentBlocked:
           type: boolean
           description: True when the user agent matches the JIT blocked user agents list.
