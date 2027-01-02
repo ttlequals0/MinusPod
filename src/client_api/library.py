@@ -32,11 +32,9 @@ _create_lock = threading.Lock()
 
 
 def _address_is_public(db, podcast: dict, public_hosts: list) -> bool:
-    """Whether the publisher address may be shown: the stored status says public, or with no status the address itself passes the private check."""
+    """Whether the publisher address may be shown: no status that says otherwise, and the current address passes the private check."""
     status = podcast.get('source_guid_status')
-    if status in (STATUS_DECLARED, STATUS_DERIVED):
-        return True
-    if status:
+    if status and status not in (STATUS_DECLARED, STATUS_DERIVED):
         return False
     return private_reason(podcast.get('source_url'), public_hosts=public_hosts) is None
 

@@ -1002,3 +1002,52 @@ def test_a_device_added_feed_records_its_creator_and_an_administrators_does_not(
     seed_feed(db, 'by-admin')
     assert db.get_podcast_row(slug)['added_by_profile_id'] == db.first_profile_id()
     assert db.get_podcast_row('by-admin')['added_by_profile_id'] is None
+
+
+# --- a stale status never unmasks a changed address ------------------------------------------------------
+
+def test_a_declared_status_does_not_unmask_an_address_that_now_carries_a_token(client, db, device):
+    seed_feed(db, 'went-private', url=PLAIN_URL)
+    db.get_connection().execute(
+        "UPDATE podcasts SET source_guid_status = 'declared', source_url = ? WHERE slug = 'went-private'", (TOKEN_URL,))
+    db.get_connection().commit()
+    body = client.get(f'{BASE}/feeds/went-private', headers=device()).get_json()
+    assert body['publisherFeedUrl'] is None and body['private'] is True
+
+
+def _stale_feed(db, slug='moving'):
+    seed_feed(db, slug, url=PLAIN_URL, guid=GUID)
+    db.update_podcast(slug, source_guid_status='declared')
+
+
+def test_changing_the_source_address_clears_the_stored_guid_and_status_in_the_same_update(db):
+    _stale_feed(db)
+    db.update_podcast('moving', source_url='https://example.com/elsewhere.xml', title='Renamed')
+    row = db.get_podcast_row('moving')
+    assert row['source_guid'] is None and row['source_guid_status'] is None and row['title'] == 'Renamed'
+
+
+def test_an_unchanged_address_or_an_explicit_guid_keeps_the_stored_values(db):
+    _stale_feed(db)
+    db.update_podcast('moving', source_url=PLAIN_URL)
+    assert db.get_podcast_row('moving')['source_guid'] == GUID
+    db.update_podcast('moving', source_url='https://example.com/else.xml', source_guid=GUID, source_guid_status='declared')
+    assert db.get_podcast_row('moving')['source_guid'] == GUID
+
+
+def test_the_admin_edit_of_the_address_clears_the_status_and_the_next_refresh_recomputes_it(db, web, monkeypatch):
+    import api.feeds as feeds_api
+    _stale_feed(db)
+    db.set_setting('app_password', '')
+    monkeypatch.setattr(feeds_api, '_validate_source_url', lambda value, podcast=None: (value, None))
+    with patch.object(feeds_mod, 'refresh_rss_feed', return_value=None):
+        response = app.test_client().patch('/api/v1/feeds/moving', json={'sourceUrl': 'https://example.com/new-home.xml'})
+    assert response.status_code == 200, response.get_data(as_text=True)
+    row = db.get_podcast_row('moving')
+    assert row['source_guid'] is None and row['source_guid_status'] is None
+    web_body = feed_xml('Moved Show', guid='61616161-6161-4616-8616-616161616161')
+    with patch.object(feeds_mod.rss_parser, 'fetch_feed_conditional', return_value=(web_body, None, None)), \
+            patch.object(feeds_mod.storage, 'download_artwork'):
+        feeds_mod.refresh_rss_feed('moving', 'https://example.com/new-home.xml', force=True)
+    row = db.get_podcast_row('moving')
+    assert row['source_guid'] == '61616161-6161-4616-8616-616161616161' and row['source_guid_status'] == 'declared'

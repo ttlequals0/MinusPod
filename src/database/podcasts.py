@@ -566,6 +566,12 @@ class PodcastMixin:
         if own_conn:
             conn = self.get_connection()
 
+        # A new address has a new identity: clear the stored guid and status so the next refresh recomputes them.
+        if 'source_url' in kwargs and 'source_guid' not in kwargs and 'source_guid_status' not in kwargs:
+            current = conn.execute("SELECT source_url FROM podcasts WHERE slug = ?", (slug,)).fetchone()
+            if current is not None and current['source_url'] != kwargs['source_url']:
+                kwargs = {**kwargs, 'source_guid': None, 'source_guid_status': None}
+
         # Build update query
         fields = []
         values = []
