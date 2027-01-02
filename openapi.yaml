@@ -29790,6 +29790,7 @@ components:
             profiles: { type: integer, minimum: 1, maximum: 500, default: 50 }
             devicesPerProfile: { type: integer, minimum: 1, maximum: 100, default: 25 }
             sessionsPerProfile: { type: integer, minimum: 10000, maximum: 5000000, default: 500000 }
+            sessionArchiveBytesPerProfile: { type: integer, minimum: 16777216, maximum: 68719476736, default: 1073741824, description: 'Total size of one profile''s session archive files, in bytes. At or above it the server stores no new sessions for that profile and lists them in statisticsRejected; nothing is deleted.' }
             itemsPerProfile: { type: integer, minimum: 10000, maximum: 2000000, default: 200000 }
             itemBytesPerProfile: { type: integer, minimum: 8388608, maximum: 1073741824, default: 67108864 }
             statisticsRowsPerProfile: { type: integer, minimum: 100000, maximum: 10000000, default: 1000000 }
@@ -29832,11 +29833,12 @@ components:
             deviceCanAddProcessedShow: { type: boolean }
         limits:
           type: object
-          required: [syncItemsPerRequest, devicesPerProfile, sessionsPerProfile, itemsPerProfile, itemBytesPerProfile, statisticsRowsPerProfile, eventRetentionDays, latestPerRequest, requestsPerDay]
+          required: [syncItemsPerRequest, devicesPerProfile, sessionsPerProfile, sessionArchiveBytesPerProfile, itemsPerProfile, itemBytesPerProfile, statisticsRowsPerProfile, eventRetentionDays, latestPerRequest, requestsPerDay]
           properties:
             syncItemsPerRequest: { type: integer, const: 500 }
             devicesPerProfile: { type: integer }
             sessionsPerProfile: { type: integer }
+            sessionArchiveBytesPerProfile: { type: integer }
             itemsPerProfile: { type: integer }
             itemBytesPerProfile: { type: integer }
             statisticsRowsPerProfile: { type: integer }
