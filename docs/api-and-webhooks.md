@@ -90,7 +90,7 @@ Key endpoints:
     - `keepOriginalAudioOverride` (keep the pre-cut original audio).
     - `vadGapCutSpeechlessOverride` (`true`, `false`, or `null`: cut speech-free gaps alongside ads; `null` inherits `vadGapCutSpeechlessAdjacent`).
     - `streamJitOverride` (`true`, `false`, or `null`: stream unprocessed episodes of this feed; `null` inherits `streamJitEnabled`, `true` takes precedence over the global switch off, zero stream slots still disable it).
-    - `streamFollowupOverride` (`true`, `false`, or `null`: whether a normal run follows a finished stream of this feed; `null` inherits `streamFollowupEnabled`, `false` retains the streamed audio as the episode).
+    - `streamFollowupOverride` (`true`, `false`, or `null`: whether a normal run follows a finished stream of this feed; `null` inherits `streamFollowupEnabled`, `false` keeps the streamed audio as the episode).
     - `processingMode` (standard, keep_content, skip_detection, or passthrough, applied before the first refresh; cue_only must be set after creation).
   - Leading and trailing whitespace is stripped from `sourceUrl`. One that still contains whitespace or a control character is a 400, here and on `PATCH /api/v1/feeds/{slug}`.
 - `PATCH /api/v1/feeds/{slug}` - Update feed settings, including title and description rules and duration limits. The OpenAPI spec lists all supported fields. Notable fields:
@@ -142,16 +142,16 @@ Key endpoints:
     - 409 when the password cannot be stored.
   - An empty `serverUrl` also clears the saved password.
 - `POST /api/v1/settings/gpodder/test` - Check the saved server credentials. Always 200; read `ok`. A redirect is reported, not followed (10 per minute)
-- `GET /api/v1/settings/gpodder/devices` - Devices on the sync server as `devices`. 400 when the connection is not saved, 502 when the server rejects, redirects, or is unreachable (10 per minute)
+- `GET /api/v1/settings/gpodder/devices` - Devices on the sync server as `devices`. 400 when the connection is not saved, 502 when the server refuses, redirects, or is unreachable (10 per minute)
 - `POST /api/v1/settings/gpodder/sync` - Sync now. Returns `ran`, `ok`, `detail` (`ok` or a reason code), and `devices` (an object keyed by device ID with `added`, `removed`, `error`). It returns 200 with `ran: false` when sync is disabled or blocked, and 409 when a sync is already running (10 per minute)
-- `GET/PUT /api/v1/settings/audiobookshelf` - Read or update the Audiobookshelf sync settings (MinusPod to Audiobookshelf, off by default): `enabled`, `serverUrl`, `libraryId`, `folderId`, `syncSubscribed`, `syncYoutube`, `syncLocal`, `maxEpisodesToKeep` (0 to 1000, 0 retains all), `updateMaxEpisodes`, `enforceEpisodeLimit`, `removeOnDelete`, `address` (`local` or `remote`).
+- `GET/PUT /api/v1/settings/audiobookshelf` - Read or update the Audiobookshelf sync settings (MinusPod to Audiobookshelf, off by default): `enabled`, `serverUrl`, `libraryId`, `folderId`, `syncSubscribed`, `syncYoutube`, `syncLocal`, `maxEpisodesToKeep` (0 to 1000, 0 keeps all), `updateMaxEpisodes`, `enforceEpisodeLimit`, `removeOnDelete`, `address` (`local` or `remote`).
   - `enforceEpisodeLimit` deletes the oldest episodes, with their files, from podcasts over their limit in Audiobookshelf after synced episodes arrive. The limit counts only episodes MinusPod sent; other episodes are left unchanged and are not counted. See [The episode limit](audiobookshelf-sync.md#the-episode-limit).
   - `address` selects which feed and episode addresses are handed to Audiobookshelf; a change updates the feed URL of items already created. With `remote` and Culvert not active, nothing is created, fixed, or removed, and `status.warning` is `culvert_inactive`.
   - The API key is write-only (`apiKeyConfigured` in responses, true only when the key decrypts; `apiKey` null or an empty string clears it). Responses include `feedAuthEnabled`, `status`, and `defaults`. The token must belong to an admin user.
   - Turning `enabled` on records the enable time; only episodes that finish processing after it are handed over. A feed's `audiobookshelfSyncExcluded` (feed GET and PATCH) opts it out.
   - `PUT` returns 400 with the field named, 400 when `serverUrl` changes without a non-empty `apiKey` in the same request, and 409 when the key cannot be stored. Plain `http://` is allowed for localhost, private or loopback IPs, and host names that resolve only to private addresses.
 - `POST /api/v1/settings/audiobookshelf/test` - Check a server and API key from the body (`serverUrl`, `apiKey`, falling back to the saved values). Always 200; read `ok` (10 per minute)
-- `GET /api/v1/settings/audiobookshelf/libraries` - Podcast libraries and their folders as `libraries`. 400 when the connection is not saved, 502 when the server rejects, redirects, or is unreachable (10 per minute)
+- `GET /api/v1/settings/audiobookshelf/libraries` - Podcast libraries and their folders as `libraries`. 400 when the connection is not saved, 502 when the server refuses, redirects, or is unreachable (10 per minute)
 - `POST /api/v1/settings/audiobookshelf/sync` - Sync now. Returns `ran`, `ok`, `detail` (`ok` or a reason code), `created`, `pushed`, `updated`, `removed`, and `trimmed` (episodes deleted to apply a limit). It returns 200 with `ran: false` when sync is disabled or blocked, and 409 when a sync is already running (10 per minute)
 - `GET /api/v1/settings/youtube/sb-user-id` - Reveal the stored SponsorBlock private user ID as `sbUserId`, or 404 `not_configured` (10 per minute)
 - `POST /api/v1/settings/youtube/sb-user-id/generate` - Create and store a SponsorBlock private user ID for people without the browser extension. Returns 409 with `error: "configured"` whenever an ID is stored, and 409 with `error: "provider_crypto_unavailable"` when secret encryption is unavailable (10 per minute)
@@ -208,7 +208,7 @@ Key endpoints:
   - `?size=thumb` serves a 256 px thumbnail (an unknown `size` is a 400).
   - A `v` that matches the token in the episode's `artworkThumbUrl` receives `Cache-Control: private, max-age=604800, immutable`. Otherwise, it sends an `ETag` and `Cache-Control: no-cache`.
   - Limited to 3000 requests per minute.
-  - Redirects to the feed cover when the episode has none or the fetch is rejected.
+  - Redirects to the feed cover when the episode has none or the fetch is refused.
 - `POST /api/v1/episodes/{slug}/{id}/reprocess` - Reprocess an episode. Body `mode`: reprocess, full, llm, or recut. `llm` re-detects on the existing transcript and `recut` re-cuts from the saved ad list; both skip transcription. `full` always transcribes the audio, even on a YouTube feed with captions enabled or a feed that uses publisher transcripts. See [Reprocessing](configuration.md#reprocessing) for the full mode reference.
   - The older `POST /api/v1/feeds/{slug}/episodes/{id}/reprocess` is the same handler and reads `mode` the same way. A request with no body or a non-JSON body runs the default `reprocess`.
   - On a pass-through feed, `reprocess`, `full`, and `llm` process the episode rather than relaying it again. The episode remains processed until it is set to pass-through again. The same holds for `reprocess`, `reprocess_full`, and `reprocess_llm` in the bulk action and for `reprocess-all`. Automatic runs on the feed remain pass-through; `recut` is unchanged. `llm` returns 400 when only a publisher transcript is saved; use `full` instead.
@@ -232,13 +232,13 @@ Key endpoints:
   - Legacy integers are still accepted: 5 means up and 1 to 4 mean down. Anything else is a 400. `rating.value` in responses and episode detail is `"up"` or `"down"`.
   - An up records a confirm correction for every cut ad marker and dismisses held ads without pattern learning. The response reports `confirmedMarkers` and `dismissedMarkers`.
   - It returns once the corrections are recorded. The audio fingerprints for those ads are built afterward in one background job and are not reported.
-  - `confirm_markers` is optional. An omitted value behaves as true. `false` on an up stores the rating only: no confirmed cuts, no dismissed held ads, no SponsorBlock upvotes.
+  - `confirm_markers` is optional. Omitted behaves as true. `false` on an up stores the rating only: no confirmed cuts, no dismissed held ads, no SponsorBlock upvotes.
   - With `sbVoteEnabled` enabled, an up also upvotes in the background each SponsorBlock segment cut from the episode that has no sent vote.
 - `GET /api/v1/feeds/{slug}/episodes/{id}/sponsorblock/candidates` - Segments a person may submit to SponsorBlock for a YouTube episode, with the evidence behind each, or the reason none are allowed
 - `POST /api/v1/feeds/{slug}/episodes/{id}/sponsorblock/submit` - Send the reviewed segments to SponsorBlock under the stored private user ID and record the outcome. A 502 (SponsorBlock request failed) includes a short `error` string alongside `results`
 - `POST /api/v1/feeds/{slug}/episodes/{id}/sponsorblock/vote` - Vote `up` or `down` on a SponsorBlock segment the episode used (body `{"uuid", "vote"}`). The vote is sent to SponsorBlock with the stored user ID and recorded on the episode. Requires the setting `sbVoteEnabled` and a stored user ID. Rate limited to 30 per minute.
   - Errors: 409 `vote_disabled`, `no_user_id`, or `own_submission`; 404 `unknown_segment`; 400 `invalid_vote`.
-  - A vote that SponsorBlock rejects or that cannot be sent is a 502 with the failure recorded. A SponsorBlock rate limit is a 429 with `Retry-After`.
+  - A vote SponsorBlock refuses or that cannot be sent is a 502 with the failure recorded. A SponsorBlock rate limit is a 429 with `Retry-After`.
   - Repeating a sent vote sends nothing.
 - `POST /api/v1/feeds/{slug}/reprocess-all` - Batch reprocess all episodes
 - `POST /api/v1/feeds/{slug}/rerender-segments` - Queue a recut for every processed episode of the feed that still has its retained original, saved transcript segments, and ad detections. Each recut resolves segment-category actions against the current per-feed and global settings, so this applies a changed segment-category setting to episodes already processed. 429 when rate limited.
@@ -277,7 +277,7 @@ Key endpoints:
   - A correction whose original ad `start` or `end`, or whose `adjusted_start` or `adjusted_end`, is not a finite number is a 400 and nothing is recorded.
   - `create`:
     - It also records a user confirm over its span, and the latest decision takes precedence. The confirm replaces earlier not-an-ad rows that match the span, lifts a reviewer reject over it, skips the duration checks, and ends an earlier trim's protection over the span. A later `reject` of the added ad deletes that confirm.
-    - Rejected with nothing stored:
+    - Refused with nothing stored:
       - A span of less than 1 second (400).
       - A span longer than the confirmed maximum, 900 seconds by default (400).
       - A category that resolves to Keep or Mark for the feed (409).
@@ -409,21 +409,21 @@ Key endpoints:
     - `serverUrl` must be `https://`. Plain `http://` is accepted only for `localhost` and loopback addresses because the instance ID is a bearer credential.
 - `GET /api/v1/settings/community-sync/instance-id` - Reveal the stored instance ID as `instanceId`, or 404 `not_configured` (10 per minute, session only)
 - `GET /api/v1/community-patterns/snapshots` - Saved sync-history copies of the AdSieve patterns, newest first: `{snapshots: [{id, takenAt, patternCount, cursor, serverOrigin}]}`.
-  - One is saved before each sync that writes. The latest `communitySnapshotsKeep` are retained. Removing all AdSieve patterns deletes them.
+  - One is saved before each sync that writes. The latest `communitySnapshotsKeep` are kept. Removing all AdSieve patterns deletes them.
   - `serverOrigin` is the `scheme://host:port` of the server the rows came from:
     - Null: saved before origins were recorded. It restores unless a server change is waiting for its first full sync.
     - Empty string: saved when such a change was waiting. It never restores.
     - Any other value: restores only when it matches the configured server.
-- `GET` and `PUT /api/v1/settings/community-sync` - Include `communitySnapshotsKeep`, the number of sync-history copies retained (integer 1 to 3, default 3). A value outside 1 to 3 or not an integer is a 400. Lowering it deletes the extra oldest copies in the same save.
+- `GET` and `PUT /api/v1/settings/community-sync` - Include `communitySnapshotsKeep`, the number of sync-history copies kept (integer 1 to 3, default 3). A value outside 1 to 3 or not an integer is a 400. Lowering it deletes the extra oldest copies in the same save.
 - `POST /api/v1/community-patterns/snapshots/{id}/restore` - Roll the AdSieve patterns back to a snapshot. Returns `restored`, `reinserted`, `reinsertedNewId`, `removed`, and `skippedProtected`.
   - Rows retain their IDs and the operator's own fields (protected flag, match stats, and an active state set by hand). A row a sync enabled or disabled returns to its snapshot state.
   - Local patterns are never touched.
   - Errors: 404 for an unknown snapshot; 409 with code `snapshot_server_mismatch` (nothing changed) when `serverOrigin` rules the snapshot out; see the list route.
 - `POST /api/v1/patterns/import` - Import `{"patterns": [...], "mode": "merge"|"replace"|"supplement"}`.
   - Response: `imported`, `updated`, `skipped`, `kept`, `deleted`, `rejectedCount`, `rejected`, and `warnings`. `rejected` and `warnings` are lists of `{index, reasons}`, where `index` is the row's position in the upload. `kept` and `deleted` are 0 outside `replace`.
-  - Rejected rows (the other rows still import):
+  - Refused rows (the other rows still import):
     - A row with an HTML tag, angle bracket, control character, invisible character, or direction override in its text, variants, sponsor name, network ID, podcast ID, or DAI platform.
-    - A sponsor name that matches no existing sponsor and fails the AdSieve name rule: at most 60 characters and 6 words, only letters, digits, and `& . ' - + ! / , ( )`. A name that cleans to nothing, such as one made only of quotes, is rejected as well. A blank or missing sponsor still imports without one.
+    - A sponsor name that matches no existing sponsor and fails the AdSieve name rule: at most 60 characters and 6 words, only letters, digits, and `& . ' - + ! / , ( )`. A name that cleans to nothing, such as one made only of quotes, is refused as well. A blank or missing sponsor still imports without one.
     - A name that matches an existing sponsor, ignoring case, spacing, and a possessive, is not checked, so restoring a backup onto its own instance is unaffected.
   - Row handling:
     - Variants that older exports stored JSON-encoded are decoded. Variants that cannot be read are skipped and listed in `warnings`, and the rest of the row still imports. Blank entries in a variants list are dropped in every mode.
@@ -431,7 +431,7 @@ Key endpoints:
     - A row with scope `platform` requires a `dai_platform` that is in the platform list. Otherwise, the entire upload is a 400 (409 with code `patterns_upgrade_incomplete` when the patterns table upgrade has not completed). Such a row matches a stored pattern only when its platform is equal as well.
     - A row identical to an earlier row in the file is counted in `skipped`.
   - Matching: `merge` and `supplement` match a row to an existing pattern only when sponsor, scope, network ID, podcast ID, and text (whitespace-normalized) are all equal. The sponsor is resolved to a sponsor record, so letter case and extra spaces do not matter.
-    - `merge` writes the row's variants and category onto the match. An empty value in the file leaves the stored value unchanged, the stored text is retained, and a match that changes nothing counts in `skipped`.
+    - `merge` writes the row's variants and category onto the match. An empty value in the file leaves the stored value unchanged, the stored text is kept, and a match that changes nothing counts in `skipped`.
     - `supplement` skips a match.
     - Every other row is added.
     - A row that matches an AdSieve pattern is skipped in both modes, and that pattern is left unchanged.
@@ -441,7 +441,7 @@ Key endpoints:
     - A row counts as a new pattern when it differs from the stored one in text, sponsor, scope, network ID, podcast ID, or (for platform rows) dai_platform. The stored pattern is therefore deleted.
     - AdSieve patterns are never matched or deleted, so a row equal to one is added as a local pattern.
     - A default export omits disabled patterns, so replacing from it deletes them as well. Select the export option that includes disabled patterns to keep them.
-    - A `replace` upload with any rejected row returns 400 with the `rejected` list and changes nothing. Use `merge` to import the clean rows.
+    - A `replace` upload with any refused row returns 400 with the `rejected` list and changes nothing. Use `merge` to import the clean rows.
 - `GET /api/v1/patterns/{id}/audio` - Audio fingerprint detail. Returns `state` (`active`, `off`, or `none`), `available`, `matchable`, `length`, `createdAt`, `counts` (`matches`, `rejected`, `outOfScope`), `meanSimilarity`, `lastMatchedAt`, `historyBackfillPending`, and `markerIndexPending`. Source fields use `podcastSlug`, `episodeId`, `start`, and `end`.
   - `matchable` is false when the fingerprint cannot match under the current minimum coverage setting. It is true when there is no fingerprint.
   - `waitingForReview` is true when the pattern waits for its automatic cleanup review: it does not match yet, and the transcript search behind `addSource` is skipped.
@@ -460,7 +460,7 @@ Key endpoints:
       - Both searches skip an episode with a false-positive correction for the pattern. The marker search uses the pre-trim span of a reviewer-adjusted marker and the earliest marker when several qualify. The transcript search skips spans that overlap a rejected marker.
 - `PUT /api/v1/patterns/{id}/audio` - Enable or disable audio matching with `{"enabled": true}`. Text matching is not affected. A non-boolean `enabled` is a 400, and a pattern with no fingerprint is a 404 with `code: no_audio`
 - `DELETE /api/v1/patterns/{id}/audio` - Delete the fingerprint and its match history and keep the pattern. Automatic detection does not rebuild the audio afterward. Returns `{"deleted": true}`, or 404 with `code: no_audio`
-- `POST /api/v1/patterns/{id}/audio/rebuild` - Rebuild the fingerprint from `{"podcastSlug", "episodeId", "start", "end"}`, all required. The pattern's match history is retained.
+- `POST /api/v1/patterns/{id}/audio/rebuild` - Rebuild the fingerprint from `{"podcastSlug", "episodeId", "start", "end"}`, all required. The pattern's match history is kept.
   - A bad span or body is a 400, and so is a span longer than 600 seconds. An unknown pattern or episode is a 404.
   - A span that runs past the end of the file is truncated to the audio that was decoded. `length` and `builtFrom.end` report the truncated span.
   - A span that cannot be stored returns 200 with `fingerprintStored: false` and `fingerprintSkippedReason` (`original_not_retained`, `segment_too_short`, `not_distinctive`, or `fingerprint_failed`), the same two fields the corrections route returns.
@@ -479,12 +479,12 @@ Key endpoints:
     - 404 with `code: no_audio` for a pattern with no fingerprint.
     - 404 with `code: original_not_retained` when its source episodes no longer retain their originals.
   - At most two slices are encoded at once per process, so a third request receives 503 with `Retry-After: 2`.
-  - A slice just encoded is retained for 120 seconds, so Range requests and seeks do not encode it again. The cache holds at most 4 slices and 64 MiB per process, evicting the oldest first. A slice larger than 64 MiB is served but not retained.
+  - A slice just encoded is kept for 120 seconds, so Range requests and seeks do not encode it again. The cache holds at most 4 slices and 64 MiB per process, evicting the oldest first. A slice larger than 64 MiB is served but not kept.
 - `GET /api/v1/patterns/cleanup` - Pattern cleanup settings plus live state, pending suggestion counts by kind, and `sponsorPending` for sponsor-name suggestions. `run` is `{id, patternsDone}` for the run that holds the lock, else null; `patternsDone` moves as patterns are reviewed. See [Pattern Cleanup](pattern-cleanup.md#api)
 - `PUT /api/v1/settings/pattern-cleanup` - Update pattern cleanup settings (`enabled`, `autoApplyNew`, `cron`, `batchSize`, `unusedDays`, `provider`, `model`)
 - `POST /api/v1/patterns/cleanup/run` - Start a cleanup batch. Returns 202 with `{"runId"}`. Rate limited to 6 per hour, one charge per request however many batches it takes.
   - `{"force": true}` forces a recheck of all active learned patterns.
-  - `{"patternIds": [...]}` (1 to 1000) reviews exactly those patterns: your own and AdSieve patterns you have edited. An unedited AdSieve pattern is rejected with 400 `not_edited` (every ID is checked before anything starts).
+  - `{"patternIds": [...]}` (1 to 1000) reviews exactly those patterns: your own and AdSieve patterns you have edited. An unedited AdSieve pattern is refused with 400 `not_edited` (every ID is checked before anything starts).
   - More than 50 IDs run as consecutive runs of 50 on one background worker, and the response adds `batches`. Progress is the `selection` block of `GET /api/v1/patterns/cleanup`.
   - Errors: 400 for invalid input. 409 if a run or selection is already in progress, or with `code: llm_disabled` when the LLM provider is `none`.
 - `GET /api/v1/patterns/cleanup/runs` - Recent scheduled and manual pattern cleanup runs, newest first; `?trigger=new_patterns` (or `schedule`, `manual`) lists runs started that way, including the new-patterns pass
@@ -492,11 +492,11 @@ Key endpoints:
 - `POST /api/v1/patterns/cleanup/suggestions/{id}/approve` - Approve one suggestion, applying it to the pattern in place.
   - If the pattern changed, was disabled, or was deleted since the suggestion was made, the suggestion is cleared from the pending list. The call returns 409 `stale_suggestion`, and the bulk result item includes the same `error`.
   - A split or trim also rebuilds audio fingerprints after it is saved. The response includes `fingerprintStored` and `fingerprintSkippedReason` when audio was involved.
-  - A trim disables the old fingerprint in the same transaction as the text change, so it never matches the removed text. The fingerprint and its match history are retained, `applied.audioDisabled` is true, and `applied.audioDisabledDigest` is set.
+  - A trim disables the old fingerprint in the same transaction as the text change, so it never matches the removed text. The fingerprint and its match history are kept, `applied.audioDisabled` is true, and `applied.audioDisabledDigest` is set.
     - A successful rebuild enables the new fingerprint and sets `applied.audioDisabled` back to false.
     - With no retained source, `fingerprintSkippedReason` is `audio_turned_off`. When the rebuild fails, it remains the failure reason, and `applied.audioDisabled` remains true.
     - Undo re-enables the fingerprint only if it is still disabled and unchanged, then sets `applied.audioDisabled` to false. A split is unaffected.
-  - Each audio outcome is retained on the suggestion as `applied.audioOutcomes` (`applied.undoAudioOutcomes` after an undo).
+  - Each audio outcome is kept on the suggestion as `applied.audioOutcomes` (`applied.undoAudioOutcomes` after an undo).
   - A trim also lowers the pattern's stored duration and records `applied.previousAvgDuration` and `applied.fittedAvgDuration`. Undo restores the former only if the duration still equals the latter.
 - `POST /api/v1/patterns/cleanup/suggestions/{id}/reject` - Reject one suggestion; always allowed when pending, including when the pattern changed (the pattern is then not marked reviewed)
 - `POST /api/v1/patterns/cleanup/suggestions/{id}/undo` - Undo an approval; 409 on a conflicting later edit. Undoing a trim rebuilds the earlier fingerprint and also reports `fingerprintStored`
@@ -540,7 +540,7 @@ Key endpoints:
 - `GET /api/v1/stats/episode-costs` - Per-episode LLM cost from the same ledger, with the same paging, sorting, and filters. `latestRunCostUsd` and `lastActivityAt` always describe the episode's latest run, while `cumulativeCostUsd` sums only runs that match every filter.
 - `GET /api/v1/stats/episode-costs/runs?slug=&episodeId=` - Per-run, per-phase cost rows for one episode, in the same shape as `processingRuns` on the episode detail. Both parameters are required; 404 when the episode is unknown.
 - `GET /api/v1/stats/spend/attempts` - The individual ledger attempts a spend total was summed from, so an unknown cost can be traced to the attempt with no price. Scope it with `runId`, or with `slug` and `episodeId` for every run of one episode; `provider` narrows it. It lists at most 200 rows, and `truncated` indicates when more exist.
-- `GET /api/v1/stats/ledger-filter-options` - The providers and models present in the ledger, for filter dropdowns. It honors `from`, `to`, `tz`, and `podcastSlug`, is never paginated, and `pairs` retains which models belong to which provider.
+- `GET /api/v1/stats/ledger-filter-options` - The providers and models present in the ledger, for filter dropdowns. It honors `from`, `to`, `tz`, and `podcastSlug`, is never paginated, and `pairs` keeps which models belong to which provider.
 - `GET /api/v1/stats/llm` - LLM call statistics for non-System One providers: calls, requests, latencies in milliseconds, known cost in USD, and unknown usage and cost counts. Filters: `from`, `to`, `tz`, `podcastSlug`, `provider`, `model`.
 - `GET /api/v1/stats/systemone` - The same statistics for native System One calls. Logical calls include failures before dispatch, and logical and dispatch latency are measured separately. Prompts, transcripts, and credentials are never included.
 - `GET /api/v1/stats/cleanup` - Pattern Cleanup accounting: attributed usage, checks, and proposals by cleanup run start date, plus `unattributedUsage` for older unlinked ledger rows (absent under a `podcastSlug` filter). Filters as for `stats/llm`.
@@ -561,8 +561,8 @@ Key endpoints:
   - Response: `{consent, enabled, contributing, adsCut, secondsSaved, patternMatchedAds, topSponsors, patternsHeld, patternsByCategory, patternsMatched, patternsNeverMatched, upvotesSent, downvotesSent, downvoteReasons, contributed, protectedPatterns, editedPatterns, removedAfterKeeping, since}`.
   - `consent` is `neither`, `receive`, `contribute`, or null. `enabled` is true when the instance receives patterns.
   - `patternsMatched` counts held AdSieve patterns that matched on or after `since`, the window the ad counts use. `patternsNeverMatched` counts those with no match at any date. A pattern that matched before `since` is in neither, so the two need not add up to `patternsHeld`.
-  - Ad counts are lifetime totals from a log written once per cut ad with the pattern's source as it was at cut time. A later sync or removed pattern cannot erase them, and deleting an episode or feed retains them while dropping the link to it.
-  - Votes and contribution outcomes come from a ledger that outlives the send queue and counts sends over time. It does not hold current votes. It is retained when consent or the server URL changes.
+  - Ad counts are lifetime totals from a log written once per cut ad with the pattern's source as it was at cut time. A later sync or removed pattern cannot erase them, and deleting an episode or feed keeps them while dropping the link to it.
+  - Votes and contribution outcomes come from a ledger that outlives the send queue and counts sends over time. It does not hold current votes. It is kept when consent or the server URL changes.
   - The pattern fields are zero unless `enabled`. The vote and contribution fields are zero unless `contributing`.
   - Both count from `since`, the upgrade that added them. A vote queued at the upgrade counts when it sends.
 - `GET /api/v1/status` - Current processing status with an ETag; the browser polls every 2 seconds and backs off to 30 seconds after failures
@@ -597,11 +597,11 @@ Key endpoints:
 - `GET /api/v1/system/backup` - Download an encrypted SQLite backup by default. Returns 409 when encryption is unavailable; `encrypted=false` explicitly requests plaintext. See the [security guide](security-and-storage.md#database-backup-sensitivity)
 - `POST /api/v1/system/db-backup/run` - Run a scheduled-style backup now, writing a plain SQLite snapshot to the configured destination. Rate limited to 6 per hour. 409 with the reason if one is already running or the configured destination is not usable.
 - `GET/PUT /api/v1/settings/db-backup` - Get or update scheduled backup settings (`enabled`, `cron`, `dest`, `keepCount`).
-  - GET also returns `destError`, the reason a stored destination is rejected (null when usable).
-  - A rejected destination is never written to, and the failed run records the same text in `lastError`.
+  - GET also returns `destError`, the reason a stored destination is refused (null when usable).
+  - A refused destination is never written to, and the failed run records the same text in `lastError`.
 - `GET /api/v1/system/config-export` - Download settings, feed, and webhook configuration as formatted JSON, ready to attach to a bug report. Secret-shaped keys (API keys, passwords, tokens, the feed auth key, webhook secrets) are dropped. Credentials and tracking query parameters are stripped from URLs, and each webhook URL is reduced to scheme and host. 6 per hour.
 - `GET /api/v1/system/config-backup` - Download the runtime configuration backup as JSON to import into another MinusPod installation. It includes credentials, secrets, and private feed URLs, so never attach it to a bug report; see [Configuration import and export](configuration-import-export.md). 5 per hour.
-  - The backup stores listening data under `listening`. Past the 10 MiB limit, it drops `items` and then `statistics`, lists them in `omitted`, and omits `libraryId`. Import warns about `omitted` and retains the destination's own data and library ID so apps resend theirs.
+  - The backup stores listening data under `listening`. Past the 10 MiB limit, it drops `items` and then `statistics`, lists them in `omitted`, and omits `libraryId`. Import warns about `omitted` and keeps the destination's own data and library ID so apps resend theirs.
 - `POST /api/v1/system/config-import/preview` - Check a runtime configuration document without writing anything. Body `document`, `scope` (`everything`, `global`, or `feeds`), and optional `selectedFeeds` (slugs; omitted means every feed in the document). Returns setting names and feed slugs, never credential values. Session only; 20 per hour. 413 for an oversized document.
 - `POST /api/v1/system/config-import` - Apply a previewed import. The body is the preview body plus the `previewToken` from the preview of the same document and selection. Settings are merged atomically, and credentials are re-encrypted for this installation. Omitted settings and feeds only in the destination remain as they are. It does not restore a database, episodes, history, metrics, patterns, or media. Session only; 5 per hour. 409 when the token no longer matches.
 - `GET/PUT /api/v1/settings/provider-budget` - Read or update durable provider admission settings and current reserved and spent amounts
@@ -630,7 +630,7 @@ Key endpoints:
 - `GET /api/v1/settings/culvert` - The Culvert (feed relay) state: `enabled`, `serverUrl`, `defaultServerUrl`, `identityExists`, `identityState` (`ok`, `missing`, `partial`, `unreadable`), `cryptoReady`, `active` (enabled and usable), `feedAuthEnabled`, and `status`. The route token, instance secret, and slug key are never returned.
   - `status` is the relay connection as the background leader last reported it, identical from every worker. It contains `state` (`disabled`, `connecting`, `connected`, `reconnecting`, `offline`, `limited`, `address_lost`, `secret_rejected`, `in_use_elsewhere`, `version_not_supported`, or `unknown` when Culvert is enabled and the leader has not reported for 90 seconds), `lastError` (short code), `lastConnectedAt`, `idleExpiryDays`, and `rotationPending`. `addPage` is true when Culvert is enabled and the relay last reported contract 0.2.0 or newer, so it serves the `/add` page. It is false for an older or unknown contract. `expiresAt` applies when Culvert is disabled with a stored address: last connect plus idle expiry, `null` when unknown. `rotation` is the latest secret rotation request: `status`, `outcome`, `reason`, `requestedAt`, and `finishedAt`.
 - `POST /api/v1/settings/culvert/enable` - Enable Culvert. It creates the address when none exists and enables Authenticated feeds if it is disabled (`feedAuthTurnedOn` in the response; local feed URLs then gain a key). Idempotent. 409 with code `crypto_unavailable` when secret encryption is not set up, or `identity_partial` or `identity_unreadable` when the stored address cannot be used; nothing is generated then. Limited to 10 per hour.
-- `POST /api/v1/settings/culvert/disable` - Disable Culvert and retain the address. Limited to 10 per hour.
+- `POST /api/v1/settings/culvert/disable` - Disable Culvert and keep the address. Limited to 10 per hour.
 - `PUT /api/v1/settings/culvert/server-url` - Set the relay server with body `{"serverUrl": "https://culvert.example.com", "confirm": true}`. A different server creates a new address, so an existing address requires `confirm: true`; without it, the response is 409 with code `reset_required`. 400 for an invalid URL. Limited to 10 per hour.
 - `POST /api/v1/settings/culvert/rotate-secret` - Replace the instance secret; the address and remote URLs do not change. Returns 202 immediately, and the leader does the work; read `status.rotation` for the outcome. 409 with code `not_connected` unless Culvert is connected, or `rotation_busy` when one is queued or running. Session only. Limited to 5 per hour.
 - `POST /api/v1/settings/culvert/reset-address` - Create a new address with body `{"confirm": true}`; every remote URL changes. 400 with code `confirm_required` without it. Limited to 5 per hour.
@@ -643,12 +643,12 @@ Key endpoints:
 - `GET/PUT /api/v1/settings/retention` - Get or update retention configuration. Omitted fields retain their value. See [Unfetched-episode retention](configuration.md#unfetched-episode-retention).
   - `retentionDays`: how long the processed audio survives.
   - `originalRetentionDays`: how long the pre-cut original survives. The server clamps it to `retentionDays` on save.
-  - `unfetchedRetentionDays` (0 to 3650, default 0 = off): retains a processed episode no client has downloaded past the normal window.
-  - `fetchedRetentionGraceDays` (0 to 365, default 3): retains a downloaded episode after its first download.
+  - `unfetchedRetentionDays` (0 to 3650, default 0 = off): keeps a processed episode no client has downloaded past the normal window.
+  - `fetchedRetentionGraceDays` (0 to 365, default 3): keeps a downloaded episode after its first download.
   - A value outside its range or a non-integer is a 400, and nothing is saved.
-- `GET/PUT /api/v1/settings/audio` - Toggle whether originals are retained for ad editor review (`keepOriginalAudio`)
+- `GET/PUT /api/v1/settings/audio` - Toggle whether originals are kept for ad editor review (`keepOriginalAudio`)
 - `GET /api/v1/settings/replacement-audio` - Metadata of the audio spliced in where an ad was cut. `source` is `uploaded` when you supplied a file and `default` otherwise.
-- `POST /api/v1/settings/replacement-audio` - Upload a replacement file as multipart field `file` (MP3, WAV, M4A, OGG, or FLAC, up to 5 MB and 30 seconds). It is transcoded to MP3 and stored on the data volume, and applies from the next episode without a restart. Every cut becomes as long as this file. 400 for a rejected file, 429 when rate limited.
+- `POST /api/v1/settings/replacement-audio` - Upload a replacement file as multipart field `file` (MP3, WAV, M4A, OGG, or FLAC, up to 5 MB and 30 seconds). It is transcoded to MP3 and kept on the data volume, and applies from the next episode without a restart. Every cut becomes as long as this file. 400 for a rejected file, 429 when rate limited.
 - `DELETE /api/v1/settings/replacement-audio` - Remove an uploaded file so the shipped default applies again.
 - `GET /api/v1/settings/replacement-audio/file` - Download the audio in use for preview. 404 when there is none.
 - `GET/PUT /api/v1/settings/processing-timeouts` - Soft and hard processing timeouts in seconds
@@ -656,7 +656,7 @@ Key endpoints:
 - `GET /api/v1/feeds/{slug}/episodes/{id}/original.mp3` - Stream the retained pre-cut audio (used by ad editor Review mode). HEAD works as well.
 - `PUT /api/v1/settings/ad-detection` - Update ad detection config. `GET /api/v1/settings` returns each setting below as `{value, isDefault}` (defaults in `defaults`), and `POST /api/v1/settings/ad-detection/reset` restores them. A value outside its range or of the wrong type is a 400 that names the field, and nothing in the request is saved. Fields:
   - LLM provider:
-    - `llmProvider` accepts `none` to run episodes with only the model-free detectors (no key, base URL, or model required; saved keys and models are retained). `secondaryProvider` and `failoverLlmProvider` reject it.
+    - `llmProvider` accepts `none` to run episodes with only the model-free detectors (no key, base URL, or model required; saved keys and models are kept). `secondaryProvider` and `failoverLlmProvider` reject it.
     - `reviewProvider`, `reviewModel`, `failoverLlmReviewModel`, or a provider change that routes the reviewer to System One or TypeSafe is a 400 ("System One cannot be used for the reviewer. Choose an LLM provider.").
     - `modelPricingOverrides`: a partial map. Each model entry includes input and output prices in USD per 1 million tokens; `null` removes an override.
     - `reasoningFallbackLevel` (`auto`, `low`, or `none`, default `auto`): level of the first retry when a window uses its entire output budget on reasoning. `auto` means `none` on the native Ollama provider and `low` elsewhere. See [Reasoning exhaustion](configuration.md#retry-when-reasoning-uses-the-whole-output-budget).
@@ -676,7 +676,7 @@ Key endpoints:
     - `heldWidenSeconds` (0 to 120 seconds, default 0): widens how far past the reviewed span a held ad's edges may be moved. It also makes an adjust approve the held ad immediately. Global; a non-number is a 400.
     - `preciseCutEdges` (boolean, default false): places each cut edge in the pause alongside a nearby word boundary, re-decodes near-empty transcript lines during hole repair, and shortens the fade to the pause. See [Precise cut edges](configuration.md#precise-cut-edges). Global; a non-boolean is a 400.
     - `cutEdgePauseDropDb` (number, 6 to 40, default 15): how far below the local speech level, in dB, a pause must drop to count as a cut-edge pause. Applies with `preciseCutEdges`. Global.
-    - `cutEdgeCrossfadeMs` (number, 0 to 200, default 40): equal-power crossfade across plain cuts under `preciseCutEdges`, in ms; 0 retains plain cuts. Global.
+    - `cutEdgeCrossfadeMs` (number, 0 to 200, default 40): equal-power crossfade across plain cuts under `preciseCutEdges`, in ms; 0 keeps plain cuts. Global.
     - `maxUncorroboratedCutShare` (number, 0 to 100, default 50): percent of an episode that cuts without supporting evidence may remove together before being held with the `high_cut_share` reason. 0 disables it. See [Cut share limit](configuration.md#cut-share-limit). Global; a value outside 0 to 100 or a non-number is a 400.
   - Feed refresh and retention:
     - `adaptiveRefreshEnabled` (boolean, default true) and `adaptiveRefreshMaxMinutes` (integer from `rssRefreshIntervalMinutes` to 1440, default 60) control adaptive per-feed refresh. See [Feed Refresh and Podping](configuration.md#feed-refresh-and-podping).
@@ -687,7 +687,7 @@ Key endpoints:
     - `parakeetCpuWorkers` (integer 1 to 16, default 1): how many Parakeet 30-second windows decode at once on CPU, at about 0.4 GB more RAM per extra window. Applies from the next transcription. `GET /api/v1/settings` also returns the read-only `parakeetCpuWorkersApplies`, true only when the backend is local Parakeet on CPU.
     - `parakeetQuantization` (`auto`, `int8`, or `fp32`, default `auto`, seeded from `PARAKEET_QUANTIZATION`): weight precision for local Parakeet. `auto` uses fp32 on CUDA and int8 on CPU. `fp32` is for CPUs without VNNI where int8 gives garbled output, at about 2.4 GB of disk and 3.1 GB of RAM. Any other value is a 400. A change reloads the model on the next transcription. `GET /api/v1/settings` also returns the read-only `parakeetQuantizationApplies`, true only when the backend is local Parakeet.
     - `tailRetranscribeMinSeconds` and `tailRetranscribeMaxSeconds` (0 to 7200 seconds, defaults 10 and 600): length range of an untranscribed episode tail that is re-transcribed without voice-activity filtering. A minimum above the maximum is a 400.
-    - `whisperCpuThreads` (integer 0 to 64, default 0, seeded from `WHISPER_CPU_THREADS`): threads local faster-whisper uses on the CPU. 0 retains the engine default of 4. It is ignored on CUDA, and a change reloads the model on the next transcription. `GET /api/v1/settings` also returns the read-only `whisperCpuThreadsApplies`, true only when the backend is local faster-whisper and the selected device is CPU. A load-time fallback from CUDA to CPU still uses the count, and the flag does not show it.
+    - `whisperCpuThreads` (integer 0 to 64, default 0, seeded from `WHISPER_CPU_THREADS`): threads local faster-whisper uses on the CPU. 0 keeps the engine default of 4. It is ignored on CUDA, and a change reloads the model on the next transcription. `GET /api/v1/settings` also returns the read-only `whisperCpuThreadsApplies`, true only when the backend is local faster-whisper and the selected device is CPU. A load-time fallback from CUDA to CPU still uses the count, and the flag does not show it.
     - `gpuTranscribeMaxConcurrent` (integer 1 to 8, default 1, seeded from `GPU_TRANSCRIBE_MAX_CONCURRENT`): caps local CUDA decodes at once. Applies from the next transcription. `GET /api/v1/settings` also returns the read-only `gpuTranscribeMaxConcurrentApplies`, true only when the transcription device is CUDA and the backend is not `mlx-whisper`.
     - `whisperBackend` (`local`, `parakeet`, `mlx-whisper`, or `openai-api`, from `WHISPER_BACKEND`): with no stored value and no `WHISPER_BACKEND`, an install that has the Parakeet packages but not faster-whisper uses `parakeet`. macOS does the same whenever the Parakeet packages are installed. Selecting a local backend whose packages are missing returns 400 (`whisperLocalAvailable`, `whisperParakeetAvailable`, and `whisperMlxAvailable` in `GET /api/v1/settings` report them; `mlx-whisper` installs only on Apple Silicon Macs); re-sending the stored value is accepted.
     - `whisperDevice` (`auto`, `cpu`, or `cuda`, seeded from `WHISPER_DEVICE`): device for the faster-whisper and Parakeet backends; `mlx-whisper` ignores it, and the status endpoint reports its `whisperDevice` as `apple-gpu`. `auto` uses CUDA when a GPU is usable. `cuda` returns 400 when none is (`whisperDeviceCudaAvailable` in `GET /api/v1/settings` reports it). A change reloads the local models on the next transcription and never interrupts a run in progress. It is the configured value; the status endpoint's `whisperDevice` remains the effective device.
@@ -704,8 +704,8 @@ Key endpoints:
   - Each run includes `runId`, `slug`, `episodeId`, `title`, `podcastTitle`, `state`, `slot`, `provider`, and `phases`.
   - `PUT` and `DELETE /api/v1/settings/providers/{provider}` take the same `affectedRunsAction` and `affectedRunsCancelIds` and return `accountChanged` and `affectedRuns` when the write moved an account.
 - `GET /api/v1/settings/providers` - Encryption readiness (`cryptoReady`) and the status of each provider (configured, source, and base URL or model where they apply, plus `headerNames`). Key values and header values are never returned.
-- `PUT /api/v1/settings/providers/{provider}` - Optional `headers` sets custom request headers for that provider's key set: a string sets or replaces a header (for example, `CF-Access-Client-Id`), `null` removes it, names not listed stay unchanged, and `{}` changes nothing. Names match without regard to case. A key set is limited to 10 headers. A name is 1 to 64 HTTP token characters and cannot be `Host`, `Content-Length`, `Transfer-Encoding`, or `Connection`. A value is 1 to 4096 characters with no line breaks, null characters, or surrounding spaces. Invalid input returns 400. Values are write-only and encrypted. Clearing the API key with `apiKey: null` retains the headers, and `DELETE` on the provider removes them. The response includes `headerNames`, sorted.
-- `POST /api/v1/settings/providers/rotate-passphrase` - Always rejects with 409: rotating the master passphrase online is not safe with several workers. Stop every worker, run `python scripts/rotate_master_passphrase.py`, update the deployment environment, and restart all workers together. An API token receives 403.
+- `PUT /api/v1/settings/providers/{provider}` - Optional `headers` sets custom request headers for that provider's key set: a string sets or replaces a header (for example, `CF-Access-Client-Id`), `null` removes it, names not listed stay unchanged, and `{}` changes nothing. Names match without regard to case. A key set is limited to 10 headers. A name is 1 to 64 HTTP token characters and cannot be `Host`, `Content-Length`, `Transfer-Encoding`, or `Connection`. A value is 1 to 4096 characters with no line breaks, null characters, or surrounding spaces. Invalid input returns 400. Values are write-only and encrypted. Clearing the API key with `apiKey: null` keeps the headers, and `DELETE` on the provider removes them. The response includes `headerNames`, sorted.
+- `POST /api/v1/settings/providers/rotate-passphrase` - Always refuses with 409: rotating the master passphrase online is not safe with several workers. Stop every worker, run `python scripts/rotate_master_passphrase.py`, update the deployment environment, and restart all workers together. An API token receives 403.
 - `POST /api/v1/settings/providers/{provider}/test` - Check a provider connection. Native System One providers check model discovery without a stage model, so a pass confirms the catalog connection, not inference.
 - `POST /api/v1/settings/providers/{provider}/test-connection` - Probe a provider with a configurable endpoint. Optional body `baseUrl` (a key present in the body takes precedence even when empty), `model`, and, for `whisper`, `skipFlacCompression`; unsaved values can be tested before saving. `whisper` uploads a one-second generated sample the way a real transcription would. The saved API key and saved headers are sent only when the tested URL has the same scheme, host, and port as the saved base URL. An optional `headers` object (same shape as on `PUT`) tries unsaved headers for that request only; they are never stored. `anthropic` and `openrouter` probe their fixed public endpoints with the saved key and ignore the body. A pass confirms model discovery, not inference.
 - `POST /api/v1/settings/providers/secondary/test-connection` - The same probe for the optional secondary provider slot. Its key is `secondaryProviderApiKey` and its headers are `secondaryProviderHeaders`; body `provider`, `baseUrl`, and `headers` override the saved `secondaryProvider` and `secondaryProviderBaseUrl` so an unsaved form can be tested. Returns `ok: false` with a `detail` when no secondary provider type is set.
@@ -1249,7 +1249,7 @@ The retention cleanup skips the processed audio of an episode that a profile use
 A handful of routes live on the feed domain itself, outside `/api/v1`, and are not part of the OpenAPI spec. They are the served RSS feed at `/{slug}`, episode audio at `/episodes/{slug}/{episodeId}.mp3`, transcripts and chapters (`.vtt`, `/chapters.json`), feed cover art at `/{slug}/cover-minuspod.jpg`, and:
 
 - `GET /episodes/{slug}/{episodeId}/artwork` - Serve a cached per-episode cover. Sends an `ETag` and `Cache-Control: no-cache`. This is the URL a local feed's per-item `<itunes:image>` points at.
-  - Local-feed episodes receive one whenever an upload, import, or embedded-artwork extraction cached one. It never fetches on demand: 404 if nothing is cached.
+  - Local-feed episodes get one whenever an upload, import, or embedded-artwork extraction cached one. It never fetches on demand: 404 if nothing is cached.
 - `GET /episodes/{slug}/{episodeId}/chapter-images/{filename}` - Serve an extracted embedded chapter image (JPEG or PNG) from local storage with no remote fetch. HEAD works as well. With authenticated feeds, it requires a valid global or scoped subscriber key as `key`, and the served chapters JSON adds it to local image URLs. Unlike the other routes here, it is listed in `openapi.yaml`, as `/api/v1/episodes/{slug}/{episode_id}/chapter-images/{filename}`.
 
 A request that arrives via Culvert receives the same documents with every link to this instance rewritten to the remote form. The Culvert base replaces the local base, and each show slug becomes its 16-character hash. This covers the RSS feed (enclosures, covers, transcript, chapters, and episode artwork links) and `chapters.json` chapter images. The cached feed is not changed, and the local response is unchanged. Responses served via Culvert have their own `ETag`, so a shared cache never confuses them with the local copy. Links to the admin UI, such as the review links some feeds put in episode notes, remain local.
@@ -1294,7 +1294,7 @@ Webhooks fire an HTTP POST to configured URLs. A custom Jinja2 payload template 
 | `Episode Failed` | Episode reaches permanently failed status |
 | `Auth Failure` | LLM provider rejects the API key as invalid or expired (401 or 403 without billing markers; rate-limited to one per 5 minutes) |
 | `Limit Exceeded` | LLM provider rejects a request because a spend or usage limit is exhausted. Examples are a monthly key limit (OpenRouter 403), out of credits (402, Anthropic low balance), or OpenAI `insufficient_quota` (rate-limited to one per 5 minutes). The key is valid; add credits or increase the limit, then reprocess the episode (it is marked permanently failed rather than retried). |
-| `Rate Limit Structural` | A single detection-window request exceeds the provider's per-minute token cap (rate-limited to one per 5 minutes). Retrying will not help; the operator must shrink the detection window or move to a higher tier. |
+| `Rate Limit Structural` | A single detection-window request exceeds the provider's per-minute token cap (rate-limited to one per 5 minutes). Retrying will not help; the operator needs to shrink the detection window or move to a higher tier. |
 | `Feed Refresh Failed` | A feed's upstream RSS fetch fails 3 times in a row. One alert per feed per 5 minutes, with a shared burst cap so an outage that breaks every feed at once sends one alert rather than one per feed. |
 | `Feed Refresh Recovered` | A feed that had raised `Feed Refresh Failed` refreshes successfully again. One per recovery. |
 | `Feed Added` | A feed is added individually through the API or the UI. Imports fire `Feeds Imported` instead. The built-in recents and one-offs feeds never fire it. Email is off by default. |
