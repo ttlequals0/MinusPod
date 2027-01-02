@@ -10,7 +10,7 @@ from client_api import client
 from client_api.auth import client_error
 from client_api.limits import status_limit
 from client_api.playback import client_episodes, compute_playback, resolve_show_key
-from config import episode_matches_feed_filters
+from config import episode_matches_feed_filters, is_direct_feed
 from database.client_settings import client_limit
 from database.podcasts import has_upstream_audio, is_youtube_feed
 from episode_gate import start_refusal
@@ -91,7 +91,7 @@ def _resolve(db, body) -> list[tuple[dict, dict]]:
 
 def _can_queue(db, podcast: dict, episode: dict, playback: dict) -> bool:
     """Whether a run may start: the audio route's start gate allows it, the state allows a run, and no feed rule stops it."""
-    if start_refusal(episode, published_exists=bool(episode.get('processed_file'))):
+    if is_direct_feed(podcast) or start_refusal(episode, published_exists=bool(episode.get('processed_file'))):
         return False
     state = playback['state']
     if state == 'passthrough':

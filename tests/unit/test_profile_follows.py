@@ -126,6 +126,7 @@ def _pre_change_database(tmp_path, feeds=4):
     conn = db.get_connection()
     conn.execute('DROP TABLE profile_follows')
     conn.execute('DROP INDEX idx_podcasts_source_guid')
+    conn.execute('ALTER TABLE podcasts DROP COLUMN direct_enabled')
     conn.execute('DELETE FROM schema_migrations WHERE name = ?', (GATE,))
     conn.commit()
     podcasts = [tuple(r) for r in conn.execute('SELECT id, slug, source_url FROM podcasts ORDER BY id')]
@@ -147,10 +148,12 @@ def test_first_profile_follows_every_existing_feed_through_minuspod(tmp_path):
     assert [tuple(r) for r in db.get_connection().execute('SELECT id, slug, source_url FROM podcasts ORDER BY id')] == podcasts
 
 
-def test_the_upgrade_adds_the_index_without_touching_rows(tmp_path):
+def test_the_upgrade_adds_the_column_and_the_index_without_touching_rows(tmp_path):
     _pre_change_database(tmp_path)
     db = Database(data_dir=str(tmp_path))
-    assert db.get_connection().execute("SELECT 1 FROM sqlite_master WHERE name = 'idx_podcasts_source_guid'").fetchone()
+    conn = db.get_connection()
+    assert {r['direct_enabled'] for r in conn.execute('SELECT direct_enabled FROM podcasts')} == {0}
+    assert conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'idx_podcasts_source_guid'").fetchone()
 
 
 def test_the_upgrade_runs_once_and_keeps_a_later_unfollow(tmp_path):

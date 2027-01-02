@@ -23,6 +23,8 @@ TABLE_DDL['podcasts'] = """CREATE TABLE IF NOT EXISTS podcasts (
     website_url TEXT,
     -- Pass-through (#521): 1 = serve episodes untouched, no processing
     passthrough_enabled INTEGER,
+    -- Direct: 1 = list and refresh only, the publisher serves the audio, nothing is processed
+    direct_enabled INTEGER DEFAULT 0,
     -- Skip ad detection (#538): 1 = transcribe and generate chapters only,
     -- no LLM ad detection and no cutting
     skip_ad_detection INTEGER,

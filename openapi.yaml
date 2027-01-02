@@ -742,8 +742,8 @@ paths:
                   description: Per-feed override. true hides non-processed episodes; false shows everything; null falls back to the global onlyExposeProcessedDefault setting.
                 processingMode:
                   type: string
-                  enum: [standard, keep_content, skip_detection, passthrough]
-                  description: Processing mode applied before the first refresh. Subscribed and YouTube feeds only; local and recents feeds reject it with a 400. Omitted means standard. cue_only is rejected on create because it needs cue templates; set it from PATCH /feeds/{slug} afterwards.
+                  enum: [standard, keep_content, skip_detection, passthrough, direct]
+                  description: Processing mode applied before the first refresh. Subscribed and YouTube feeds only; local and recents feeds reject it with a 400. Omitted means standard. cue_only is rejected on create because it needs cue templates; set it from PATCH /feeds/{slug} afterwards. direct is for subscribed feeds only and is rejected with a 400 on a YouTube feed.
                 requireManualApproval:
                   type:
                     - boolean
@@ -1530,7 +1530,8 @@ paths:
                     - keep_content
                     - standard
                     - cue_only
-                  description: Writable processing-mode preset. Sets passthroughEnabled, skipAdDetection, and detectionMode together. Cannot be combined with those fields in one request. cue_only requires at least one enabled ad_break_start and one enabled ad_break_end template on the feed; rejected with a 400 otherwise, since a boundary-only cue cannot pair safely without the LLM pass.
+                    - direct
+                  description: Writable processing-mode preset. Sets passthroughEnabled, skipAdDetection, detectionMode, and the direct flag together. direct is accepted on subscribed feeds only (400 otherwise); the feed is refreshed and listed but its audio is never downloaded or processed, the served feed lists the publisher's own enclosure URLs, and the audio route answers 302 to the publisher. A feed switched to direct keeps its processed audio on disk until retention removes it, and every processing action on it answers 409. Cannot be combined with those fields in one request. cue_only requires at least one enabled ad_break_start and one enabled ad_break_end template on the feed; rejected with a 400 otherwise, since a boundary-only cue cannot pair safely without the LLM pass.
                 passthroughEnabled:
                   type:
                     - boolean
@@ -2917,6 +2918,8 @@ paths:
         pass-through flag is set to force processing). Automatic runs on the feed stay
         pass-through. `recut` is unchanged.
 
+        A feed in direct mode is never processed: every mode answers 409.
+
         Reprocessed episodes are prioritized in the processing queue.
       operationId: reprocessEpisode
       parameters:
@@ -3434,6 +3437,7 @@ paths:
         On a pass-through feed every queued episode is processed through the normal
         pipeline (transcription, detection, cut), not relayed again, and its own
         pass-through flag is cleared. Expect the usual Whisper and AI cost and time.
+        A feed in direct mode answers 409.
       operationId: reprocessAllEpisodes
       parameters:
         - $ref: '#/components/parameters/slug'
@@ -14780,6 +14784,7 @@ paths:
       summary: Bulk episode actions
       description: |
         Apply an action to multiple episodes at once. Rate limited to 5/min.
+        On a feed in direct mode every action except `delete` answers 409.
         The `reprocess`, `reprocess_full` and `reprocess_llm` actions process the
         selected episodes even on a pass-through feed, and clear their own
         pass-through flag. `reprocess_llm` skips episodes with no saved Whisper
@@ -21570,7 +21575,8 @@ components:
             - keep_content
             - standard
             - cue_only
-          description: Effective processing mode resolved from the per-feed flags, with precedence passthrough > skip_detection > keep_content > cue_only > standard. Writable. PATCHing it sets the underlying flags canonically. Cannot be combined with passthroughEnabled, skipAdDetection, or detectionMode in one request. cue_only requires at least one enabled ad_break_start and one enabled ad_break_end template on the feed.
+            - direct
+          description: Effective processing mode resolved from the per-feed flags, with precedence direct > passthrough > skip_detection > keep_content > cue_only > standard. Writable. PATCHing it sets the underlying flags canonically. Cannot be combined with passthroughEnabled, skipAdDetection, or detectionMode in one request. cue_only requires at least one enabled ad_break_start and one enabled ad_break_end template on the feed.
         cueTemplateScoreOverride:
           type:
             - number

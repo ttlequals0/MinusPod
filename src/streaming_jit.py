@@ -28,7 +28,8 @@ from cancel import STOP_EXCEPTIONS, ProcessingCancelled, _check_cancel
 from transcriber import common, open_audio_stream
 from transcriber.settings import _max_download_mb
 from config import (ALLOWED_AUDIO_BITRATES, DEFAULT_AUDIO_BITRATE, FFPROBE_TIMEOUT, LANE_STREAM,
-                    MIN_CUT_CONFIDENCE, PROCESSING_MODE_CUE_ONLY, PROCESSING_MODE_PASSTHROUGH,
+                    MIN_CUT_CONFIDENCE, PROCESSING_MODE_CUE_ONLY, PROCESSING_MODE_DIRECT,
+                    PROCESSING_MODE_PASSTHROUGH,
                     PROCESSING_MODE_SKIP_DETECTION,
                     episode_matches_feed_filters, is_keep_like,
                     STREAM_BITRATES, STREAM_CHUNK_SECONDS_DEFAULT,
@@ -93,6 +94,7 @@ APE_TAG_MIN_BYTES = (2 * MIN_TAG_BYTES + 8
 FFMPEG_STREAM_TIMEOUT = 300
 _REAL_SLEEP = time.sleep
 _INELIGIBLE_MODES = (
+    PROCESSING_MODE_DIRECT,
     PROCESSING_MODE_PASSTHROUGH,
     PROCESSING_MODE_SKIP_DETECTION,
     PROCESSING_MODE_CUE_ONLY,

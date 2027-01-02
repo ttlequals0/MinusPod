@@ -26,7 +26,7 @@ from config import (
     resolve_skip_transcription, episode_matches_feed_filters,
 )
 from database.client_settings import client_limit
-from database.queue import AUTO_PROCESS_DORMANT, PENDING_QUEUE_LIMIT
+from database.queue import AUTO_PROCESS_DIRECT, AUTO_PROCESS_DORMANT, PENDING_QUEUE_LIMIT
 from database.search import FULL_REBUILD_SETTING
 from db_backup_service import backup_in_progress
 from processing_schedule import is_schedule_closed
@@ -543,6 +543,15 @@ def _run_claimed_episode(queued: dict, running: set, lane: str) -> ClaimResult:
             episode_row = db.get_episode(slug, episode_id)
         feed_filtered = episode_matches_feed_filters(
             {**(episode_row or {}), 'title': title, 'description': description}, podcast)
+
+        # A direct feed processes nothing, whoever asked; its audio stays with the publisher.
+        if auto_block == AUTO_PROCESS_DIRECT:
+            db.close_claimed_queue_row(queue_id, 'completed', 'skipped: direct feed')
+            stale = db.get_episode(slug, episode_id)
+            if stale and stale.get('status') == EpisodeStatus.PENDING:
+                db.upsert_episode(slug, episode_id, status=EpisodeStatus.DISCOVERED.value)
+            refresh_logger.info(f"[{slug}:{episode_id}] Skipped - direct feed")
+            return 'skipped'
 
         # An explicit user reprocess bypasses both gates below; only
         # fetched when a gate would otherwise skip this claim.

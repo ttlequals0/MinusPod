@@ -8,7 +8,7 @@ from flask import g, has_request_context
 from api import get_storage
 from base_url import served_base_url
 from client_api.shapes import ms
-from config import PROCESSING_MODE_PASSTHROUGH, resolve_processing_mode
+from config import PROCESSING_MODE_DIRECT, PROCESSING_MODE_PASSTHROUGH, resolve_processing_mode
 from database.podcasts import has_upstream_audio, is_youtube_feed
 from episode_gate import failed_retry_refusal
 from feed_build_support import feed_auth_enabled
@@ -153,7 +153,10 @@ def _audio_removed(episode: dict) -> bool:
 def _state_fields(episode, podcast, *, job, place, hold, job_detail, preview) -> dict:
     """The state and its state-only fields. Order: feed mode, preview, job, then the episode's status."""
     status = episode['status']
-    if resolve_processing_mode(podcast, episode) == PROCESSING_MODE_PASSTHROUGH:
+    mode = resolve_processing_mode(podcast, episode)
+    if mode == PROCESSING_MODE_DIRECT:
+        return {'state': 'direct'}
+    if mode == PROCESSING_MODE_PASSTHROUGH:
         return {'state': 'passthrough'}
     if preview:
         return {'state': 'streaming_preview'}

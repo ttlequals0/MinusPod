@@ -1161,9 +1161,10 @@ def resolve_detection_mode(db, slug):
     return mode if mode in DETECTION_MODES else DETECTION_MODE_BLACKLIST
 
 
-# Per-feed processing mode: the effective pipeline behavior resolved from three independent podcasts columns
-# (passthrough_enabled, skip_ad_detection, detection_mode). Columns stay independent for legacy per-field
-# writes (issue #537), but a processingMode preset write canonicalizes all three.
+# Per-feed processing mode: the effective pipeline behavior resolved from the podcasts columns
+# direct_enabled, passthrough_enabled, skip_ad_detection and detection_mode. Columns stay independent for legacy
+# per-field writes (issue #537), but a processingMode preset write canonicalizes all of them.
+PROCESSING_MODE_DIRECT = 'direct'
 PROCESSING_MODE_PASSTHROUGH = 'passthrough'
 PROCESSING_MODE_SKIP_DETECTION = 'skip_detection'
 PROCESSING_MODE_KEEP_CONTENT = 'keep_content'
@@ -1180,6 +1181,7 @@ PROCESSING_MODE_LABELS = {
     PROCESSING_MODE_KEEP_CONTENT: 'Keep content only',
     PROCESSING_MODE_SKIP_DETECTION: 'Transcript and chapters only',
     PROCESSING_MODE_PASSTHROUGH: 'Pass-through',
+    PROCESSING_MODE_DIRECT: 'Direct',
     PROCESSING_MODE_CUE_ONLY: 'Cue-only',
     PROCESSING_MODE_SPONSORBLOCK: 'SponsorBlock',
     PROCESSING_MODE_PATTERNS: 'Known ads only',
@@ -1189,12 +1191,14 @@ PROCESSING_MODE_LABELS = {
 def resolve_feed_processing_mode(podcast_row):
     """Effective processing mode from an already-fetched podcasts row.
 
-    Precedence: passthrough > skip_ad_detection > keep_content > cue_only > standard, the pipeline's historical
-    branch order (passthrough returned before the skip check; a skipped detection stage never consulted
+    Precedence: direct > passthrough > skip_ad_detection > keep_content > cue_only > standard, the pipeline's
+    historical branch order (passthrough returned before the skip check; a skipped detection stage never consulted
     detection_mode). Like resolve_detection_mode, only the exact 'keep_content' value opts in.
     """
     if not podcast_row:
         return PROCESSING_MODE_STANDARD
+    if podcast_row.get('direct_enabled'):
+        return PROCESSING_MODE_DIRECT
     if podcast_row.get('passthrough_enabled'):
         return PROCESSING_MODE_PASSTHROUGH
     if podcast_row.get('skip_ad_detection'):
@@ -1206,13 +1210,21 @@ def resolve_feed_processing_mode(podcast_row):
     return PROCESSING_MODE_STANDARD
 
 
+def is_direct_feed(podcast_row) -> bool:
+    """True when the feed is in direct mode: listed and refreshed, never downloaded or processed."""
+    return resolve_feed_processing_mode(podcast_row) == PROCESSING_MODE_DIRECT
+
+
 def resolve_processing_mode(podcast_row, episode_row):
     """Effective mode for one episode from its tri-state passthrough_enabled: 1 forces pass-through (#746),
-    0 (an explicit reprocess, #1215) lifts a pass-through feed to the next mode down, NULL inherits the feed."""
+    0 (an explicit reprocess, #1215) lifts a pass-through feed to the next mode down, NULL inherits the feed.
+    A direct feed processes nothing, so it wins over the episode flag."""
     flag = episode_row.get('passthrough_enabled') if episode_row else None
+    mode = resolve_feed_processing_mode(podcast_row)
+    if mode == PROCESSING_MODE_DIRECT:
+        return mode
     if flag == 1:
         return PROCESSING_MODE_PASSTHROUGH
-    mode = resolve_feed_processing_mode(podcast_row)
     if mode == PROCESSING_MODE_PASSTHROUGH and flag == 0:
         return resolve_feed_processing_mode({**podcast_row, 'passthrough_enabled': 0})
     return mode
@@ -1245,17 +1257,19 @@ def resolve_run_lane(podcast_row, episode_row):
 # below (guarded by test_round_trip_through_resolver).
 PROCESSING_MODE_COLUMN_UPDATES = {
     PROCESSING_MODE_PASSTHROUGH: {
-        'passthrough_enabled': 1, 'skip_ad_detection': 0, 'detection_mode': None},
+        'direct_enabled': 0, 'passthrough_enabled': 1, 'skip_ad_detection': 0, 'detection_mode': None},
     PROCESSING_MODE_SKIP_DETECTION: {
-        'passthrough_enabled': 0, 'skip_ad_detection': 1, 'detection_mode': None},
+        'direct_enabled': 0, 'passthrough_enabled': 0, 'skip_ad_detection': 1, 'detection_mode': None},
     PROCESSING_MODE_KEEP_CONTENT: {
-        'passthrough_enabled': 0, 'skip_ad_detection': 0,
+        'direct_enabled': 0, 'passthrough_enabled': 0, 'skip_ad_detection': 0,
         'detection_mode': DETECTION_MODE_KEEP_CONTENT},
     PROCESSING_MODE_STANDARD: {
-        'passthrough_enabled': 0, 'skip_ad_detection': 0, 'detection_mode': None},
+        'direct_enabled': 0, 'passthrough_enabled': 0, 'skip_ad_detection': 0, 'detection_mode': None},
     PROCESSING_MODE_CUE_ONLY: {
-        'passthrough_enabled': 0, 'skip_ad_detection': 0,
+        'direct_enabled': 0, 'passthrough_enabled': 0, 'skip_ad_detection': 0,
         'detection_mode': DETECTION_MODE_CUE_ONLY},
+    PROCESSING_MODE_DIRECT: {
+        'direct_enabled': 1, 'passthrough_enabled': 0, 'skip_ad_detection': 0, 'detection_mode': None},
 }
 
 

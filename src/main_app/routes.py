@@ -56,9 +56,9 @@ from youtube import settings as yt_settings
 from youtube.feed import source_link as youtube_source_link
 from utils.constants import EpisodeStatus, REPROCESS_SOURCE_JIT
 from utils.episode_paths import MEDIA_VERSION_HEADER, published_episode_version, version_of_audio_path
-from utils.safe_http import ResponseDeadlineError, URLTrust, safe_head
+from utils.safe_http import ResponseDeadlineError, URLTrust, safe_head, validate_feed_source_url
 from utils.time import parse_iso_utc, utc_now_iso
-from utils.url import SSRFError
+from utils.url import SSRFError, reject_url_whitespace
 from utils.validation import (
     validate_slug_param,
     validate_slug_and_episode_params,
@@ -769,6 +769,22 @@ def _permanently_failed_response():
     return Response("Episode processing has permanently failed after multiple attempts", status=410)
 
 
+def _direct_audio_response(slug, episode_id, episode, feed_map):
+    """302 to the publisher's audio for a direct feed; a URL that fails validation is a 404, and no run starts."""
+    url = (episode or {}).get('original_url')
+    if not url:
+        ep_data, _ = _lookup_episode(slug, episode_id, feed_map, episode_row=episode)
+        url = (ep_data or {}).get('url')
+    try:
+        reject_url_whitespace(url)
+        target = validate_feed_source_url(url)
+    except (SSRFError, TypeError):
+        feed_logger.warning(f"[{slug}:{episode_id}] Direct feed audio URL refused")
+        abort(404)
+    feed_logger.info(f"[{slug}:{episode_id}] Direct feed, redirecting to the publisher")
+    return redirect(target, code=302)
+
+
 def _blocked_agent_response(slug, episode_id, podcast, episode, feed_map, requested_version):
     """Where a blocked crawler is sent instead of a processing run."""
     if is_youtube_feed(podcast):
@@ -1037,6 +1053,10 @@ def register_routes(app):
         # Check episode status
         episode = db.get_episode(slug, episode_id)
         status = episode['status'] if episode else None
+
+        # A direct feed never serves or starts audio of its own, even where processed audio is still on disk.
+        if episode.get('feed_direct_enabled') if episode else db.is_direct_feed_slug(slug):
+            return _direct_audio_response(slug, episode_id, episode, feed_map)
 
         if status == EpisodeStatus.PROCESSED:
             if episode.get('approval_pending_at'):

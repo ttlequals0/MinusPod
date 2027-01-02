@@ -337,7 +337,7 @@ class EpisodeMixin:
         """Get episode by slug and episode_id."""
         conn = self.get_connection()
         cursor = conn.execute(
-            f"""SELECT e.*, p.slug, p.title AS podcast_title,
+            f"""SELECT e.*, p.slug, p.title AS podcast_title, p.direct_enabled AS feed_direct_enabled,
                       -- Fixed-width ISO stamps compare as strings; NULL yields NULL.
                       (e.chapters_regen_started_at > ?) AS chapters_regen_active,
                       {_PROCESSED_EPISODE_EXISTS_SQL} AS has_been_processed,

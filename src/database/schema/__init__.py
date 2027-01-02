@@ -849,6 +849,7 @@ class SchemaMixin(DeferredUpgradeMixin):
             ('dai_platform_override', 'TEXT'),
             ('source_guid', 'TEXT'),
             ('source_guid_status', 'TEXT'),
+            ('direct_enabled', 'INTEGER DEFAULT 0'),
             ('network_id_override', 'TEXT'),
             ('audio_analysis_override', 'TEXT'),
             ('created_at', "TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))"),

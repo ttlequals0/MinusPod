@@ -293,6 +293,12 @@ class PodcastMixin:
         ).fetchone()
         return dict(row) if row else None
 
+    def is_direct_feed_slug(self, slug: str) -> bool:
+        """True when the feed is in direct mode."""
+        row = self.get_connection().execute(
+            "SELECT direct_enabled FROM podcasts WHERE slug = ?", (slug,)).fetchone()
+        return bool(row and row['direct_enabled'])
+
     def get_podcast_rss_freshness(self, slug: str) -> tuple[str | None, str | None]:
         """Return (last_checked_at, last_refresh_attempt_at) for a feed, both None when it is unknown."""
         row = self.get_connection().execute(
@@ -586,7 +592,7 @@ class PodcastMixin:
                 'update_hint_seconds', 'feed_complete', 'last_refresh_error_kind',
                 'last_refresh_error_at', 'last_refresh_failure_at',
                 'parse_failure_count', 'last_parse_failure_at',
-                'website_url', 'passthrough_enabled', 'skip_ad_detection',
+                'website_url', 'passthrough_enabled', 'direct_enabled', 'skip_ad_detection',
                 'last_podping_at', 'podping_uses', 'podping_hive_accounts',
                 'podping_checked_at', 'channel_metadata_at',
                 'segment_category_actions', 'segment_override_actions',

@@ -1214,7 +1214,8 @@ class RSSParser:
                     itunes_block: bool = False,
                     podcasting2_flags: dict[str, tuple[bool, bool]] | None = None,
                     podcast_row: dict | None = None,
-                    declared_sizes: dict[str, int] | None = None) -> str:
+                    declared_sizes: dict[str, int] | None = None,
+                    direct: bool = False) -> str:
         """Modify RSS feed to use our server URLs.
 
         Args:
@@ -1248,6 +1249,7 @@ class RSSParser:
                 (isPermaLink="false") instead of upstream entry ids (#598), matching DB-appended items.
             hide_filters: Feed filter row (title_skip_action 'hide'); entries it filters, upstream
                 and DB-appended, are dropped from the served feed.
+            direct: Direct feed: each enclosure keeps the publisher's own URL, type and length.
         """
         feed = (parsed_feed if parsed_feed is not None
                 else self.parse_feed(feed_content, source=slug))
@@ -1432,7 +1434,11 @@ class RSSParser:
                 else:
                     upstream_length = self._upstream_enclosure_length(enclosure)
                     length_attr = f' length="{upstream_length}"' if upstream_length else ''
-            lines.append(f'  <enclosure url="{modified_url}" type="audio/mpeg"{length_attr} />')
+            if direct:
+                enclosure_type = self._escape_xml(enclosure.get('type') or 'audio/mpeg')
+                lines.append(f'  <enclosure url="{self._escape_xml(episode_url)}" type="{enclosure_type}"{length_attr} />')
+            else:
+                lines.append(f'  <enclosure url="{modified_url}" type="audio/mpeg"{length_attr} />')
 
             # Processed enclosures need the duration of the served file.
             processed_duration = (processed_ep or {}).get('new_duration')

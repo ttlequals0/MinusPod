@@ -14,9 +14,11 @@ from config import (
     FEED_REFRESH_OUTAGE_MIN_FEEDS,
     FEED_REFRESH_OUTAGE_RETRY_BASE_SECONDS,
     FEED_REFRESH_OUTAGE_RETRY_JITTER_SECONDS,
+    PROCESSING_MODE_DIRECT,
     PROCESSING_MODE_PASSTHROUGH,
     episode_matches_feed_filters,
     resolve_adaptive_refresh,
+    is_direct_feed,
     resolve_feed_processing_mode,
     resolve_processing_summary_in_notes,
     resolve_review_links_in_notes,
@@ -557,11 +559,13 @@ def refresh_rss_feed(slug: str, feed_url: str, force: bool = False,
 def on_feed_mode_changed(slug, before_row, after_row):
     """Re-render what a feed's processing mode shows. Returns the refresh outcome, None when nothing changed.
 
-    Only a pass-through flip reaches served output (cover badge); the etag is cleared first so a failed refresh cannot 304.
+    Only a pass-through flip (cover badge) or a direct flip (enclosure links) reaches served output; the etag is
+    cleared first so a failed refresh cannot 304.
     """
-    def passthrough(row):
-        return resolve_feed_processing_mode(row) == PROCESSING_MODE_PASSTHROUGH
-    if passthrough(before_row) == passthrough(after_row):
+    def served_shape(row):
+        mode = resolve_feed_processing_mode(row)
+        return mode if mode in (PROCESSING_MODE_PASSTHROUGH, PROCESSING_MODE_DIRECT) else None
+    if served_shape(before_row) == served_shape(after_row):
         return None
     db.update_podcast_etag(slug, None, None)
     outcome = refresh_rss_feed(slug, (after_row or {}).get('source_url'), force=True)
@@ -1051,7 +1055,9 @@ def _render_and_save_served_rss(slug, feed_content, parsed_feed, podcast):
     -> hard fallback via the database mixin.
     """
     feed_cap = db.get_max_episodes_for_podcast(slug, podcast=podcast)
-    extra_episodes = db.get_processed_episodes_for_feed(podcast['id'])
+    direct = is_direct_feed(podcast)
+    # A direct feed lists the publisher's episodes only; processed audio left on disk is not served.
+    extra_episodes = [] if direct else db.get_processed_episodes_for_feed(podcast['id'])
     # Backfill the enclosure length for rows finalized before the
     # processed_size_bytes column existed; a one-time stat per episode.
     for ep in extra_episodes:
@@ -1059,7 +1065,7 @@ def _render_and_save_served_rss(slug, feed_content, parsed_feed, podcast):
 
     # When the resolved value is True, hide upstream entries that have not
     # finished processing so auto-downloading clients don't hit 503.
-    processed_only = db.is_only_expose_processed_for_podcast(slug, podcast=podcast)
+    processed_only = not direct and db.is_only_expose_processed_for_podcast(slug, podcast=podcast)
     review_links = resolve_review_links_in_notes(db, podcast)
     processed_ids = None
     review_link_ids = None
@@ -1074,7 +1080,7 @@ def _render_and_save_served_rss(slug, feed_content, parsed_feed, podcast):
             review_link_ids = statuses.keys() - awaiting_ids
 
     declared_sizes = None
-    if not processed_only:
+    if not processed_only and not direct:
         import streaming_jit
         sized_ids = {ep['episode_id'] for ep in extra_episodes if ep.get('processed_size_bytes')}
 
@@ -1126,7 +1132,8 @@ def _render_and_save_served_rss(slug, feed_content, parsed_feed, podcast):
                                           itunes_block=itunes_block,
                                           podcasting2_flags=details.flags,
                                           podcast_row=podcast,
-                                          declared_sizes=declared_sizes)
+                                          declared_sizes=declared_sizes,
+                                          direct=direct)
     storage.save_rss(slug, modified_rss)
 
 

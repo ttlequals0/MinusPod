@@ -46,6 +46,7 @@ from config import (
     PROCESSING_MODE_STANDARD,
     PROCESSING_MODE_CUE_ONLY,
     PROCESSING_MODE_COLUMN_UPDATES,
+    PROCESSING_MODE_DIRECT,
     CUE_ONLY_SAFETY_VALUES,
     LOW_AD_YIELD_ACTIONS,
     EPISODE_LOGS_VALUES,
@@ -310,6 +311,9 @@ def _normalize_processing_mode(value):
         return dict(PROCESSING_MODE_COLUMN_UPDATES[value]), None
     return None, (f"processingMode must be one of: "
                   f"{', '.join(sorted(PROCESSING_MODE_COLUMN_UPDATES))}")
+
+
+_DIRECT_SUBSCRIBED_ONLY = 'processingMode direct is only for subscribed feeds with an upstream RSS'
 
 
 def _normalize_create_processing_mode(value):
@@ -1526,6 +1530,8 @@ def _add_youtube_feed(data, db):
         mode_updates, err = _normalize_create_processing_mode(data['processingMode'])
         if err:
             return error_response(err, 400)
+        if data['processingMode'] == PROCESSING_MODE_DIRECT:
+            return error_response(_DIRECT_SUBSCRIBED_ONLY, 400)
     try:
         feed_auth_key = get_feed_auth_key(db)
         feed_url = _public_feed_url(slug, feed_auth_key)
@@ -2341,6 +2347,8 @@ def update_feed(slug):
             ok, why = _cue_only_templates_ok(db, podcast)
             if not ok:
                 return error_response(why, 400)
+        if data['processingMode'] == PROCESSING_MODE_DIRECT and not has_upstream_audio(podcast):
+            return error_response(_DIRECT_SUBSCRIBED_ONLY, 400)
         updates.update(mode_updates)
 
     if 'cueOnlySafety' in data:
@@ -3166,7 +3174,10 @@ def rerender_segments(slug):
     if not podcast:
         return error_response('Feed not found', 404)
 
-    from api.episodes.runs import _check_recut_preconditions, _queue_recut
+    from api.episodes.runs import _check_recut_preconditions, _queue_recut, direct_feed_refusal
+
+    if (refusal := direct_feed_refusal(podcast)) is not None:
+        return refusal
 
     # get_episodes defaults to a 50-row page; a feed's processed backlog can
     # exceed that, so ask for effectively "all" (storage.py uses the same

@@ -210,7 +210,7 @@ FEED_COLUMNS = (
     'splice_veto_enabled', 'cue_gated_approval', 'differential_fetch_enabled',
     'differential_fetch_mode', 'max_episodes', 'only_expose_processed_episodes',
     'require_manual_approval',
-    'website_url', 'passthrough_enabled', 'skip_ad_detection',
+    'website_url', 'passthrough_enabled', 'direct_enabled', 'skip_ad_detection',
     'segment_category_actions', 'segment_override_actions', 'detect_show_segments', 'skip_second_pass',
     'snip_short_asks', 'hold_for_review',
     'transcript_differential', 'skip_transcription', 'cue_only_safety',
@@ -239,7 +239,7 @@ FEED_BOOL_COLUMNS = frozenset({
     'splice_veto_enabled', 'cue_gated_approval', 'only_expose_processed_episodes',
     'title_prefix_author', 'show_notes_chapters',
     'require_manual_approval',
-    'passthrough_enabled', 'skip_ad_detection', 'detect_show_segments',
+    'passthrough_enabled', 'direct_enabled', 'skip_ad_detection', 'detect_show_segments',
     'snip_short_asks', 'hold_for_review',
     'skip_second_pass', 'transcript_differential', 'skip_transcription',
     'explicit', 'cue_create_from_pairs_override', 'cue_cut_matches_override',
@@ -1798,6 +1798,8 @@ def _validated_feed_updates(db, podcast, payload, feed_type, *, confirmed_ceilin
     range_error = feed_api._validate_duration_range({**(podcast or {}), **updates})
     if range_error:
         raise ConfigTransferError(range_error)
+    if updates.get('direct_enabled') and feed_type != 'subscribed':
+        raise ConfigTransferError('direct_enabled is only for subscribed feeds')
     if updates.get('skip_transcription'):
         effective = {**(podcast or {}), **updates}
         skip_error = skip_transcription_error(

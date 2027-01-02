@@ -10,8 +10,8 @@ from api import (
     get_database, get_storage, get_status_service,
 )
 from config import (
-    LANE_MAIN, LANE_STREAM, episode_matches_feed_filters, is_keep_like, is_pending_review, normalize_segment_category, resolve_processing_mode, DEFAULT_SEGMENT_ACTION,
-    PROCESSING_MODE_PASSTHROUGH, PROCESSING_MODE_SKIP_DETECTION, PROCESSING_MODE_CUE_ONLY,
+    LANE_MAIN, LANE_STREAM, episode_matches_feed_filters, is_direct_feed, is_keep_like, is_pending_review, normalize_segment_category, resolve_processing_mode, DEFAULT_SEGMENT_ACTION,
+    PROCESSING_MODE_DIRECT, PROCESSING_MODE_PASSTHROUGH, PROCESSING_MODE_SKIP_DETECTION, PROCESSING_MODE_CUE_ONLY,
 )
 from database.episodes import EPISODE_FRESH_START
 from database.podcasts import bulk_delete_removes_episodes, is_local_feed, is_youtube_feed
@@ -210,6 +210,13 @@ _QUEUE_PAGE_DEFAULT_LIMIT = PENDING_QUEUE_LIMIT
 _QUEUE_PAGE_MAX_LIMIT = 1000
 
 
+def direct_feed_refusal(podcast):
+    """409 for a feed in direct mode, whose audio is never downloaded or processed; None otherwise."""
+    if is_direct_feed(podcast):
+        return error_response('Processing mode is direct; this feed\'s audio is not downloaded or processed', 409)
+    return None
+
+
 def _mode_allowed(mode, context):
     spec = REPROCESS_MODE_SPECS.get(mode)
     return spec is not None and context in spec['contexts']
@@ -245,6 +252,8 @@ def reprocess_all_episodes(slug):
     podcast = db.get_podcast_row(slug)
     if not podcast:
         return error_response('Feed not found', 404)
+    if (refusal := direct_feed_refusal(podcast)) is not None:
+        return refusal
 
     # Get all episodes that have been processed
     episodes, _ = db.get_episodes(slug, status=EpisodeStatus.PROCESSED.value)
@@ -367,6 +376,8 @@ def bulk_episode_action(slug):
         return error_response('Maximum 500 episodes per bulk action', 400)
     if action not in ('process', 'reprocess', 'reprocess_full', 'reprocess_llm', 'delete'):
         return error_response('Invalid action. Use: process, reprocess, reprocess_full, reprocess_llm, delete', 400)
+    if action != 'delete' and (refusal := direct_feed_refusal(podcast)) is not None:
+        return refusal
 
     queued = 0
     skipped = 0
@@ -568,6 +579,8 @@ def set_episodes_passthrough(slug):
 
     episode_ids = data.get('episodeIds')
     enabled = data.get('enabled')
+    if enabled is True and (refusal := direct_feed_refusal(podcast)) is not None:
+        return refusal
 
     if not isinstance(episode_ids, list) or not episode_ids:
         return error_response('episodeIds is required and must be a non-empty array', 400)
@@ -657,7 +670,7 @@ def retry_ad_detection(slug, episode_id):
     # makes no LLM call even when its feed is on the standard mode.
     episode = db.get_episode(slug, episode_id)
     mode = resolve_processing_mode(podcast, episode)
-    if mode in (PROCESSING_MODE_PASSTHROUGH, PROCESSING_MODE_SKIP_DETECTION,
+    if mode in (PROCESSING_MODE_DIRECT, PROCESSING_MODE_PASSTHROUGH, PROCESSING_MODE_SKIP_DETECTION,
                 PROCESSING_MODE_CUE_ONLY):
         return error_response(
             f'Processing mode is {mode}; LLM ad detection is disabled '
@@ -1326,7 +1339,7 @@ def apply_pending_recuts():
         slug, episode_id = row['podcast_slug'], row['episode_id']
         episode = db.get_episode(slug, episode_id)
         podcast = db.get_podcast_row(slug)
-        if not episode or not podcast:
+        if not episode or not podcast or is_direct_feed(podcast):
             skipped += 1
             continue
         if _recut_handled_by_own_run(row):
@@ -1404,6 +1417,8 @@ def _reprocess_episode_with_mode(slug, episode_id, legacy=False):
     podcast = db.get_podcast_row(slug)
     if not podcast:
         return error_response('Podcast not found', 404)
+    if (refusal := direct_feed_refusal(podcast)) is not None:
+        return refusal
 
     # LLM-only reprocess reuses the saved transcript to skip re-transcription;
     # it cannot run without one. Mirror retry-ad-detection's guard.
