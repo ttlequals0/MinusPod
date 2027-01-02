@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { QRCodeSVG } from 'qrcode.react';
 import { startPairing, type PairingCode } from '../../../api/clientAdmin';
@@ -26,9 +26,14 @@ function PairingDialog({ profileId, profileName, onClose }: { profileId: number;
   const creating = create.isPending;
   const error = create.error ? getErrorMessage(create.error, 'Could not create a pairing code.') : null;
 
-  // Create the first code on open.
+  // The ref survives the StrictMode remount, so opening creates one code.
   const { mutate: createCode } = create;
-  useEffect(() => { createCode(); }, [createCode]);
+  const requested = useRef(false);
+  useEffect(() => {
+    if (requested.current) return;
+    requested.current = true;
+    createCode();
+  }, [createCode]);
 
   const remaining = code ? code.expiresAt - now : 0;
   const expired = code !== null && remaining <= 0;

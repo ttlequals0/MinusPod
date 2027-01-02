@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { StrictMode } from 'react';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -40,6 +41,20 @@ describe('formatCountdown', () => {
 });
 
 describe('PairingDialog', () => {
+  it('requests exactly one code on open under StrictMode', async () => {
+    api.startPairing.mockResolvedValue(code('123456', Date.now() + 600_000));
+    const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+    render(
+      <StrictMode>
+        <QueryClientProvider client={queryClient}>
+          <PairingDialog profileId={2} profileName="Alex" onClose={() => {}} />
+        </QueryClientProvider>
+      </StrictMode>,
+    );
+    expect(await screen.findByText('123456')).toBeTruthy();
+    expect(api.startPairing).toHaveBeenCalledTimes(1);
+  });
+
   it('shows the username, PIN, and a QR payload without the PIN', async () => {
     api.startPairing.mockResolvedValue(code('123456', Date.now() + 600_000));
     renderDialog(<PairingDialog profileId={2} profileName="Alex" onClose={() => {}} />);
