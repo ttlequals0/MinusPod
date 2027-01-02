@@ -265,7 +265,14 @@ def raise_limit_low(db):
     db.set_setting('client_sessions_per_profile', '5')
 
 
-def test_a_clear_that_lands_before_the_archive_write_leaves_no_file_and_no_change(db, monkeypatch):
+@pytest.fixture
+def no_wait(monkeypatch):
+    """A removal that meets the roll's lock gives up at once, as another worker's erase would after its wait."""
+    monkeypatch.setattr(listening_rollup, 'REMOVE_LOCK_WAIT', 0)
+    monkeypatch.setattr(listening_rollup, 'ROLLUP_LOCK_WAIT', 0)
+
+
+def test_a_clear_that_lands_before_the_archive_write_leaves_no_file_and_no_change(db, monkeypatch, no_wait):
     store(db, [make(db, n) for n in range(1, 9)])
     raise_limit_low(db)
     real = listening_rollup.archive_sessions
@@ -287,7 +294,7 @@ def test_a_clear_that_lands_between_the_archive_write_and_the_transaction_leaves
 
     def clear_after(data_dir, profile, rows):
         path = real(data_dir, profile, rows)
-        # the erase has committed but has not yet removed the folder
+        # the erase has committed and waits for the lock to remove the folder
         db.get_connection().execute("DELETE FROM listening_sessions WHERE profile_id = 1")
         db.get_connection().commit()
         assert path.exists()
@@ -299,19 +306,82 @@ def test_a_clear_that_lands_between_the_archive_write_and_the_transaction_leaves
     assert count(db, 'listening_rollups') == 0 and count(db, 'listening_rolled_ids') == 0
 
 
-def test_a_real_erase_between_the_archive_write_and_the_transaction_leaves_no_file(db, monkeypatch):
+def test_a_real_erase_between_the_archive_write_and_the_transaction_leaves_no_file(db, monkeypatch, no_wait):
     store(db, [make(db, n) for n in range(1, 9)])
     raise_limit_low(db)
     real = listening_rollup.archive_sessions
 
     def erase_after(data_dir, profile, rows):
         path = real(data_dir, profile, rows)
-        db.erase_profile_data(1)
+        assert db.erase_profile_data(1)
         return path
 
     monkeypatch.setattr(listening_rollup, 'archive_sessions', erase_after)
     assert listening_rollup.roll_up_if_needed(db, 1) == 0
     assert files(db) == [] and count(db, 'listening_rollups') == 0
+
+
+def test_a_rollup_that_starts_after_an_erase_writes_nothing(db):
+    store(db, [make(db, n) for n in range(1, 9)])
+    raise_limit_low(db)
+    db.erase_profile_data(1)
+    assert listening_rollup.roll_up_if_needed(db, 1) == 0
+    assert not listening_rollup.archive_dir(db.data_dir, 1).exists()
+    assert count(db, 'listening_rollups') == 0 and count(db, 'listening_rolled_ids') == 0
+
+
+def test_an_erase_after_a_completed_rollup_removes_the_file(db):
+    store(db, [make(db, n) for n in range(1, 9)])
+    raise_limit_low(db)
+    assert listening_rollup.roll_up_if_needed(db, 1) == 8
+    assert len(files(db)) == 1
+    db.erase_profile_data(1)
+    assert not listening_rollup.archive_dir(db.data_dir, 1).exists() and count(db, 'listening_rollups') == 0
+
+
+def test_the_same_batch_rolled_twice_leaves_one_file_with_every_session_and_the_totals(db):
+    store(db, [make(db, n) for n in range(1, 9)])
+    conn = db.get_connection()
+    rows = db.listening_oldest_sessions(conn, 8, profile_id=1)
+    profile = db.get_profile(1)
+    assert listening_rollup._roll_batch(db, profile, rows) == 8
+    [path] = files(db)
+    total = conn.execute("SELECT SUM(listened_ms), SUM(sessions) FROM listening_rollups").fetchone()
+    assert listening_rollup._roll_batch(db, profile, rows) == -1
+    assert files(db) == [path]
+    assert len(json.loads(path.read_text())['sessions']) == 8
+    assert conn.execute("SELECT SUM(listened_ms), SUM(sessions) FROM listening_rollups").fetchone()[:] == total[:]
+    assert not list(path.parent.glob('*.tmp'))
+
+
+def test_a_rollup_that_cannot_take_the_lock_skips_the_round_and_changes_nothing(db, monkeypatch):
+    store(db, [make(db, n) for n in range(1, 9)])
+    raise_limit_low(db)
+    monkeypatch.setattr(listening_rollup, 'ROLLUP_LOCK_WAIT', 0)
+    with listening_rollup.archive_lock(db.data_dir, 1, 0) as held:
+        assert held
+        assert listening_rollup.roll_up_if_needed(db, 1) == 0
+    assert count(db, 'listening_sessions') == 8 and files(db) == []
+    assert listening_rollup.roll_up_if_needed(db, 1) == 8
+
+
+def test_the_lock_is_released_when_the_work_under_it_raises(db):
+    with pytest.raises(RuntimeError):
+        with listening_rollup.archive_lock(db.data_dir, 1, 0) as held:
+            assert held
+            raise RuntimeError('boom')
+    with listening_rollup.archive_lock(db.data_dir, 1, 0) as held:
+        assert held
+
+
+def test_a_removal_that_meets_the_lock_reports_a_file_left_behind(db, two, caplog):
+    with listening_rollup.archive_lock(db.data_dir, 1, 0):
+        listening_rollup.REMOVE_LOCK_WAIT, saved = 0, listening_rollup.REMOVE_LOCK_WAIT
+        try:
+            assert listening_rollup.remove_archive(db.data_dir, 1) is True
+        finally:
+            listening_rollup.REMOVE_LOCK_WAIT = saved
+    assert len(files(db)) == 1
 
 
 def test_a_rollup_after_a_completed_roll_keeps_its_file(db):
