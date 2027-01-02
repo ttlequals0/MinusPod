@@ -17,6 +17,7 @@ import { formatDateTime, formatTimeAgo } from '../../utils/format';
 import ConnectionTestButton from './ConnectionTestButton';
 import ModelSelect from './ModelSelect';
 import ProviderKeyField from './ProviderKeyField';
+import type { RequestHeadersChange } from './RequestHeadersField';
 import { ProviderFields, keyMetaForType } from './ProviderFields';
 import { btnBase, btnSecondary, btnOutline } from '../../components/buttonStyles';
 import { focusRing, inputBase, selectBase, labelBase } from '../../components/fieldStyles';
@@ -36,6 +37,7 @@ interface FailoverLlm {
   verificationModel: string;
   chaptersModel: string;
   apiKeyConfigured: boolean;
+  headerNames: string[];
 }
 
 interface FailoverWhisper {
@@ -48,6 +50,7 @@ interface FailoverWhisper {
   maxAttempts: number | null;
   language: string;
   apiKeyConfigured: boolean;
+  headerNames: string[];
 }
 
 interface FailoverSectionProps {
@@ -69,12 +72,14 @@ interface FailoverSectionProps {
   onLlmChange: (patch: Partial<FailoverLlm>) => void;
   onLlmApiKeySave: (key: string) => Promise<void>;
   onLlmApiKeyClear: () => Promise<void>;
+  onLlmHeadersChange: RequestHeadersChange;
   failoverCatalog: ModelCatalog;
   whisper: FailoverWhisper;
   activeWhisperMaxAttempts: number;
   onWhisperChange: (patch: Partial<FailoverWhisper>) => void;
   onWhisperApiKeySave: (key: string) => Promise<void>;
   onWhisperApiKeyClear: () => Promise<void>;
+  onWhisperHeadersChange: RequestHeadersChange;
   skipFlacCompression: boolean;
   cryptoReady: boolean;
   availability?: BackendAvailability;
@@ -211,8 +216,8 @@ function FailoverSection({
   storageKey, onToggle,
   overview, overviewLoading, onTrigger, onCancel, onProbeNow, actionPending, probePending, actionError,
   probeIntervalMinutes, onProbeIntervalChange, recoveryProbes, onRecoveryProbesChange,
-  llm, onLlmChange, onLlmApiKeySave, onLlmApiKeyClear, failoverCatalog,
-  whisper, activeWhisperMaxAttempts, onWhisperChange, onWhisperApiKeySave, onWhisperApiKeyClear, skipFlacCompression, cryptoReady,
+  llm, onLlmChange, onLlmApiKeySave, onLlmApiKeyClear, onLlmHeadersChange, failoverCatalog,
+  whisper, activeWhisperMaxAttempts, onWhisperChange, onWhisperApiKeySave, onWhisperApiKeyClear, onWhisperHeadersChange, skipFlacCompression, cryptoReady,
   availability = ALL_BACKENDS_AVAILABLE,
 }: FailoverSectionProps) {
   const llmEnabled = useLlmEnabled();
@@ -362,6 +367,8 @@ function FailoverSection({
                 keyHelper={keyMeta.helper}
                 onProviderKeySave={(_provider, apiKey) => onLlmApiKeySave(apiKey)}
                 onProviderKeyClear={() => onLlmApiKeyClear()}
+                keyHeaderNames={llm.headerNames}
+                onKeyHeadersChange={onLlmHeadersChange}
                 onProviderKeyTest={async () => {
                   const result = await testFailoverProviderConnection(llm.provider);
                   return { ok: result.ok, error: result.ok ? undefined : result.detail };
@@ -495,6 +502,8 @@ function FailoverSection({
                     testOnSave={false}
                     onSave={(_provider, apiKey) => onWhisperApiKeySave(apiKey)}
                     onClear={() => onWhisperApiKeyClear()}
+                    headerNames={whisper.headerNames}
+                    onHeadersChange={onWhisperHeadersChange}
                     onTest={async () => {
                       const result = await testFailoverWhisperConnection(
                         whisper.apiBaseUrl, whisper.apiModel, skipFlacCompression);

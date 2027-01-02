@@ -37,6 +37,15 @@ _KEY_LEN = 32
 _SALT_LEN = 16
 _NONCE_LEN = 12
 
+# API key settings that can have a custom request header set; its setting is named after the key.
+HEADER_KEY_SETTINGS = (
+    "anthropic_api_key", "openai_api_key", "typesafe_api_key", "systemone_api_key",
+    "openrouter_api_key", "ollama_api_key", "secondary_provider_api_key", "whisper_api_key",
+    "failover_llm_api_key", "failover_whisper_api_key",
+)
+REQUEST_HEADER_SETTINGS = {
+    key: key.removesuffix("_api_key") + "_request_headers" for key in HEADER_KEY_SETTINGS}
+
 # Settings keys that must always be stored encrypted.
 # ``flask_secret_key`` and webhook HMAC secrets are tracked separately
 # (bootstrap ordering requires them to read before crypto is available).
@@ -66,6 +75,7 @@ SECRET_SETTING_KEYS = frozenset(
         "gpodder_password",
         "abs_api_key",
         "client_poke_access_tokens",
+        *REQUEST_HEADER_SETTINGS.values(),
     }
 )
 

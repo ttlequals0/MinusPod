@@ -4,6 +4,7 @@ import type { ConnectionTestResult, ProviderName, ProviderStatus, ProviderTestRe
 import DraftNumberInput, { parseOptionalNumber } from '../../components/DraftNumberInput';
 import ConnectionTestButton from './ConnectionTestButton';
 import ProviderKeyField from './ProviderKeyField';
+import type { RequestHeadersChange } from './RequestHeadersField';
 import { inputBase, selectBase, labelBase } from '../../components/fieldStyles';
 
 // Placeholder shown for a blank timeout/retries override: mirrors the
@@ -78,6 +79,8 @@ interface ProviderFieldsProps {
   onProviderKeyClear: (provider: ProviderName) => Promise<void>;
   onProviderKeyTest: (provider: ProviderName) => Promise<ProviderTestResult>;
   onConnectionTest: (baseUrl?: string) => Promise<ConnectionTestResult>;
+  keyHeaderNames?: string[];
+  onKeyHeadersChange?: RequestHeadersChange;
   allowSystemOne?: boolean;
   // Only the primary provider can be None; secondary and failover selects never offer it.
   includeNone?: boolean;
@@ -89,7 +92,7 @@ export function ProviderFields({
   slotLabel, timeoutSeconds, onTimeoutChange, maxRetries, onMaxRetriesChange,
   keyProvider, keyStatus, cryptoReady, keyLabel, keyPlaceholder, keyHelper,
   onProviderKeySave, onProviderKeyClear, onProviderKeyTest, onConnectionTest,
-  allowSystemOne = true, includeNone = false,
+  keyHeaderNames, onKeyHeadersChange, allowSystemOne = true, includeNone = false,
 }: ProviderFieldsProps) {
   const hasBaseUrl = provider === LLM_PROVIDERS.OPENAI_COMPATIBLE || provider === LLM_PROVIDERS.OLLAMA || provider === LLM_PROVIDERS.SYSTEMONE_COMPATIBLE;
   const hasFixedEndpoint = provider === LLM_PROVIDERS.ANTHROPIC || provider === LLM_PROVIDERS.OPENROUTER || provider === LLM_PROVIDERS.TYPESAFE;
@@ -207,6 +210,8 @@ export function ProviderFields({
         onSave={onProviderKeySave}
         onClear={onProviderKeyClear}
         onTest={onProviderKeyTest}
+        headerNames={keyHeaderNames}
+        onHeadersChange={onKeyHeadersChange}
       />
 
       {hasFixedEndpoint && (

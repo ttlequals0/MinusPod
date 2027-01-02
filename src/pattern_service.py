@@ -96,10 +96,7 @@ def _splice_suffix(text: str, suffix: str) -> tuple[str, bool]:
 
 
 def _trimmed_text(transcript: str, start: float, end: float) -> str:
-    """Text of the lines that lie more than half inside the trimmed-off [start, end] seconds.
-
-    A line that only touches or slightly overlaps the range belongs to the text that stays.
-    """
+    """Text of lines more than half inside the trimmed-off range; edge-touching lines stay with the ad."""
     return ' '.join(
         span['text'] for span in extract_timed_spans_in_range(transcript, start, end)
         if min(span['end'], end) - max(span['start'], start) > (span['end'] - span['start']) / 2
@@ -107,11 +104,7 @@ def _trimmed_text(transcript: str, start: float, end: float) -> str:
 
 
 def _replace_trimmed_variants(variants: list, trimmed: str, splice, derived: list[str]) -> list:
-    """Swap the variants that hold trimmed-off text for the ones derived from the text that stays.
-
-    A variant is replaced when it lies inside `trimmed`, or when `splice` finds `trimmed` at its
-    outer edge. Others were sampled from other reads and are kept.
-    """
+    """Replace variants inside or edged by trimmed text with ones derived from what stays; keep other reads."""
     trimmed_folded = collapse_whitespace(trimmed).lower()
     kept = [v for v in variants
             if collapse_whitespace(v).lower() not in trimmed_folded and not splice(v, trimmed)[1]]

@@ -37,7 +37,8 @@ from utils.rate_limit import (
 )
 from utils.app_version import app_user_agent
 from utils.errors import TranscriptionRejectedError
-from utils.http import safe_url_for_log
+from request_headers import merge_request_headers, request_headers_for
+from utils.http import redact_exc, safe_url_for_log
 from utils.log_format import log_chunked
 from utils.safe_http import URLTrust, safe_get
 from utils.ttl_cache import TTLCache
@@ -564,6 +565,21 @@ def get_effective_systemone_api_key(provider: str) -> str | None:
     return _get_cached_secret(setting) or os.environ.get(env_name)
 
 
+def key_setting_for(provider: str, credential_slot: str = 'primary') -> str:
+    """The API key setting a provider in a credential slot authenticates with; its header set shares the name."""
+    if credential_slot == 'secondary':
+        return 'secondary_provider_api_key'
+    if credential_slot == 'failover':
+        return 'failover_llm_api_key'
+    return {
+        PROVIDER_ANTHROPIC: 'anthropic_api_key',
+        PROVIDER_OPENROUTER: 'openrouter_api_key',
+        PROVIDER_OLLAMA: 'ollama_api_key',
+        PROVIDER_TYPESAFE: 'typesafe_api_key',
+        PROVIDER_SYSTEMONE_COMPATIBLE: 'systemone_api_key',
+    }.get(provider, 'openai_api_key')
+
+
 def _apply_pass_fallback(
     episode_id: str | None,
     pass_name: str | None,
@@ -898,11 +914,13 @@ class SystemOneClient(LLMClient):
     """Run the Jev adapter while accounting each provider POST separately."""
     uses_per_request_dispatch = True
 
-    def __init__(self, provider: str, *, base_url: str, api_key: str | None):
+    def __init__(self, provider: str, *, base_url: str, api_key: str | None,
+                 request_headers: dict[str, str] | None = None):
         super().__init__()
         self.provider = provider
         self.base_url = base_url.rstrip('/')
         self.api_key = api_key
+        self.request_headers = request_headers or {}
         self._http_client = None
         self._http_client_lock = threading.Lock()
 
@@ -1020,6 +1038,7 @@ class SystemOneClient(LLMClient):
                 _systemone_models_url(self.base_url), trust=URLTrust.OPERATOR_CONFIGURED,
                 timeout=HTTP_TIMEOUT_API, max_redirects=HTTP_MAX_REDIRECTS_API,
                 headers=headers,
+                custom_headers=self.request_headers,
             )
             response.raise_for_status()
             body = response.json()
@@ -1044,7 +1063,7 @@ class SystemOneClient(LLMClient):
     def _get_http_client(self, timeout):
         with self._http_client_lock:
             if self._http_client is None:
-                self._http_client = httpx.Client(timeout=timeout)
+                self._http_client = httpx.Client(timeout=timeout, follow_redirects=False)
             return self._http_client
 
     def _make_transport(self, settings, http_client):
@@ -1052,7 +1071,7 @@ class SystemOneClient(LLMClient):
             url=(TYPESAFE_SYSTEMONE_URL if self.provider == PROVIDER_TYPESAFE
                  else f'{self.base_url}/systemone'), api_key=self.api_key,
             model=settings.model, timeout=settings.request_timeout,
-            http_client=http_client)
+            http_client=http_client, request_headers=self.request_headers)
 
     def probe_once(self, model, reserve_request=None, note_dispatch=None):
         """Send one native protocol request for a caller-owned ledger row."""
@@ -1129,9 +1148,10 @@ class SystemOneClient(LLMClient):
 class AnthropicClient(LLMClient):
     """Native Anthropic API client."""
 
-    def __init__(self, api_key: str | None = None):
+    def __init__(self, api_key: str | None = None, request_headers: dict[str, str] | None = None):
         super().__init__()
         self.api_key = api_key or get_effective_anthropic_api_key()
+        self.request_headers = request_headers or {}
         self._client = None
 
     def _ensure_client(self):
@@ -1139,12 +1159,18 @@ class AnthropicClient(LLMClient):
         if self._client is None:
             if not self.api_key:
                 raise ValueError("No Anthropic API key provided")
-            from anthropic import Anthropic
+            from anthropic import Anthropic, DefaultHttpxClient
             # max_retries=0: retries run at the accounted llm_call boundary so
             # each HTTP attempt gets its own ledger row (the SDK default of 2
             # would hide up to 3 attempts behind one row).
-            self._client = Anthropic(api_key=self.api_key, max_retries=0,
-                                     default_headers={'User-Agent': app_user_agent()})
+            kwargs: dict[str, Any] = {}
+            if self.request_headers:
+                # The SDK follows redirects by default and would forward custom headers to the new host.
+                kwargs['http_client'] = DefaultHttpxClient(follow_redirects=False)
+            self._client = Anthropic(
+                api_key=self.api_key, max_retries=0,
+                default_headers=merge_request_headers({'User-Agent': app_user_agent()}, self.request_headers),
+                **kwargs)
             logger.info("Anthropic client initialized")
 
     def messages_create(
@@ -1417,12 +1443,14 @@ class OpenAICompatibleClient(LLMClient):
         api_key: str | None = None,
         default_model: str | None = None,
         extra_headers: dict[str, str] | None = None,
+        request_headers: dict[str, str] | None = None,
     ):
         super().__init__()
         self.base_url = base_url or os.environ.get('OPENAI_BASE_URL', DEFAULT_OPENAI_BASE_URL)
         self.api_key = api_key or get_effective_openai_api_key()
         self.default_model = default_model or os.environ.get('OPENAI_MODEL')
         self.extra_headers = extra_headers or {}
+        self.request_headers = request_headers or {}
         self._client = None
         # Cache which token parameter each model accepts: "max_completion_tokens" or "max_tokens"
         # Per-instance to avoid cross-contamination between clients with different base_urls
@@ -1437,7 +1465,7 @@ class OpenAICompatibleClient(LLMClient):
     def _ensure_client(self):
         """Lazy initialize the OpenAI client."""
         if self._client is None:
-            from openai import OpenAI
+            from openai import DefaultHttpxClient, OpenAI
             kwargs: dict[str, Any] = {
                 'base_url': self.base_url,
                 'api_key': self.api_key,
@@ -1445,8 +1473,12 @@ class OpenAICompatibleClient(LLMClient):
                 # boundary, not hidden inside the SDK.
                 'max_retries': 0,
                 # Replaces the SDK's own User-Agent; its X-Stainless headers stay.
-                'default_headers': {'User-Agent': app_user_agent(), **self.extra_headers},
+                'default_headers': merge_request_headers(
+                    {'User-Agent': app_user_agent(), **self.extra_headers}, self.request_headers),
             }
+            if self.request_headers:
+                # The SDK follows redirects by default and would forward custom headers to the new host.
+                kwargs['http_client'] = DefaultHttpxClient(follow_redirects=False)
             self._client = OpenAI(**kwargs)
             logger.info(f"OpenAI-compatible client initialized (base_url: {safe_url_for_log(self.base_url, keep_path=True)})")
 
@@ -1914,6 +1946,7 @@ class OpenAICompatibleClient(LLMClient):
                 timeout=HTTP_TIMEOUT_API,
                 max_redirects=HTTP_MAX_REDIRECTS_API,
                 headers={'User-Agent': app_user_agent()},
+                custom_headers=self.request_headers,
             )
             resp.raise_for_status()
             data = resp.json()
@@ -2066,6 +2099,7 @@ class OllamaNativeClient(OpenAICompatibleClient):
             json=body,
             headers=headers,
             max_redirects=HTTP_MAX_REDIRECTS_API,
+            custom_headers=self.request_headers,
         )
         if not resp.ok:
             raise self._ollama_native_status_error(resp)
@@ -2169,7 +2203,8 @@ def get_llm_max_retries(provider_key: str | None = None, credential_slot: str = 
 # =============================================================================
 
 _client_lock = threading.Lock()
-_UNSET_API_KEY = object()
+_UNSET = object()
+_UNSET_API_KEY = _UNSET
 
 # Cache of built clients keyed by (provider_key, normalized_base, credential_slot). Multiple providers can be
 # active concurrently (per-phase routing), so each triple has its own entry and rebuilds independently.
@@ -2343,7 +2378,7 @@ def get_client_for_provider(provider_key: str, base_url: str | None = None,
                 f"Unknown LLM provider '{provider_key}' (valid values: anthropic, "
                 "openrouter, openai-compatible, ollama), defaulting to anthropic"
             )
-            client = AnthropicClient()
+            client = AnthropicClient(request_headers=request_headers_for('anthropic_api_key'))
         client.credential_slot = credential_slot
         client.provider_key = provider_key
         client._config_revision = revision
@@ -2402,8 +2437,12 @@ def _systemone_models_url(base_url: str) -> str:
 
 def _build_client(provider: str, base_url: str | None = None,
                    credential_slot: str = 'primary',
-                   api_key_override=_UNSET_API_KEY) -> LLMClient | None:
+                   api_key_override=_UNSET_API_KEY,
+                   request_headers_override=_UNSET) -> LLMClient | None:
     """Build an uncached client; secondary and standby credentials never fall back to primary."""
+    headers = (request_headers_override if request_headers_override is not _UNSET
+               else request_headers_for(key_setting_for(provider, credential_slot)))
+
     def slot_key(primary_getter):
         if api_key_override is not _UNSET_API_KEY:
             return api_key_override
@@ -2414,7 +2453,7 @@ def _build_client(provider: str, base_url: str | None = None,
         return primary_getter()
 
     if provider == PROVIDER_ANTHROPIC:
-        client = AnthropicClient()
+        client = AnthropicClient(request_headers=headers)
         if api_key_override is not _UNSET_API_KEY or credential_slot != 'primary':
             client.api_key = slot_key(lambda: client.api_key)
         return client
@@ -2433,7 +2472,7 @@ def _build_client(provider: str, base_url: str | None = None,
                             or os.getenv('SYSTEMONE_BASE_URL') or '').rstrip('/')
         if provider == PROVIDER_SYSTEMONE_COMPATIBLE and not endpoint:
             raise ValueError('System One compatible requires a base URL for the selected credential slot')
-        return SystemOneClient(provider, base_url=endpoint, api_key=api_key)
+        return SystemOneClient(provider, base_url=endpoint, api_key=api_key, request_headers=headers)
     elif provider == PROVIDER_OPENROUTER:
         api_key = slot_key(get_effective_openrouter_api_key) or 'not-needed'
         return OpenAICompatibleClient(
@@ -2442,7 +2481,8 @@ def _build_client(provider: str, base_url: str | None = None,
             extra_headers={
                 'HTTP-Referer': OPENROUTER_HTTP_REFERER,
                 'X-Title': OPENROUTER_APP_TITLE,
-            }
+            },
+            request_headers=headers,
         )
     elif provider in PROVIDERS_NON_ANTHROPIC:
         raw_base_url = _slot_base_url(base_url, credential_slot)
@@ -2457,17 +2497,18 @@ def _build_client(provider: str, base_url: str | None = None,
                 return OllamaNativeClient(
                     base_url=normalized_base_url, api_key=api_key,
                     extra_headers=_opencode_headers(normalized_base_url),
-                    ollama_num_ctx=ollama_num_ctx)
+                    request_headers=headers, ollama_num_ctx=ollama_num_ctx)
         else:
             api_key = slot_key(get_effective_openai_api_key) or 'not-needed'
         return OpenAICompatibleClient(base_url=normalized_base_url, api_key=api_key,
-                                      extra_headers=_opencode_headers(normalized_base_url))
+                                      extra_headers=_opencode_headers(normalized_base_url),
+                                      request_headers=headers)
     return None
 
 
 def create_client_for_provider(
     provider: str, credential_slot: str = 'primary', base_url: str | None = None,
-    api_key_override=_UNSET_API_KEY,
+    api_key_override=_UNSET_API_KEY, request_headers_override=_UNSET,
 ) -> LLMClient | None:
     """Create a non-cached LLM client for a specific provider.
 
@@ -2478,7 +2519,7 @@ def create_client_for_provider(
     try:
         client = _build_client(
             provider, base_url=base_url, credential_slot=credential_slot,
-            api_key_override=api_key_override)
+            api_key_override=api_key_override, request_headers_override=request_headers_override)
         if client is None:
             logger.warning(f"Unknown provider '{provider}' for preview client")
         else:
@@ -2486,7 +2527,7 @@ def create_client_for_provider(
             client.provider_key = provider
         return client
     except Exception as e:
-        logger.error(f"Failed to create preview client for provider '{provider}': {e}")
+        logger.error(f"Failed to create preview client for provider '{provider}': {redact_exc(e)}")
         return None
 
 

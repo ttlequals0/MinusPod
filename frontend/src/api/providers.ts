@@ -13,6 +13,7 @@ export interface ProviderStatus {
   source: 'db' | 'env' | 'none';
   baseUrl?: string;
   model?: string;
+  headerNames?: string[];
 }
 
 export interface ProvidersResponse {
@@ -30,6 +31,7 @@ interface ProviderUpdatePayload {
   apiKey?: string | null;
   baseUrl?: string;
   model?: string;
+  headers?: Record<string, string | null>;
 }
 
 export interface ProviderTestResult {

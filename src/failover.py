@@ -22,7 +22,9 @@ from config import (
     DEFAULT_OPENAI_BASE_URL, coerce_bool_setting, get_env_backed_int, resolve_whisper_device,
     PROVIDER_TYPESAFE, PROVIDER_SYSTEMONE_COMPATIBLE, TYPESAFE_SYSTEMONE_URL,
 )
-from utils.http import redact_exc, redact_log_text
+from request_headers import parse_header_set
+from secrets_crypto import REQUEST_HEADER_SETTINGS
+from utils.http import redact_exc, redact_log_text, register_secret_values
 from utils.time import parse_iso_utc, utc_now_iso
 
 logger = logging.getLogger('podcast.failover')
@@ -283,23 +285,27 @@ _PROBE_CONFIG = {
     'llm:primary': (
         ('llm_provider', 'openai_base_url', 'anthropic_api_key', 'openai_api_key',
          'openrouter_api_key', 'ollama_api_key', 'provider_config_revision',
-         'typesafe_api_key', 'systemone_api_key', 'systemone_base_url') + _NATIVE_ROUTE_KEYS,
+         'typesafe_api_key', 'systemone_api_key', 'systemone_base_url',
+         *(REQUEST_HEADER_SETTINGS[key] for key in (
+             'anthropic_api_key', 'openai_api_key', 'openrouter_api_key', 'ollama_api_key',
+             'typesafe_api_key', 'systemone_api_key'))) + _NATIVE_ROUTE_KEYS,
         ('LLM_PROVIDER', 'OPENAI_BASE_URL', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY',
          'OPENROUTER_API_KEY', 'OLLAMA_API_KEY', 'TYPESAFE_API_KEY',
          'SYSTEMONE_API_KEY', 'SYSTEMONE_BASE_URL'),
     ),
     'llm:secondary': (
         ('secondary_provider_enabled', 'secondary_provider', 'secondary_provider_base_url',
-         'secondary_provider_api_key', 'provider_config_revision') + _NATIVE_ROUTE_KEYS,
+         'secondary_provider_api_key', 'secondary_provider_request_headers',
+         'provider_config_revision') + _NATIVE_ROUTE_KEYS,
         ('LLM_PROVIDER',),
     ),
     'llm:failover': (
         ('failover_llm_enabled', 'failover_llm_provider', 'failover_llm_base_url',
-         'failover_llm_api_key', 'provider_config_revision'),
+         'failover_llm_api_key', 'failover_llm_request_headers', 'provider_config_revision'),
         (),
     ),
     'whisper:active': (
-        ('whisper_backend', 'whisper_api_base_url', 'whisper_api_key',
+        ('whisper_backend', 'whisper_api_base_url', 'whisper_api_key', 'whisper_request_headers',
          'whisper_model', 'whisper_compute_type', 'whisper_device', 'whisper_cpu_threads'),
         ('WHISPER_BACKEND', 'WHISPER_API_BASE_URL', 'WHISPER_API_KEY',
          'WHISPER_MODEL', 'WHISPER_DEVICE', 'WHISPER_COMPUTE_TYPE', 'WHISPER_CPU_THREADS'),
@@ -307,7 +313,7 @@ _PROBE_CONFIG = {
     'whisper:failover': (
         ('failover_whisper_enabled', 'failover_whisper_backend',
          'failover_whisper_api_base_url', 'failover_whisper_api_key',
-         'failover_whisper_model', 'whisper_model', 'whisper_compute_type', 'whisper_device',
+         'failover_whisper_request_headers', 'failover_whisper_model', 'whisper_model', 'whisper_compute_type', 'whisper_device',
          'whisper_cpu_threads'),
         ('WHISPER_MODEL', 'WHISPER_DEVICE', 'WHISPER_COMPUTE_TYPE', 'WHISPER_CPU_THREADS'),
     ),
@@ -472,6 +478,17 @@ def _probe_secret(db, raw: str | None) -> str | None:
         return None
 
 
+def _probe_headers(db, settings: dict, key_setting: str) -> dict:
+    """Decrypted custom headers of a key set from a settings snapshot."""
+    raw = _probe_secret(db, settings.get(REQUEST_HEADER_SETTINGS[key_setting]))
+    try:
+        headers = parse_header_set(raw) if raw else {}
+    except ValueError:
+        return {}
+    register_secret_values(headers.values())
+    return headers
+
+
 def _probe_request_config(db, target: str, settings: dict[str, str],
                           environment: dict[str, str | None],
                           default_keys: set[str] | None = None) -> dict:
@@ -499,10 +516,12 @@ def _probe_request_config(db, target: str, settings: dict[str, str],
                 key = _probe_secret(db, settings.get(key_name)) or environment.get(env_name)
                 configured_base = (_configured_setting(settings, default_keys, 'systemone_base_url')
                                    or environment.get('SYSTEMONE_BASE_URL') or '')
+                has_endpoint = provider == PROVIDER_TYPESAFE or bool(configured_base)
                 return {
                     'provider': provider,
                     'base_url': TYPESAFE_SYSTEMONE_URL if provider == PROVIDER_TYPESAFE else configured_base,
-                    'api_key': (key or '') if (provider == PROVIDER_TYPESAFE or configured_base) else '',
+                    'api_key': (key or '') if has_endpoint else '',
+                    'request_headers': _probe_headers(db, settings, key_name) if has_endpoint else {},
                     'model': llm_route.systemone_probe_model(
                         {**settings, 'llm_provider': provider}, provider, slot),
                 }
@@ -518,6 +537,8 @@ def _probe_request_config(db, target: str, settings: dict[str, str],
                 'provider': provider,
                 'base_url': configured_base or DEFAULT_OPENAI_BASE_URL,
                 'api_key': api_key,
+                'request_headers': _probe_headers(db, settings, key_name)
+                                   if (provider in provider_probe.FIXED_PROVIDER_PROBES or configured_base) else {},
             }
         if slot == 'secondary':
             provider = settings.get('secondary_provider') or ''
@@ -538,16 +559,21 @@ def _probe_request_config(db, target: str, settings: dict[str, str],
             return {
                 'provider': provider, 'base_url': base_url,
                 'api_key': api_key,
+                'request_headers': _probe_headers(db, settings, 'secondary_provider_api_key')
+                                   if (provider == PROVIDER_TYPESAFE or configured_base
+                                       or provider in provider_probe.FIXED_PROVIDER_PROBES) else {},
                 'model': llm_route.systemone_probe_model(settings, provider, slot),
             }
         provider = settings.get('failover_llm_provider') or ''
         configured_base = _configured_setting(settings, default_keys, 'failover_llm_base_url')
         raw_key = _probe_secret(db, settings.get('failover_llm_api_key')) or ''
-        api_key = raw_key if (provider in provider_probe.FIXED_PROVIDER_PROBES or configured_base) else ''
+        has_endpoint = provider in provider_probe.FIXED_PROVIDER_PROBES or bool(configured_base)
+        api_key = raw_key if has_endpoint else ''
         return {
             'provider': provider,
             'base_url': configured_base or DEFAULT_OPENAI_BASE_URL,
             'api_key': api_key,
+            'request_headers': _probe_headers(db, settings, 'failover_llm_api_key') if has_endpoint else {},
         }
     if target == 'whisper:active':
         active_backend = (settings.get('whisper_backend') or
@@ -558,6 +584,7 @@ def _probe_request_config(db, target: str, settings: dict[str, str],
                             environment.get('WHISPER_API_BASE_URL') or '',
             'api_key': _probe_secret(db, settings.get('whisper_api_key')) or
                        environment.get('WHISPER_API_KEY') or '',
+            'request_headers': _probe_headers(db, settings, 'whisper_api_key'),
             'local_model': PARAKEET_MODEL_NAME if active_backend == WHISPER_BACKEND_PARAKEET else
                            settings.get('whisper_model') or
                            environment.get('WHISPER_MODEL') or 'small',
@@ -568,6 +595,7 @@ def _probe_request_config(db, target: str, settings: dict[str, str],
         'backend': failover_backend,
         'api_base_url': settings.get('failover_whisper_api_base_url') or '',
         'api_key': _probe_secret(db, settings.get('failover_whisper_api_key')) or '',
+        'request_headers': _probe_headers(db, settings, 'failover_whisper_api_key'),
         'local_model': PARAKEET_MODEL_NAME if failover_backend == WHISPER_BACKEND_PARAKEET else
                        settings.get('failover_whisper_model') or
                        settings.get('whisper_model') or
@@ -636,7 +664,8 @@ def probe_target(target: str, request_config: dict | None = None) -> dict:
                     return {'reachable': None, 'status': None, 'detail': 'Not configured'}
                 result = provider_probe.probe_systemone_endpoint(
                     provider, base_url, key, request_config['model'],
-                    credential_slot=which, db=database.Database())
+                    credential_slot=which, db=database.Database(),
+                    request_headers=request_config.get('request_headers'))
                 status = result.get('status')
                 if status == 429:
                     return {'reachable': None, 'status': 429, 'detail': 'rate limited'}
@@ -650,10 +679,10 @@ def probe_target(target: str, request_config: dict | None = None) -> dict:
             if provider in provider_probe.FIXED_PROVIDER_PROBES:
                 if not key:
                     return {'reachable': None, 'status': None, 'detail': 'Not configured'}
-                result = provider_probe.probe_fixed_endpoint(provider, key)
+                result = provider_probe.probe_fixed_endpoint(provider, key, request_config.get('request_headers'))
             else:
                 norm = llm_client._normalize_base_url_for_provider(provider, base_url or DEFAULT_OPENAI_BASE_URL)
-                result = provider_probe.probe_models_endpoint(norm, key)
+                result = provider_probe.probe_models_endpoint(norm, key, request_config.get('request_headers'))
         else:
             settings = request_config
             if settings['backend'] in WHISPER_LOCAL_BACKENDS:
@@ -661,7 +690,8 @@ def probe_target(target: str, request_config: dict | None = None) -> dict:
             if not settings['api_base_url']:
                 return {'reachable': None, 'status': None, 'detail': 'Not configured'}
             result = provider_probe.probe_models_endpoint(
-                settings['api_base_url'].rstrip('/'), settings['api_key'] or '')
+                settings['api_base_url'].rstrip('/'), settings['api_key'] or '',
+                settings.get('request_headers'))
         status = result.get('status')
         # No HTTP status at all means run_probe never got a real response
         # (connect/DNS failure or a read timeout, which reports reachable

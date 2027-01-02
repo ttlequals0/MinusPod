@@ -61,13 +61,14 @@ import rss_parser
 import run_context
 import streaming_jit
 import run_log
+import webhook_service
 from storage import _detect_image_mime
 from utils.constants import EpisodeStatus
 from utils.feed_guid import compute_feed_guid
 from utils.http import log_ssrf_failure, safe_url_for_log
 from utils.language import LANGUAGE_CODE_RE
 from culvert_urls import remote_address, remote_feed_url_for
-from utils.opml import build_opml_xml, modified_feed_url
+from utils.opml import build_opml_xml, modified_feed_url, podcast_title
 from utils.paths import RECENTS_ARTWORK_PATH
 from utils.text import truncate
 from api.episodes.core import _episode_base_json
@@ -1460,6 +1461,8 @@ def _add_local_feed(data, db):
         local_feed_builder.rebuild_local_feed(slug)
 
         logger.info(f"Created new local feed: {slug}")
+        webhook_service.fire_feed_library_event(
+            webhook_service.EVENT_FEED_ADDED, slug, title or slug, 'local', None)
         return json_response({
             'slug': slug,
             'feedType': 'local',
@@ -1551,6 +1554,8 @@ def _add_youtube_feed(data, db):
         threading.Thread(target=run_context.run_in_worker_thread(refresh_single_feed), args=(slug,),
                          daemon=True).start()
         logger.info(f"Created new YouTube feed: {slug}")
+        webhook_service.fire_feed_library_event(
+            webhook_service.EVENT_FEED_ADDED, slug, title or slug, 'youtube', canonical)
         return json_response({'slug': slug, 'feedType': 'youtube', 'feedUrl': feed_url,
                               'remoteFeedUrl': remote_feed_url_for(db, slug, feed_auth_key),
                               'message': 'YouTube feed created successfully'}, 201)
@@ -1757,6 +1762,10 @@ def add_feed():
         except Exception as e:
             logger.warning(f"Initial refresh failed for {slug}: {e}")
 
+        added = db.get_podcast_by_slug(slug)
+        webhook_service.fire_feed_library_event(
+            webhook_service.EVENT_FEED_ADDED, slug, podcast_title(added) if added else slug,
+            'subscribed', source_url)
         feed_auth_key = get_feed_auth_key(db)
         return json_response({
             'slug': slug,
@@ -1820,6 +1829,7 @@ def import_opml():
     from rss_parser import RSSParser
 
     imported = []
+    created = []
     failed = []
     skipped = []
 
@@ -1876,9 +1886,12 @@ def import_opml():
             db.create_podcast(slug, source_url, title or None, backfill_pending=True)
             imported.append({'url': source_url, 'slug': slug})
             logger.info(f"OPML import: Created feed {slug}")
+            created.append(webhook_service.imported_feed_entry(slug, title or slug, 'subscribed', source_url))
         except Exception as e:
             failed.append({'url': source_url, 'error': 'import failed'})
             logger.error(f"OPML import failed for {safe_url_for_log(source_url)}: {e}")
+
+    webhook_service.fire_feeds_imported_event('opml', created)
 
     # Invalidate feed cache
     if imported:
@@ -2602,6 +2615,7 @@ def update_feed(slug):
 
         before_row = podcast
         podcast = db.get_podcast_by_slug(slug)
+        _fire_feed_updated(before_row, podcast)
         from main_app.feeds import on_feed_mode_changed
         try:
             mode_refreshed = on_feed_mode_changed(slug, before_row, podcast) is not None
@@ -2661,6 +2675,25 @@ def update_feed(slug):
     except Exception:
         logger.exception(f"Failed to update feed {slug}")
         return error_response('Failed to update feed', 500)
+
+
+def _fire_feed_updated(before, after):
+    """Emit Feed Updated when the title, description or source URL changed value."""
+    if not after or after['slug'] in BUILTIN_FEED_SLUGS:
+        return
+    changed = [name for name, cols in (
+        ('title', ('title_override', 'title')),
+        ('description', ('description_override', 'description')),
+        ('source_url', ('source_url',)),
+    ) if any(before.get(c) != after.get(c) for c in cols)]
+    if not changed:
+        return
+    name = podcast_title(after)
+    previous = podcast_title(before)
+    webhook_service.fire_feed_library_event(
+        webhook_service.EVENT_FEED_UPDATED, after['slug'], name,
+        after.get('feed_type') or 'subscribed', after.get('source_url'), changed=changed,
+        previous_name=previous if 'title' in changed else None)
 
 
 def _best_effort_rmtree(slug: str, path) -> None:
@@ -2798,6 +2831,10 @@ def delete_feed(slug):
             conn.rollback()
             return error_response('Feed not found', 404)
         conn.commit()
+        webhook_service.fire_feed_library_event(
+            webhook_service.EVENT_FEED_REMOVED, slug,
+            podcast_title(podcast),
+            podcast.get('feed_type') or 'subscribed', podcast.get('source_url'))
 
         # Clear the live status display for any run cancelled above: its
         # worker may never get a chance to observe the cancellation and

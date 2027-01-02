@@ -31,6 +31,7 @@ interface LLMProviderSectionProps {
   onProviderKeySave: (provider: ProviderName, apiKey: string) => Promise<void>;
   onProviderKeyClear: (provider: ProviderName) => Promise<void>;
   onProviderKeyTest: (provider: ProviderName) => Promise<ProviderTestResult>;
+  onProviderHeadersChange: (provider: ProviderName, headers: Record<string, string | null>) => Promise<void>;
   onConnectionTest: (provider: 'openai' | 'ollama' | 'anthropic' | 'openrouter' | 'typesafe' | 'systemone-compatible', baseUrl?: string) => Promise<ConnectionTestResult>;
   ollamaNumCtx?: StageTunables['ollamaNumCtx'];
   onOllamaNumCtxUpdate?: (payload: UpdateSettingsPayload) => void;
@@ -48,6 +49,8 @@ interface LLMProviderSectionProps {
   secondaryProviderApiKeyConfigured: boolean;
   onSecondaryProviderKeySave: (apiKey: string) => Promise<void>;
   onSecondaryProviderKeyClear: () => Promise<void>;
+  secondaryProviderHeaderNames: string[];
+  onSecondaryProviderHeadersChange: (headers: Record<string, string | null>) => Promise<void>;
   // Backs the key field's inline Test button and the standalone ConnectionTestButton: the secondary slot has
   // one end-to-end probe route, not the quick-key-check endpoint the primary keys have. `provider` carries the
   // current (possibly unsaved) selection so the test probes the form, not the last-saved type.
@@ -206,6 +209,7 @@ function LLMProviderSection({
   onProviderKeySave,
   onProviderKeyClear,
   onProviderKeyTest,
+  onProviderHeadersChange,
   onConnectionTest,
   ollamaNumCtx,
   onOllamaNumCtxUpdate,
@@ -220,6 +224,8 @@ function LLMProviderSection({
   secondaryProviderApiKeyConfigured,
   onSecondaryProviderKeySave,
   onSecondaryProviderKeyClear,
+  secondaryProviderHeaderNames,
+  onSecondaryProviderHeadersChange,
   onSecondaryConnectionTest,
   providerRequestsPerMin,
   onProviderRequestsPerMinChange,
@@ -297,6 +303,8 @@ function LLMProviderSection({
           onProviderKeySave={onProviderKeySave}
           onProviderKeyClear={onProviderKeyClear}
           onProviderKeyTest={onProviderKeyTest}
+          keyHeaderNames={status.headerNames}
+          onKeyHeadersChange={keyProvider ? (headers) => onProviderHeadersChange(keyProvider, headers) : undefined}
           onConnectionTest={(baseUrl) => onConnectionTest(
             llmProvider === LLM_PROVIDERS.OLLAMA
               ? 'ollama'
@@ -425,6 +433,8 @@ function LLMProviderSection({
                 keyHelper={secondaryKeyMeta.helper}
                 onProviderKeySave={(_provider, apiKey) => onSecondaryProviderKeySave(apiKey)}
                 onProviderKeyClear={() => onSecondaryProviderKeyClear()}
+                keyHeaderNames={secondaryProviderHeaderNames}
+                onKeyHeadersChange={onSecondaryProviderHeadersChange}
                 onProviderKeyTest={async () => {
                   const result = await onSecondaryConnectionTest(secondaryProvider);
                   return {

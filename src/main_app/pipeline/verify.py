@@ -10,14 +10,13 @@ from ad_detector.cue_boundary_snap import (
 from audio_processor import get_replacement_duration
 from ad_validator import user_trimmed_keep_ranges
 from utils.markers import (EDGE_TOLERANCE, auto_confirm_releases, covering_confirm,
-                           dai_core_spans, finite_number, fold_marker_pair, foldable_twin,
+                           dai_core_spans, false_positive_barriers, finite_number, fold_marker_pair, foldable_twin,
                            locked_gap_bridgeable, merge_dai_core_spans, merge_runs,
                            overlaps_any_span, reviewer_edge_locked,
                            reviewer_reject_stands, speech_units)
 
 from utils.time import (
     merge_cut_spans, overlap_seconds,
-    ranges_overlap,
 )
 
 from verification_pass import _build_timestamp_map, _map_correction_to_processed, _map_to_original
@@ -368,7 +367,14 @@ def _validate_verification_ads(slug, episode_id, verification_ads_processed,
         for c in false_positive_corrections:
             proc = _map_correction_to_processed(c['start'], c['end'], ts_map, beep)
             if proc is not None:
-                fp_corrections_processed.append({'start': proc[0], 'end': proc[1]})
+                mapped = {'start': proc[0], 'end': proc[1]}
+                if 'id' in c:
+                    mapped['id'] = c['id']
+                released = [_map_correction_to_processed(lo, hi, ts_map, beep)
+                            for lo, hi in c.get('released') or []]
+                if any(released):
+                    mapped['released'] = [list(r) for r in released if r]
+                fp_corrections_processed.append(mapped)
         if fp_corrections_processed:
             audio_logger.info(
                 f"[{slug}:{episode_id}] Pass 2 honoring "
@@ -535,11 +541,11 @@ def _file_corroborated_hold_approvals(slug, episode_id, markers, corrections):
                     if reviewer_reject_stands(r, confirmed_corrections)]
         barriers += [(t['start'], t['end']) for t in user_trimmed_keep_ranges(confirmed_corrections or [])]
         kept = [k for k in markers if is_keep_like(k.get('action_applied'))]
-        barriers += [(fp['start'], fp['end']) for fp in fp_corrections]
+        fp_barriers = false_positive_barriers(fp_corrections)
+        barriers += [(fp['start'], fp['end']) for fp in fp_barriers]
         approvable = []
         for m in holds:
-            if any(ranges_overlap(m['start'], m['end'], fp['start'], fp['end'])
-                   for fp in fp_corrections):
+            if overlaps_any_span(fp_barriers, m['start'], m['end']):
                 audio_logger.info(
                     f"[{slug}:{episode_id}] Not auto-approving hold "
                     f"{m['start']:.1f}s-{m['end']:.1f}s: a user "
@@ -873,8 +879,9 @@ class Protection:
 def build_protection(kept, category_kept, user_trims, fp_corrections, holds,
                      pass1_cuts, reviewer_rejects=()):
     """Build the pass-2 Protection from its original-coordinate sources."""
+    fp_barriers = false_positive_barriers(fp_corrections)
     hard = [*(kept or []), *(category_kept or []), *(user_trims or []),
-            *(fp_corrections or []), *(reviewer_rejects or [])]
+            *fp_barriers, *(reviewer_rejects or [])]
     hard_orig = [{'start': start, 'end': end}
                  for start, end, *_ in merge_cut_spans(hard)]
     return Protection(
@@ -884,8 +891,8 @@ def build_protection(kept, category_kept, user_trims, fp_corrections, holds,
         pass1_cuts=pass1_cuts or [],
         hard_labelled=review._labelled_protected_spans(
             [*(kept or []), *(category_kept or [])],
-            [*(user_trims or []), *(fp_corrections or [])]),
-        hard_sources=[*labelled_spans(fp_corrections, 'rejected:fp_correction'),
+            [*(user_trims or []), *fp_barriers]),
+        hard_sources=[*labelled_spans(fp_barriers, 'rejected:fp_correction'),
                       *labelled_spans(kept, 'kept:pass1_keep'),
                       *labelled_spans(category_kept, 'kept:category_keep'),
                       *labelled_spans(user_trims, 'kept:user_trim'),

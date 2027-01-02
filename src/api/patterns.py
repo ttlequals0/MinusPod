@@ -20,8 +20,8 @@ from database.fingerprint_cleanup import delete_pattern_dependents
 from database.fingerprint_matches import fingerprint_member_pattern_ids
 from database.podcasts import MAX_NETWORK_ID_CHARS
 from utils.markers import (
-    clip_merge_spans, find_marker_in_list, fresh_confirms, held_review_window, learned_pattern_source, learning_bounds,
-    parse_ad_markers,
+    clip_merge_spans, covers_most_of_match, find_marker_in_list, fresh_confirms, held_review_window,
+    learned_pattern_source, learning_bounds, parse_ad_markers,
     recorded_member_spans, restore_merge_spans, spans_match, stash_merge_spans)
 from utils.correction_guard import MIN_CORRECTION_SPAN_S
 from utils.time import utc_now_iso, utc_now, parse_iso_datetime
@@ -1541,7 +1541,8 @@ def _upvote_confirmed_pattern(db, pattern_id):
         logger.warning('AdSieve vote after a confirm failed: %s', type(exc).__name__)
 
 
-def _handle_reject_correction(db, slug, episode_id, original_ad, addressing_mode=None):
+def _handle_reject_correction(db, slug, episode_id, original_ad, addressing_mode=None,
+                              count_pattern=True):
     """Handle correction_type='reject' (stored as 'false_positive')."""
     original_start = original_ad.get('start')
     original_end = original_ad.get('end')
@@ -1578,7 +1579,7 @@ def _handle_reject_correction(db, slug, episode_id, original_ad, addressing_mode
     text_snippet = (None if source_hold_reason in SNIPPET_EXCLUDED_HOLD_REASONS
                     else rejected_text)
 
-    if pattern_id:
+    if pattern_id and count_pattern:
         pattern = db.get_ad_pattern_by_id(pattern_id)
         if pattern:
             new_count = pattern.get('false_positive_count', 0) + 1
@@ -1606,7 +1607,8 @@ def _handle_reject_correction(db, slug, episode_id, original_ad, addressing_mode
     _reject_fingerprint_matches(
         db, reviewed_pattern_ids, slug, episode_id, original_start, original_end)
 
-    return json_response(_with_vote_offers(db, slug, episode_id, original_ad, {'message': 'False positive recorded'}))
+    offer_ad = original_ad if count_pattern else {**original_ad, 'pattern_id': None}
+    return json_response(_with_vote_offers(db, slug, episode_id, offer_ad, {'message': 'False positive recorded'}))
 
 
 def _matches_held_marker(m, start, end, tol):
@@ -2068,6 +2070,20 @@ def submit_correction(slug, episode_id):
             409
         )
 
+    count_pattern = True
+    marker_pattern_id = (target_marker or {}).get('pattern_id')
+    if correction_type == 'reject' and marker_pattern_id:
+        covered = covers_most_of_match(target_marker, original_start, original_end)
+        sent_id = original_ad.get('pattern_id')
+        same_pattern = not sent_id or str(sent_id) == str(marker_pattern_id)
+        if covered and not sent_id:
+            original_ad['pattern_id'] = marker_pattern_id
+            logger.info(f"Reject in {slug}/{episode_id} adopts pattern {marker_pattern_id} from its marker")
+        if same_pattern and not covered:
+            count_pattern = False
+            logger.info(f"Reject in {slug}/{episode_id} covers half or less of pattern "
+                        f"{marker_pattern_id}'s match; not counted against it")
+
     drop_deleted_pattern_id(db, original_ad, slug, episode_id)
     mode = (target_marker or {}).get('addressing_mode')
     if correction_type == 'confirm':
@@ -2077,7 +2093,7 @@ def submit_correction(slug, episode_id):
         )
     elif correction_type == 'reject':
         response = _handle_reject_correction(
-            db, slug, episode_id, original_ad, addressing_mode=mode)
+            db, slug, episode_id, original_ad, addressing_mode=mode, count_pattern=count_pattern)
     elif correction_type == 'adjust':
         response = _handle_adjust_correction(
             db, pattern_service, slug, episode_id, original_ad, data,

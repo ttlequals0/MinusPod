@@ -187,3 +187,14 @@ class TestNestedFoldKeepsMeasuredEnd:
         merged = merge_same_sponsor_ads(ads, segments, min_content_seconds=12.0)
         assert len(merged) == 1
         assert merged[0]['end'] == 180
+
+
+def test_filler_gap_merge_ignores_released_seconds_of_a_not_ad():
+    from ad_detector.boundaries import merge_ads_across_short_content_gaps
+    ads = [{'start': 100.0, 'end': 120.0, 'confidence': 0.9},
+           {'start': 125.0, 'end': 145.0, 'confidence': 0.9}]
+    segments = [{'start': 120.0, 'end': 125.0, 'text': ''}]
+    fp = {'start': 120.0, 'end': 125.0}
+    assert len(merge_ads_across_short_content_gaps(ads, segments, false_positive_corrections=[fp])) == 2
+    released = dict(fp, released=[[120.0, 125.0]])
+    assert len(merge_ads_across_short_content_gaps(ads, segments, false_positive_corrections=[released])) == 1

@@ -37,7 +37,7 @@ import requests
 from urllib3.exceptions import DecodeError, ProtocolError, ReadTimeoutError, SSLError as Urllib3SSLError
 
 from config import HTTP_MAX_REDIRECTS_API, HTTP_MAX_REDIRECTS_FEED, HTTP_TIMEOUT_API, HTTP_TIMEOUT_FETCH
-from utils.http import safe_url_for_log
+from utils.http import merge_headers, safe_url_for_log
 from utils.pinned_transport import PinnedHTTPAdapter
 from utils.url import SSRFError, get_private_feed_hosts, validate_base_url, validate_url
 
@@ -242,6 +242,33 @@ def _reject_https_downgrade(original: str, target: str) -> None:
         raise SSRFError(f"HTTPS -> HTTP redirect blocked: {safe_url_for_log(target)}")
 
 
+# Names of caller-supplied secret headers for the request in flight; set per call, read on redirect.
+_sensitive_headers: contextvars.ContextVar[frozenset] = contextvars.ContextVar(
+    '_sensitive_headers', default=frozenset())
+
+
+def _track_sensitive(call, names):
+    """Wrap call so a cross-host redirect drops the headers named in names."""
+    if not names:
+        return call
+    lowered = frozenset(name.lower() for name in names)
+
+    def wrapped(timeout):
+        token = _sensitive_headers.set(lowered)
+        try:
+            return call(timeout)
+        finally:
+            _sensitive_headers.reset(token)
+    return wrapped
+
+
+def _origin(url: str) -> tuple:
+    """(scheme, host, port) with default ports filled in."""
+    parsed = urlparse(url)
+    scheme = (parsed.scheme or '').lower()
+    return scheme, (parsed.hostname or '').lower(), parsed.port or {'http': 80, 'https': 443}.get(scheme)
+
+
 class _RevalidatingSession(requests.Session):
     """Revalidates every redirect hop against the trust tier and blocks HTTPS -> HTTP downgrades."""
 
@@ -263,7 +290,7 @@ class _RevalidatingSession(requests.Session):
             self.mount('https://', adapter)
 
     def rebuild_auth(self, prepared_request, response):
-        original_host = urlparse(response.request.url).hostname if response.request else None
+        original_origin = _origin(response.request.url) if response.request else None
         super().rebuild_auth(prepared_request, response)
         location = response.headers.get('location')
         if isinstance(location, str):
@@ -271,11 +298,11 @@ class _RevalidatingSession(requests.Session):
         target = prepared_request.url
         _reject_https_downgrade(response.url, target)
         _validate_for_tier(target, self._trust, self._private_hosts)
-        # requests' rebuild_auth strips Authorization on a cross-host redirect
-        # but not provider-specific auth headers; drop those too so a 3xx to an
-        # attacker-controlled host cannot exfiltrate an API key (creds-5).
-        if original_host and urlparse(target).hostname != original_host:
-            for header in ('x-api-key', 'api-key', 'x-goog-api-key', 'x-instance-id'):
+        # requests' rebuild_auth strips Authorization only on some origin changes and not provider-specific
+        # auth headers; drop those whenever scheme, host, or port changes so a 3xx cannot exfiltrate a key.
+        if original_origin and _origin(target) != original_origin:
+            for header in ('x-api-key', 'api-key', 'x-goog-api-key', 'x-instance-id',
+                           *_sensitive_headers.get()):
                 prepared_request.headers.pop(header, None)
 
 
@@ -394,8 +421,11 @@ def safe_get(
     headers: dict | None = None,
     proxies: dict | None = None,
     deadline: float | None = None,
+    custom_headers: dict | None = None,
 ) -> requests.Response:
     """GET ``url`` via a session that revalidates every redirect hop.
+
+    ``custom_headers`` are applied over ``headers`` and dropped if a redirect leaves the original host.
 
     ``proxies`` is an operator-supplied requests proxy mapping; the origin URL is still validated.
     ``deadline`` (time.monotonic()) bounds connect and headers, raising ``ResponseDeadlineError``;
@@ -408,8 +438,10 @@ def safe_get(
     # Pre-flight verdict only; PinnedHTTPAdapter re-validates at connect time.
     _validate_for_tier(url, trust)
     session = _RevalidatingSession(trust, max_redirects)
+    headers = merge_headers(headers, custom_headers)
     return _send(session, True, stream, timeout, deadline,
-                 lambda t: session.get(url, timeout=t, stream=stream, headers=headers, proxies=proxies), url)
+                 _track_sensitive(lambda t: session.get(
+                     url, timeout=t, stream=stream, headers=headers, proxies=proxies), custom_headers or ()), url)
 
 
 def get_feed_content_with_agents(url: str, agents: list[str], accept: str, *,
@@ -492,6 +524,7 @@ def safe_request(
     stream: bool = False,
     session: requests.Session | None = None,
     deadline: float | None = None,
+    custom_headers: dict | None = None,
 ) -> requests.Response:
     """Send ``method`` to ``url`` with per-hop revalidation as in ``safe_get``; raises ``SSRFError`` on rejected URLs.
 
@@ -501,19 +534,25 @@ def safe_request(
     if not owned and deadline is not None:
         # An abandoned worker would keep using a session the caller goes on to reuse.
         raise ValueError("deadline cannot be combined with a caller-supplied session")
+    if custom_headers and not owned and not isinstance(session, _RevalidatingSession):
+        # Only the revalidating session drops custom headers on a cross-origin redirect.
+        raise ValueError("custom_headers need a session from new_revalidating_session")
     if owned:
         session = _RevalidatingSession(trust, max_redirects)
-    return _send(session, owned, stream, timeout, deadline, lambda t: session.request(
-        method, url, timeout=t, data=data, json=json, files=files, headers=headers, stream=stream), url)
+    headers = merge_headers(headers, custom_headers)
+    return _send(session, owned, stream, timeout, deadline, _track_sensitive(lambda t: session.request(
+        method, url, timeout=t, data=data, json=json, files=files, headers=headers, stream=stream),
+        custom_headers or ()), url)
 
 
 def safe_post(url: str, trust: URLTrust, *, max_redirects: int = HTTP_MAX_REDIRECTS_API,
               timeout: float = HTTP_TIMEOUT_FETCH, data=None, json=None, files=None, headers: dict | None = None,
               stream: bool = False, session: requests.Session | None = None,
-              deadline: float | None = None) -> requests.Response:
+              deadline: float | None = None, custom_headers: dict | None = None) -> requests.Response:
     """POST via ``safe_request``."""
     return safe_request('POST', url, trust, max_redirects=max_redirects, timeout=timeout, data=data, json=json,
-                        files=files, headers=headers, stream=stream, session=session, deadline=deadline)
+                        files=files, headers=headers, stream=stream, session=session, deadline=deadline,
+                        custom_headers=custom_headers)
 
 
 def safe_patch(url: str, trust: URLTrust, *, max_redirects: int = HTTP_MAX_REDIRECTS_API,

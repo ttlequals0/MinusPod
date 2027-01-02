@@ -14,6 +14,7 @@ from openai import (
 )
 from systemone.protocol import JevReviewValidationError
 from provider_budget import request_token_estimate
+from request_headers import merge_request_headers
 from utils.app_version import app_user_agent
 
 
@@ -31,12 +32,13 @@ class DispatchResponse:
 
 
 class SystemOneTransport:
-    def __init__(self, *, url, api_key, model, timeout, http_client=None):
+    def __init__(self, *, url, api_key, model, timeout, http_client=None, request_headers=None):
         self.url = url
         self.api_key = api_key
         self.model = model
         self.timeout = timeout
-        self.http_client = http_client or httpx.Client(timeout=timeout)
+        self.request_headers = request_headers or {}
+        self.http_client = http_client or httpx.Client(timeout=timeout, follow_redirects=False)
         self._owns_client = http_client is None
 
     def __call__(self, payload, *, request_kind, window_label=None,
@@ -45,7 +47,8 @@ class SystemOneTransport:
             payload, url=self.url, api_key=self.api_key, model=self.model,
             timeout=self.timeout, request_kind=request_kind,
             window_label=window_label, deadline_at=deadline_at,
-            validate=validate, http_client=self.http_client)
+            validate=validate, http_client=self.http_client,
+            request_headers=self.request_headers)
 
     def probe_once(self, payload, *, deadline_at=None, validate=None, on_dispatch=None):
         """Send one unreserved probe POST for a caller-owned ledger row."""
@@ -56,6 +59,7 @@ class SystemOneTransport:
         headers = {'Content-Type': 'application/json', 'User-Agent': app_user_agent()}
         if self.api_key:
             headers['Authorization'] = f'Bearer {self.api_key}'
+        headers = merge_request_headers(headers, self.request_headers)
         if on_dispatch is not None:
             on_dispatch()
         remaining = deadline_at - time.monotonic() if deadline_at is not None else self.timeout
@@ -235,7 +239,7 @@ def _sleep_retry(delay, metadata, deadline_at):
 def dispatch_systemone_request(payload, *, url, api_key, model, timeout,
                                request_kind, window_label=None,
                                max_retries=None, deadline_at=None,
-                               validate=None, http_client=None):
+                               validate=None, http_client=None, request_headers=None):
     """Send one payload with per-attempt reservation, retry, and accounting."""
     metadata = run_context.current_llm_dispatch_context() or {}
     provider = metadata.get('provider_key', 'systemone-compatible')
@@ -291,7 +295,9 @@ def dispatch_systemone_request(payload, *, url, api_key, model, timeout,
             headers = {'Content-Type': 'application/json', 'User-Agent': app_user_agent()}
             if api_key:
                 headers['Authorization'] = f'Bearer {api_key}'
-            client_context = httpx.Client(timeout=timeout) if http_client is None else nullcontext(http_client)
+            headers = merge_request_headers(headers, request_headers)
+            client_context = (httpx.Client(timeout=timeout, follow_redirects=False)
+                              if http_client is None else nullcontext(http_client))
             with client_context as client:
                 _check_cancel(metadata)
                 if deadline_at is not None and time.monotonic() >= deadline_at:
