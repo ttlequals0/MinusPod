@@ -14,7 +14,7 @@ from database.fingerprint_cleanup import delete_pattern_dependents, move_matches
 from utils.community_tags import own_source_sql
 from utils.pattern_merge import is_local_only
 from utils.sql import chunked
-from utils.time import ISO_FORMAT, utc_now
+from utils.time import ISO_FORMAT, now_ms, utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -150,6 +150,27 @@ class MaintenanceMixin:
             params.append(self._retention_cutoff_str(grace_days))
         return f"(e.status = 'processed' AND ({clause}))", tuple(params)
 
+    def _in_use_keep_clause(self):
+        """(SQL predicate, params) for episodes a profile is using, ('', ()) when protection is off.
+
+        In use: in any profile's Up Next; partly played and not finished within the protect window; or
+        requested by a profile and still queued or running.
+        """
+        if not self.get_setting_bool('client_retention_protect_in_use', True):
+            return '', ()
+        days = self.get_setting_int('client_retention_protect_days', 30)
+        window_start = now_ms() - int(timedelta(days=days).total_seconds() * 1000)
+        clause = (
+            "(EXISTS (SELECT 1 FROM listening_up_next u WHERE u.podcast_id = e.podcast_id AND u.episode_id = e.episode_id)"
+            " OR EXISTS (SELECT 1 FROM listening_progress lp WHERE lp.podcast_id = e.podcast_id"
+            " AND lp.episode_id = e.episode_id AND lp.deleted = 0 AND lp.played = 0"
+            " AND lp.position_seconds > 0 AND lp.changed_at >= ?)"
+            " OR (EXISTS (SELECT 1 FROM client_processing_requests r WHERE r.podcast_id = e.podcast_id"
+            " AND r.episode_id = e.episode_id)"
+            " AND EXISTS (SELECT 1 FROM auto_process_queue q WHERE q.podcast_id = e.podcast_id"
+            " AND q.episode_id = e.episode_id AND q.status IN ('pending', 'processing'))))")
+        return clause, (window_start,)
+
     def _resolve_original_retention(self, retention_days: int):
         """Return original_retention_days if the pre-pass should run, else None.
 
@@ -272,8 +293,9 @@ class MaintenanceMixin:
                         retention_days, storage)
 
                 cutoff_str = self._retention_cutoff_str(retention_days)
-                kept_sql, kept_params = self._unfetched_keep_clause(retention_days)
-                kept_sql = f" AND NOT {kept_sql}" if kept_sql else ''
+                kept = [k for k in (self._unfetched_keep_clause(retention_days), self._in_use_keep_clause()) if k[0]]
+                kept_sql = f" AND NOT ({' OR '.join(k[0] for k in kept)})" if kept else ''
+                kept_params = tuple(p for k in kept for p in k[1])
                 for chunk in chunked(slugs):
                     placeholders = ','.join('?' * len(chunk))
                     episodes_to_reset.extend(conn.execute(
