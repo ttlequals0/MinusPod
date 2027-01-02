@@ -247,7 +247,7 @@ def compute_playback(db, episodes: list[dict], *, profile_id: int, device: dict 
             job_detail=running.get(where), can_request=can_request,
             preview=_has_preview(storage, where[0], episode, runs.get((episode['podcast_id'], where[1]))))
         playback = {**fields, **_audio_fields(
-            fields['state'], episode, podcast, media_links.base(podcast.get('media_address_override')) or base, flags.get(episode['id'], (False, False)), key)}
+            fields['state'], episode, podcast, media_links.base(podcast.get('media_address_override'), bool(key)) or base, flags.get(episode['id'], (False, False)), key)}
         playback['publisherAudioUrl'] = episode.get('original_url') or None
         playback['originalUrl'] = original_url(base, *where, original_key) if episode.get('original_file') else None
         playback['pollAfter'] = _poll_after(

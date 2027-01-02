@@ -22,7 +22,7 @@ from werkzeug.utils import safe_join
 import config
 from base_url import get_base_url, local_name_base_url, served_base_url
 from culvert_urls import remote_address, rewrite_feed_links, to_remote
-from media_address import load_media_links, move_file_links
+from media_address import keys_on_media, load_media_links, move_file_links
 from api import apply_url_prefix, daily_limit_response, image_response, limiter, public_path
 from api.app_pairing import PRIVATE_HEADERS, TOKEN_RE, live_token_expiry
 import pairing_tokens
@@ -143,16 +143,21 @@ def _on_served_address(rss: str, cached_base: str | None) -> str:
     return rss.replace(cached_base + '/', served + '/')
 
 
-def _media_base_for(slug: str) -> str | None:
-    """The media address for this feed's file links on this request, or None to stay on the served address."""
+def _media_base_for(slug: str, has_key: bool) -> str | None:
+    """The media address for one feed's file links with or without a key, or None to stay on the served address."""
     podcast = db.get_podcast_by_slug(slug)
-    return load_media_links(db).base((podcast or {}).get('media_address_override'))
+    return load_media_links(db).base((podcast or {}).get('media_address_override'), has_key)
 
 
-def _on_media_address(rss: str, slug: str) -> str:
-    """Move the episode file links and the channel cover of a feed on the served address to the media address."""
-    media = _media_base_for(slug)
-    return move_file_links(rss, served_base_url(), media) if media else rss
+def _on_media_address(rss: str) -> str:
+    """Move file links to the media address link by link, each by its own feed's override and key; 503 if a key would reach it."""
+    links = load_media_links(db)
+    if not links.address:
+        return rss
+    moved = move_file_links(rss, served_base_url(), links, db.get_media_address_overrides())
+    if not links.send_keys and keys_on_media(moved, links.address):
+        abort(503, description='cannot safely serve links on the media address')
+    return moved
 
 
 def _remote_address_or_503():
@@ -950,7 +955,7 @@ def register_routes(app):
             feed_logger.info(f"[{slug}] Serving RSS feed")
             personalized = _personalize_rss_for_key(cached_rss)
             served = (_on_remote_address(personalized, cached_base) if is_culvert_request()
-                      else _on_media_address(_on_served_address(personalized, cached_base), slug))
+                      else _on_media_address(_on_served_address(personalized, cached_base)))
             return _conditional_feed_response(served, 'application/rss+xml')
         else:
             feed_logger.error(f"[{slug}] RSS feed not available")
@@ -1326,7 +1331,7 @@ def register_routes(app):
         # is intentional. No credentials travel with the request.
         remote = _remote_address_or_503() if is_culvert_request() else None
         supplied_key = request.args.get('key') if (remote or feed_auth_enabled(db)) else None
-        media = None if remote else _media_base_for(slug)
+        media = None if remote else _media_base_for(slug, bool(supplied_key))
 
         def image_url(path, _filename):
             url = (to_remote(path, get_base_url(), remote) if remote

@@ -230,6 +230,12 @@ class PodcastMixin:
         ).fetchone()
         return (row['network'] or None) if row else None
 
+    def get_media_address_overrides(self) -> dict[str, int]:
+        """Slug to media_address_override (0 or 1) of the feeds that set one, in one query."""
+        rows = self.get_connection().execute(
+            "SELECT slug, media_address_override FROM podcasts WHERE media_address_override IS NOT NULL").fetchall()
+        return {r['slug']: r['media_address_override'] for r in rows}
+
     def get_podcast_slugs_for_episodes(self, episode_ids: list[str]) -> dict[str, str]:
         """{episode_id: feed slug} for unambiguous episode ids, in one query per 500 ids."""
         found: dict[str, str] = {}

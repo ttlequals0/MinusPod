@@ -7,7 +7,6 @@ from urllib.parse import urlsplit
 
 import config
 from utils.address import normalize_address
-from feed_build_support import feed_auth_enabled
 
 logger = logging.getLogger(__name__)
 
@@ -57,38 +56,58 @@ def media_address_state(db) -> dict:
     return {'value': saved, 'source': SOURCE_SAVED if saved else SOURCE_NONE}
 
 
+_KEYED = re.compile(r'[?&;](?:amp;)?key=|[0-9a-f]{64}', re.IGNORECASE)
+_FILE_LINK = r'/(?:episodes/([A-Za-z0-9_-]+)/|([A-Za-z0-9_-]+)/cover-minuspod)[^"\'<> ]*'
+
+
+def has_feed_key(url: str) -> bool:
+    """True if a link holds a feed key: `key=` in the query or a 64-hex token in the cover path."""
+    return _KEYED.search(url) is not None
+
+
 @dataclass(frozen=True)
 class MediaLinks:
-    """The media address, the key switch and whether links carry a feed key, read once per response."""
+    """The media address and the key switch, read once per response."""
     address: str | None
     send_keys: bool
-    keyed: bool
 
-    def base(self, feed_override) -> str | None:
-        """The address for one feed's file links, or None to stay on the server address.
+    def base(self, feed_override, has_key: bool) -> str | None:
+        """The address for one link of a feed, or None to stay on the server address.
 
-        The only place the key switch is enforced: a feed whose links carry a key stays on the server
-        address unless the operator allowed keys to leave it.
+        The only place the key switch is enforced, decided from the link itself: a link that holds a
+        feed key stays on the server address unless the operator allowed keys to leave it.
         """
         if not self.address or (feed_override is not None and not feed_override):
             return None
-        if self.keyed and not self.send_keys:
+        if has_key and not self.send_keys:
             return None
         return self.address
 
 
 def load_media_links(db) -> MediaLinks:
-    return MediaLinks(media_address_state(db)['value'], db.get_setting_bool(MEDIA_SEND_KEYS_SETTING, False),
-                      feed_auth_enabled(db))
+    return MediaLinks(media_address_state(db)['value'], db.get_setting_bool(MEDIA_SEND_KEYS_SETTING, False))
 
 
-_COVER_LINK = r'/([A-Za-z0-9_-]+)/cover-minuspod'
+def move_file_links(rss: str, server: str, links: MediaLinks, overrides: dict) -> str:
+    """Point the episode file links and channel cover on `server` at the media address, link by link.
 
-
-def move_file_links(rss: str, server: str, media: str) -> str:
-    """Point the episode file links and the channel cover of a feed on `server` at `media`; the feed URL stays."""
-    server, media = server.rstrip('/'), media.rstrip('/')
-    if server == media:
+    `overrides` maps a feed slug to its media_address_override; a feed not listed inherits.
+    """
+    media = links.address
+    server = server.rstrip('/')
+    if not media or server == media:
         return rss
-    rss = rss.replace(f'{server}/episodes/', f'{media}/episodes/')
-    return re.sub(re.escape(server) + _COVER_LINK, lambda m: f'{media}/{m.group(1)}/cover-minuspod', rss)
+    pattern = re.compile(re.escape(server) + _FILE_LINK)
+
+    def move(match):
+        url = match.group(0)
+        slug = match.group(1) or match.group(2)
+        target = links.base(overrides.get(slug), has_feed_key(url))
+        return url if target is None else target.rstrip('/') + url[len(server):]
+
+    return pattern.sub(move, rss)
+
+
+def keys_on_media(rss: str, media: str) -> bool:
+    """True if any link on the media address holds a feed key."""
+    return any(has_feed_key(u) for u in re.findall(re.escape(media.rstrip('/')) + r'/[^"\'<> ]*', rss))

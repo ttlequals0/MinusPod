@@ -6,6 +6,7 @@ import requests
 from flask import request
 
 import media_address
+from feed_build_support import feed_auth_enabled
 from api import api, coded_error_response, error_response, get_database, get_storage, json_response, limiter, log_request
 from base_url import get_base_url
 from utils.safe_http import URLTrust, safe_head
@@ -101,7 +102,7 @@ def test_media_address():
     if path is None:
         return json_response({'result': 'no_file'})
     links = media_address.load_media_links(db)
-    key = db.get_setting('feed_auth_key') if links.keyed and links.send_keys else None
+    key = db.get_setting('feed_auth_key') if feed_auth_enabled(db) and links.send_keys else None
     query = f'?key={key}' if key else ''
     media = _head(f'{state["value"]}{path}{query}')
     if media is None:

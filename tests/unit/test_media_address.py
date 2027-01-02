@@ -13,6 +13,8 @@ from utils.episode_paths import episode_relative_path
 _test_data_dir = bootstrap('media_address_test_', passphrase='media-address-pass')
 
 import culvert_dispatch as cd  # noqa: E402
+import recents_feed  # noqa: E402
+from unittest.mock import patch  # noqa: E402
 import culvert_slug  # noqa: E402
 import culvert_urls  # noqa: E402
 import local_feed_builder  # noqa: E402
@@ -371,12 +373,21 @@ def test_media_address_must_end_with_the_url_prefix(monkeypatch):
 
 
 def test_the_key_switch_is_enforced_in_one_place():
-    links_ = media_address.MediaLinks(MEDIA, send_keys=False, keyed=True)
-    assert links_.base(None) is None and links_.base(1) is None and links_.base(0) is None
-    assert media_address.MediaLinks(MEDIA, False, False).base(None) == MEDIA
-    assert media_address.MediaLinks(MEDIA, True, True).base(None) == MEDIA
-    assert media_address.MediaLinks(MEDIA, True, True).base(0) is None
-    assert media_address.MediaLinks(None, True, False).base(1) is None
+    off = media_address.MediaLinks(MEDIA, send_keys=False)
+    assert off.base(None, has_key=True) is None and off.base(1, has_key=True) is None
+    assert off.base(None, has_key=False) == MEDIA and off.base(1, has_key=False) == MEDIA
+    assert off.base(0, has_key=False) is None
+    on_ = media_address.MediaLinks(MEDIA, send_keys=True)
+    assert on_.base(None, has_key=True) == MEDIA and on_.base(0, has_key=True) is None
+    assert media_address.MediaLinks(None, True).base(1, has_key=False) is None
+
+
+@pytest.mark.parametrize('url,keyed', [
+    (f'{BASE}/episodes/s/e.mp3?key={KEY}', True), (f'{BASE}/episodes/s/e.mp3?a=1&amp;key={KEY}', True),
+    (f'{BASE}/s/cover-minuspod-deadbeef-{KEY}.jpg', True), (f'{BASE}/s/cover-minuspod-{KEY}.jpg', True),
+    (f'{BASE}/s/cover-minuspod-deadbeef.jpg', False), (f'{BASE}/episodes/s/e.mp3', False)])
+def test_a_feed_key_is_recognized_in_any_link_form(url, keyed):
+    assert media_address.has_feed_key(url) is keyed
 
 
 def test_the_upstream_feed_renderer_output_moves_with_the_same_rewrite():
@@ -387,7 +398,71 @@ def test_the_upstream_feed_renderer_output_moves_with_the_same_rewrite():
         '<item><title>E</title><enclosure url="https://example.com/e.mp3" type="audio/mpeg"/><guid>g1</guid>'
         '<itunes:image href="https://example.com/e.jpg"/></item></channel></rss>',
         SLUG, storage=storage, watermark_artwork=True, feed_auth_key=None, extra_episodes=[])
-    moved = media_address.move_file_links(xml, BASE, MEDIA)
+    moved = media_address.move_file_links(xml, BASE, media_address.MediaLinks(MEDIA, False), {})
     assert f'{MEDIA}/episodes/{SLUG}/' in moved and f'{MEDIA}/{SLUG}/cover-minuspod' in moved
     assert 'https://example.com/e.jpg' in moved  # the publisher's artwork is untouched
     assert f'{BASE}/episodes/' not in moved and f'{BASE}/{SLUG}/cover-minuspod' not in moved
+
+
+# ---- stale cached bytes: the decision is made on the links served, not on the current settings ----
+
+def _stale_keyed_cache():
+    """Authentication was on when the feed was cached and is off now; the refresh that would heal the cache does not run."""
+    set_auth(True)
+    cached = storage.get_rss(SLUG)
+    assert KEY in cached
+    db.set_setting('feed_auth_enabled', 'false', is_default=False)
+    return cached
+
+
+def _no_key_on_media(xml):
+    assert not [u for u in on(MEDIA, links(xml)) if media_address.has_feed_key(u)]
+
+
+@pytest.mark.parametrize('who', ['none', 'subscriber', 'device'])
+def test_a_cached_feed_holding_a_key_never_moves_it_with_the_switch_off(who):
+    cached = _stale_keyed_cache()
+    set_media(send_keys=False)
+    key = {'none': None, 'subscriber': db.create_feed_subscriber_key(SLUG, 'Phone')['token'],
+           'device': device_of(db)[1]}[who]
+    with patch('main_app.feeds.refresh_rss_feed'):
+        xml = served(key=key)
+    _no_key_on_media(xml)
+    assert len(file_links(xml)) == 6 and not on(MEDIA, file_links(xml))  # every link carries a key, so none moves
+    assert storage.get_rss(SLUG) == cached
+
+
+def test_a_cached_feed_holding_a_key_moves_with_it_only_when_the_switch_is_on():
+    _stale_keyed_cache()
+    set_media(send_keys=True)
+    with patch('main_app.feeds.refresh_rss_feed'):
+        xml = served()
+    assert len(on(MEDIA, file_links(xml))) == 6
+    set_media(send_keys=False)
+    with patch('main_app.feeds.refresh_rss_feed'):
+        xml = served()
+    assert not on(MEDIA, links(xml))
+
+
+def test_a_serve_that_would_put_a_key_on_the_media_address_is_refused():
+    _stale_keyed_cache()
+    set_media(send_keys=False)
+    with patch('main_app.feeds.refresh_rss_feed'), \
+         patch('main_app.routes.move_file_links', lambda rss, server, links, overrides: rss.replace(BASE + '/', MEDIA + '/')):
+        resp = app.test_client().get(f'/{SLUG}')
+    assert resp.status_code == 503 and KEY not in resp.get_data(as_text=True)
+
+
+def test_a_relayed_feed_from_a_stale_keyed_cache_holds_no_media_link():
+    db.set_setting('culvert_enabled', 'true', is_default=False)
+    try:
+        cached = _stale_keyed_cache()
+        identity = reset_identity(db).identity
+        set_media(send_keys=True)
+        with patch('main_app.feeds.refresh_rss_feed'):
+            resp = cd.dispatch(app, db, identity.slug_key, 'GET', f'/{culvert_slug.slug_hash(identity.slug_key, SLUG)}',
+                               f'key={KEY}', {}, IP)
+            xml = b''.join(resp).decode()
+        assert resp.status == 200 and MEDIA not in xml and storage.get_rss(SLUG) == cached
+    finally:
+        db.set_setting('culvert_enabled', 'false', is_default=False)
