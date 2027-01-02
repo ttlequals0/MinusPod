@@ -867,3 +867,48 @@ def test_a_show_followed_as_direct_is_refreshed_without_queueing_or_downloading_
     key = client.post(f'{BASE}/library/shows/{show["showKey"]}/route', json={'route': 'minuspod'}, headers=device())
     assert key.get_json()['feedMode'] == 'standard'
     assert db.get_episodes(show['slug'])[0]
+
+
+# --- the publisher address fails closed ----------------------------------------------------------------
+
+TOKEN_URL = 'https://example.com/members/feed.xml?auth=Zk3jQ9xL2mP7vB4nT8wR1yC6dH5sA0eG'
+PLAIN_URL = 'https://example.com/plain-show.xml'
+
+
+def _publisher_of(client, db, device, status, url):
+    slug = f'mask-{status or "none"}-{abs(hash(url)) % 1000}'
+    seed_feed(db, slug, url=url)
+    db.get_connection().execute('UPDATE podcasts SET source_guid_status = ? WHERE slug = ?', (status, slug))
+    db.get_connection().commit()
+    body = client.get(f'{BASE}/feeds/{slug}', headers=device()).get_json()
+    listed = {s['slug']: s for s in client.get(f'{BASE}/library', headers=device()).get_json()['shows']}
+    return body, listed
+
+
+def test_a_missing_status_with_a_tokenised_address_is_masked(client, db, device):
+    body, _ = _publisher_of(client, db, device, None, TOKEN_URL)
+    assert body['publisherFeedUrl'] is None and body['private'] is True
+
+
+def test_a_missing_status_with_a_public_address_is_exposed(client, db, device):
+    body, _ = _publisher_of(client, db, device, None, PLAIN_URL)
+    assert body['publisherFeedUrl'] == PLAIN_URL and body['private'] is False
+
+
+@pytest.mark.parametrize('status,exposed', [('declared', True), ('derived', True), ('private', False), ('self', False),
+                                            ('something-new', False)])
+def test_each_status_decides_the_publisher_address(client, db, device, status, exposed):
+    body, _ = _publisher_of(client, db, device, status, PLAIN_URL)
+    assert (body['publisherFeedUrl'] == PLAIN_URL) is exposed and body['private'] is (not exposed)
+
+
+def test_the_follow_and_match_answers_mask_the_address_too(client, db, device, web):
+    key = '41414141-4141-4414-8414-414141414141'
+    seed_feed(db, 'masked-follow', guid=key, url=TOKEN_URL)
+    db.get_connection().execute("UPDATE podcasts SET source_guid_status = NULL WHERE slug = 'masked-follow'")
+    db.get_connection().commit()
+    put = put_show(client, key, device()).get_json()
+    match = client.post(f'{BASE}/library/match', json={'shows': [{'showKey': key, 'feedUrl': 'https://x.example.com/a.xml'}]},
+                        headers=device()).get_json()['results'][0]['show']
+    library = client.get(f'{BASE}/library', headers=device()).get_json()['shows'][0]
+    assert put['publisherFeedUrl'] is None and match['publisherFeedUrl'] is None and library['publisherFeedUrl'] is None

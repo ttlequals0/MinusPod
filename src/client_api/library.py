@@ -22,7 +22,7 @@ from rss_parser import RSSParser
 from streaming_jit import streaming_enabled
 from utils.cursor import encode_cursor
 from utils.opml import modified_feed_url, podcast_title
-from utils.source_guid import STATUS_PRIVATE
+from utils.source_guid import STATUS_DECLARED, STATUS_DERIVED, private_reason
 
 logger = logging.getLogger('podcast.client')
 MAX_MATCH_SHOWS = 500
@@ -30,11 +30,21 @@ MAX_MATCH_SHOWS = 500
 _create_lock = threading.Lock()
 
 
+def _address_is_public(db, podcast: dict, public_hosts: list) -> bool:
+    """Whether the publisher address may be shown: the stored status says public, or with no status the address itself passes the private check."""
+    status = podcast.get('source_guid_status')
+    if status in (STATUS_DECLARED, STATUS_DERIVED):
+        return True
+    if status:
+        return False
+    return private_reason(podcast.get('source_url'), public_hosts=public_hosts) is None
+
+
 def show_json(db, podcast: dict, *, route: str, following: bool, base: str, key: str | None,
-              refused: bool = False) -> dict:
+              refused: bool = False, public_hosts: list | None = None) -> dict:
     """The LibraryShow of a feed."""
     mode = resolve_feed_processing_mode(podcast)
-    private = podcast.get('source_guid_status') == STATUS_PRIVATE
+    private = not _address_is_public(db, podcast, public_hosts or [])
     source = podcast.get('source_url') or ''
     artwork = podcast.get('artwork_url') or ''
     out = {
@@ -60,12 +70,13 @@ def show_json(db, podcast: dict, *, route: str, following: bool, base: str, key:
 def _shows(db, podcasts: list[dict], follows: dict[int, str], *, refused: frozenset = frozenset()) -> list[dict]:
     """LibraryShow objects for feeds; a feed in `follows` is followed with that route, any other gets its default."""
     base, key = served_base_url(db, allow_loopback=False), device_feed_key(db, g.client_device)
+    public_hosts = [sig for _, sigs in db.get_ad_scope_signatures('platforms') for sig in sigs]
     out = []
     for podcast in podcasts:
         followed = podcast['id'] in follows
         route = follows.get(podcast['id']) or route_for_feed(db, podcast, None)[0]
         out.append(show_json(db, podcast, route=route, following=followed, base=base, key=key,
-                             refused=podcast['id'] in refused))
+                             refused=podcast['id'] in refused, public_hosts=public_hosts))
     return out
 
 
