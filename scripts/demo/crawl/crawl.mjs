@@ -57,6 +57,8 @@ const MAX_CLICKS_PER_PASS = 80;
 // Menu triggers (Download, Reprocess) carry aria-haspopup and are not disclosures. Hidden ones
 // (the stats table and its phone card list both render) cannot be clicked and cost a timeout each.
 export const CLOSED = 'main button[aria-expanded="false"]:not([aria-haspopup]):visible, main summary:visible';
+// Settings hides every category but one, and its category nav is plain buttons, not tabs.
+export const TABS = 'main [role=tab], main nav[aria-label="Settings categories"] button:visible';
 const DIALOG = '[role=dialog][aria-modal="true"]';
 const CLOSE_BUTTON = 'button[aria-label="Close"], button:text-is("Close")';
 const MAX_DIALOG_ROUNDS = 3;
@@ -88,10 +90,10 @@ export async function dismissDialogs(page) {
   return headings;
 }
 
-// Each tab is visited once with its disclosures expanded. Disclosures are re-queried after
+// Each tab (or Settings category) is visited once with its disclosures expanded. Disclosures are re-queried after
 // every click because polling pages re-render and stale handles stop being clickable.
 async function expandAll(page, deadline) {
-  const tabs = page.locator('main [role=tab]');
+  const tabs = page.locator(TABS);
   const count = await tabs.count();
   if (!count) return expandDisclosures(page, deadline);
   for (let i = 0; i < count; i++) {
