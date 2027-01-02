@@ -307,13 +307,14 @@ def test_paused_processing_holds_a_queued_episode(db):
 
 
 @pytest.mark.parametrize('reason,resumes,wait_reason', [
-    ('manual_rate_limit', iso(900), 'rate_limited'),
-    ('provider_rate_limit', iso(900), 'rate_limited'),
+    ('manual_rate_limit', 900, 'rate_limited'),
+    ('provider_rate_limit', 900, 'rate_limited'),
     ('provider_account_changed', None, 'rate_limited'),
     ('processing_paused', None, 'paused'),
-    ('outside_schedule', iso(7200), 'outside_schedule'),
+    ('outside_schedule', 7200, 'outside_schedule'),
 ])
-def test_each_hold_reason_maps_to_its_wait_reason(db, reason, resumes, wait_reason):
+def test_each_hold_reason_maps_to_its_wait_reason(db, reason, resumes_in, wait_reason):
+    resumes = iso(resumes_in) if resumes_in else None
     put(db, 'aaaaaaaaaad2', 'pending')
     queue(db, 'aaaaaaaaaad2')
     requested(db, 'aaaaaaaaaad2')
