@@ -140,6 +140,7 @@ export const settingsPageStubs: Record<string, unknown> = {
   '/system/status': systemStatus,
   '/settings/youtube': youtubeSettings,
   '/settings/gpodder': gpodderSettings,
+  '/settings/media-address': { mediaAddress: { value: null, source: 'none' }, sendFeedKeys: false },
   '/settings/notifications/email': emailSettings,
   '/settings/notifications/timezone': { timezone: 'UTC' },
   '/settings/replacement-audio': replacementAudio,

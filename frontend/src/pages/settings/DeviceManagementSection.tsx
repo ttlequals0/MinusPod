@@ -1,6 +1,7 @@
 import CollapsibleSection, { useCollapsibleOpen, useSectionVisible } from '../../components/CollapsibleSection';
 import ClientLimitsBlock from './deviceManagement/ClientLimitsBlock';
 import ClientProfilesBlock from './deviceManagement/ClientProfilesBlock';
+import ClientRetentionBlock from './deviceManagement/ClientRetentionBlock';
 import ClientServerBlock from './deviceManagement/ClientServerBlock';
 
 const STORAGE_KEY = 'settings-section-device-management';
@@ -17,10 +18,11 @@ function DeviceManagementSection() {
       onToggle={setOpen}
       subtitle="Profiles, devices, and the addresses apps use to reach this server."
     >
-      <div className="space-y-6 divide-y divide-border [&>*:not(:first-child)]:pt-6">
+      <div className="space-y-6 divide-y divide-border [&>*:not(:first-child)]:pt-6 [&>*:not(:last-child)]:pb-6">
         <ClientProfilesBlock enabled={enabled} />
         <ClientServerBlock enabled={enabled} />
         <ClientLimitsBlock enabled={enabled} />
+        <ClientRetentionBlock enabled={enabled} />
       </div>
     </CollapsibleSection>
   );

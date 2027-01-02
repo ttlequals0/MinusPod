@@ -11,6 +11,8 @@ const CLIENT_SETTINGS = {
   serverName: 'MinusPod',
   addresses: ['https://minuspod.example.com'],
   addressesAreDefault: true,
+  retentionProtectInUse: true,
+  retentionProtectDays: 30,
   limits: {
     profiles: 50, devicesPerProfile: 25, itemsPerProfile: 200_000, itemBytesPerProfile: 67_108_864,
     statisticsRowsPerProfile: 1_000_000, eventRetentionDays: 30, pairingCodeMinutes: 10, pairingPinAttempts: 5,
@@ -120,6 +122,36 @@ test('limits block: ten fields, no sideways scroll, touch floor', async ({ page 
   await expect(limits.getByText('Enter a whole number from 10,000 to 2,000,000.')).toBeVisible();
   expect(await noOverflow(page)).toBe(true);
   await shoot(page, `limits-invalid-${width}`, 'limits');
+});
+
+test('episodes in use: switch, days, save payload, no sideways scroll, touch floor', async ({ page }) => {
+  await mockApi(page);
+  const puts: unknown[] = [];
+  page.on('request', (r) => { if (r.method() === 'PUT' && r.url().endsWith('/settings/client')) puts.push(r.postDataJSON()); });
+  const section = await openSection(page);
+  const width = page.viewportSize()!.width;
+  const block = section.locator('form', { has: page.getByRole('button', { name: 'Save protection settings' }) });
+  const sw = block.getByRole('switch', { name: 'Protect episodes in use from cleanup' });
+  const days = block.getByLabel('Partly played within (days)');
+  await expect(sw).toHaveAttribute('aria-checked', 'true');
+  await expect(days).toHaveValue('30');
+  await expect(block.getByText(/processed audio of these episodes/)).toBeVisible();
+  await scrollTo(page, section.getByRole('heading', { name: 'Episodes in use' }), 70);
+  expect(await noOverflow(page)).toBe(true);
+  await expectTargets(page, block);
+  await shoot(page, `retention-on-${width}`, 'retention-protect');
+  await days.fill('0');
+  await expect(block.getByText('Enter a whole number from 1 to 365.')).toBeVisible();
+  await expect(block.getByRole('button', { name: 'Save protection settings' })).toBeDisabled();
+  await days.fill('90');
+  await sw.click();
+  await expect(sw).toHaveAttribute('aria-checked', 'false');
+  await expect(days).toBeDisabled();
+  expect(await noOverflow(page)).toBe(true);
+  await shoot(page, `retention-off-${width}`, 'retention-protect');
+  await block.getByRole('button', { name: 'Save protection settings' }).click();
+  await expect(block.getByText('Protection settings saved.')).toBeVisible();
+  expect(puts).toEqual([{ retentionProtectInUse: false, retentionProtectDays: 90 }]);
 });
 
 test('profiles show requests against the limit and the reset dialog fits', async ({ page }) => {

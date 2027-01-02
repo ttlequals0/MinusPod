@@ -47,6 +47,8 @@ export interface ClientSettings {
   addresses: string[];
   addressesAreDefault: boolean;
   limits: ClientLimits;
+  retentionProtectInUse?: boolean;
+  retentionProtectDays?: number;
 }
 
 export const PROFILES_QUERY_KEY = ['client-profiles'] as const;
@@ -104,6 +106,8 @@ export async function updateClientSettings(changes: {
   serverName?: string;
   addresses?: string[];
   limits?: Partial<ClientLimits>;
+  retentionProtectInUse?: boolean;
+  retentionProtectDays?: number;
 }): Promise<ClientSettings> {
   return apiRequest<ClientSettings>('/settings/client', { method: 'PUT', body: changes });
 }
