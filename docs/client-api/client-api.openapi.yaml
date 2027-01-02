@@ -1937,7 +1937,7 @@ components:
         following: { type: boolean }
         route: { $ref: '#/components/schemas/ShowRoute' }
         routeRefused: { type: boolean, description: 'True when minuspod was requested and the server did not start processing.' }
-        feedMode: { type: string, enum: [standard, keep_content_only, skip_ad_detection, passthrough, cue_only, direct], description: 'The server''s processing mode, as information.' }
+        feedMode: { type: string, enum: [standard, keep_content, skip_detection, passthrough, cue_only, direct], description: 'The server''s processing mode, as information.' }
         streaming: { type: boolean }
         autoProcess: { type: boolean }
         private: { type: boolean }
