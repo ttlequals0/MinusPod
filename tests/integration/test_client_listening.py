@@ -32,7 +32,7 @@ def db():
     conn.execute("DELETE FROM device_tokens")
     conn.execute("DELETE FROM auth_failures")
     conn.execute("DELETE FROM profiles WHERE username != 'owner'")
-    conn.execute("UPDATE profiles SET listening_purged_seq = 0")
+    conn.execute("UPDATE profiles SET listening_purged_seq = 0, listening_items_purged_seq = 0")
     conn.commit()
     d.set_setting('app_password', generate_password_hash(PW, method='scrypt'))
     if not d.get_podcast_by_slug(SLUG):
@@ -700,6 +700,54 @@ def test_an_old_cursor_gets_resync_with_the_full_state_and_a_recent_one_does_not
     assert 'resync' not in current
 
 
+def sync_cursors(client, device, device_id, since=0, items=0):
+    """Sync as a device with the given cursors; returns the reply."""
+    return post(client, device, body(deviceId=device_id, since=since, progress=[],
+                                     items={'cursor': items, 'items': []})).get_json()
+
+
+def purge_one_marker(db, client, device, table):
+    """Create and purge one old deletion marker in the named table."""
+    if table == 'listening_items':
+        put_item(client, device, 'gone', {'schema': 1})
+        put_item(client, device, 'gone', None)
+        age_tombstones(db, 'gone', 40)
+    else:
+        marker = body(progress=[{'slug': SLUG, 'episodeId': EPISODE, 'changedAt': real_now() - 1000, 'deleted': True}])
+        assert post(client, device, marker).status_code == 200
+        conn = db.get_connection()
+        conn.execute("UPDATE listening_progress SET changed_at = ?", (real_now() - 40 * DAY_MS,))
+        conn.commit()
+    assert purge(db) == 1
+
+
+@pytest.mark.parametrize('purged, stale_progress, stale_items', [
+    ('listening_progress', True, False),
+    ('listening_items', False, True),
+])
+def test_each_cursor_is_tested_against_the_horizon_of_its_own_table(
+        db, client, device, purged, stale_progress, stale_items):
+    put_item(client, device, 'live', {'schema': 1})
+    old = sync_cursors(client, device, 'tablet')
+    purge_one_marker(db, client, device, purged)
+    fresh = sync_cursors(client, device, 'watch')
+    progress_only_old = sync_cursors(client, device, 'tablet', since=old['cursor'], items=fresh['items']['cursor'])
+    items_only_old = sync_cursors(client, device, 'tablet', since=fresh['cursor'], items=old['items']['cursor'])
+    assert progress_only_old.get('resync', False) is stale_progress
+    assert items_only_old.get('resync', False) is stale_items
+
+
+def test_both_tables_purged_resyncs_either_old_cursor_and_not_a_fresh_one(db, client, device):
+    put_item(client, device, 'live', {'schema': 1})
+    old = sync_cursors(client, device, 'tablet')
+    purge_one_marker(db, client, device, 'listening_progress')
+    purge_one_marker(db, client, device, 'listening_items')
+    fresh = sync_cursors(client, device, 'watch')
+    assert sync_cursors(client, device, 'tablet', since=old['cursor'], items=fresh['items']['cursor']).get('resync')
+    assert sync_cursors(client, device, 'tablet', since=fresh['cursor'], items=old['items']['cursor']).get('resync')
+    assert 'resync' not in sync_cursors(client, device, 'tablet', since=fresh['cursor'], items=fresh['items']['cursor'])
+
+
 def test_a_resync_pages_through_the_full_state_without_starting_over(db, client, device, monkeypatch):
     monkeypatch.setattr(listening_sync, 'PAGE_SIZE', 2)
     for n in range(5):
@@ -760,8 +808,8 @@ def test_two_profiles_markers_and_horizons_are_independent(db, client, device):
     age_tombstones(db, 'gone', 40, profile_id=first)
     assert purge(db) == 1
     conn = db.get_connection()
-    assert db.listening_purged_seq(conn, profile_id=first) > 0
-    assert db.listening_purged_seq(conn, profile_id=second) == 0
+    assert db.listening_purge_horizons(conn, profile_id=first)[1] > 0
+    assert db.listening_purge_horizons(conn, profile_id=second) == (0, 0)
     assert count(db, 'listening_items', second) == 2
     for profile_id, expected in ((first, True), (second, False)):
         reply = post(client, device, body(deviceId='tablet', since=stale[profile_id], progress=[],

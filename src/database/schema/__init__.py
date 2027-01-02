@@ -766,6 +766,12 @@ class SchemaMixin(DeferredUpgradeMixin):
         self._add_column_if_missing(
             conn, 'profiles', 'listening_purged_seq', 'INTEGER NOT NULL DEFAULT 0',
             self._get_table_columns(conn, 'profiles'))
+        # The old horizon covered both tables; start the items horizon there so no device misses a resync.
+        if self._add_column_if_missing(
+                conn, 'profiles', 'listening_items_purged_seq', 'INTEGER NOT NULL DEFAULT 0',
+                self._get_table_columns(conn, 'profiles')):
+            conn.execute("UPDATE profiles SET listening_items_purged_seq = listening_purged_seq")
+            conn.commit()
         self._add_column_if_missing(
             conn, 'device_tokens', 'app_version', 'TEXT', self._get_table_columns(conn, 'device_tokens'))
         ledger_cols = self._get_table_columns(conn, 'llm_call_usage')

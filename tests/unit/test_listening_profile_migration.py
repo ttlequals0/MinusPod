@@ -433,3 +433,15 @@ def test_missing_triggers_and_totals_are_repaired_per_profile(tmp_path):
     assert again.listening_item_totals(conn, profile_id=first)[2] == 3
     assert again.listening_item_totals(conn, profile_id=second) == (1, 3, 1)
     assert conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'listening_totals_items_insert'").fetchone()
+
+
+def test_the_items_horizon_starts_at_the_old_shared_horizon_on_an_existing_database(tmp_path):
+    db = Database(data_dir=str(tmp_path))
+    conn = db.get_connection()
+    conn.execute("UPDATE profiles SET listening_purged_seq = 7")
+    conn.execute("ALTER TABLE profiles DROP COLUMN listening_items_purged_seq")
+    conn.commit()
+    _reset()
+    conn = Database(data_dir=str(tmp_path)).get_connection()
+    assert [tuple(r) for r in conn.execute(
+        "SELECT listening_purged_seq, listening_items_purged_seq FROM profiles")] == [(7, 7)]

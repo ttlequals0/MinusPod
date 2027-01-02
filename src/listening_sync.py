@@ -360,7 +360,7 @@ def sync(db, req: dict, now_ms: int, *, profile_id: int) -> dict:
         skipped.append({'slug': item['slug'], 'episodeId': item['episodeId'], 'reason': reason})
 
     with db.transaction(immediate=True) as conn:
-        library_id, horizon = db.listening_library_state(conn, profile_id)
+        library_id, progress_horizon, items_horizon = db.listening_library_state(conn, profile_id)
         floor = db.listening_seq(conn)
         stats, shared = req['statistics'], req['items']
         if stats is not None and fit_statistics(db, conn, stats['days'], profile_id=profile_id)[1]:
@@ -397,10 +397,11 @@ def sync(db, req: dict, now_ms: int, *, profile_id: int) -> dict:
         top = db.listening_seq(conn)
         since, paging = _cursor(req['since'])
         items_cursor, items_paging = _cursor(shared['cursor']) if shared is not None else (0, False)
-        # A cursor below the purge horizon missed deletion markers that are gone: serve the full state from 0.
+        # A cursor below its table's purge horizon missed deletion markers that are gone: serve the full state from 0.
         resync = req['pull'] and any(
             0 < cursor < horizon and not resuming
-            for cursor, resuming in ((since, paging), (items_cursor, items_paging)))
+            for cursor, resuming, horizon in ((since, paging, progress_horizon),
+                                              (items_cursor, items_paging, items_horizon)))
         if resync:
             since, items_cursor = 0, 0
         elif since > top:
@@ -429,6 +430,6 @@ def sync(db, req: dict, now_ms: int, *, profile_id: int) -> dict:
             if page['hasMore']:
                 page['cursor'] = _mark(page['cursor'], resync or items_paging)
             else:  # the table's top can sit below a purged marker
-                page['cursor'] = max(page['cursor'], horizon)
+                page['cursor'] = max(page['cursor'], items_horizon)
             response['items'] = page
     return response

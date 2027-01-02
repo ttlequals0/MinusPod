@@ -96,17 +96,18 @@ class ListeningMixin:
         return int(row['value']) if row else 0
 
     @staticmethod
-    def listening_library_state(conn, profile_id: int) -> tuple[str, int]:
-        """(library id, purge horizon) of a profile in one read; the id is created on first use."""
-        row = conn.execute("SELECT listening_library_id, listening_purged_seq FROM profiles WHERE id = ?",
-                           (profile_id,)).fetchone()
+    def listening_library_state(conn, profile_id: int) -> tuple[str, int, int]:
+        """(library id, progress purge horizon, items purge horizon) in one read; the id is created on first use."""
+        row = conn.execute(
+            "SELECT listening_library_id, listening_purged_seq, listening_items_purged_seq FROM profiles WHERE id = ?",
+            (profile_id,)).fetchone()
         if row is None:
             raise ValueError(f'No profile {profile_id}')
         library_id = row['listening_library_id']
         if library_id is None:
             library_id = uuid.uuid4().hex
             conn.execute("UPDATE profiles SET listening_library_id = ? WHERE id = ?", (library_id, profile_id))
-        return library_id, row['listening_purged_seq']
+        return library_id, row['listening_purged_seq'], row['listening_items_purged_seq']
 
     @staticmethod
     def listening_library_id(conn, profile_id: int) -> str:
@@ -472,21 +473,23 @@ class ListeningMixin:
         return len(live)
 
     @staticmethod
-    def listening_purged_seq(conn, *, profile_id: int) -> int:
-        """The highest seq of any deletion marker removed for this profile; a cursor below it cannot be served completely."""
-        row = conn.execute("SELECT listening_purged_seq FROM profiles WHERE id = ?", (profile_id,)).fetchone()
-        return row[0] if row else 0
+    def listening_purge_horizons(conn, *, profile_id: int) -> tuple[int, int]:
+        """Highest purged marker seq of (progress, items); a cursor below its table's horizon cannot be served completely."""
+        row = conn.execute("SELECT listening_purged_seq, listening_items_purged_seq FROM profiles WHERE id = ?",
+                           (profile_id,)).fetchone()
+        return (row[0], row[1]) if row else (0, 0)
 
     def listening_purge_markers(self, now_ms: int, retention_days: int) -> int:
         """Remove progress and item deletion markers older than the retention period and record each profile's horizon."""
         cutoff = now_ms - retention_days * MS_PER_DAY
         removed = 0
         with self.transaction(immediate=True) as conn:
-            for table, marker in (('listening_progress', 'deleted = 1'), ('listening_items', 'value IS NULL')):
+            for table, marker, horizon in (('listening_progress', 'deleted = 1', 'listening_purged_seq'),
+                                           ('listening_items', 'value IS NULL', 'listening_items_purged_seq')):
                 for profile_id, top, count in conn.execute(
                         f"SELECT profile_id, MAX(seq), COUNT(*) FROM {table} "  # noqa: S608
                         f"WHERE {marker} AND changed_at < ? GROUP BY profile_id", (cutoff,)).fetchall():
-                    conn.execute("UPDATE profiles SET listening_purged_seq = MAX(listening_purged_seq, ?) WHERE id = ?",
+                    conn.execute(f"UPDATE profiles SET {horizon} = MAX({horizon}, ?) WHERE id = ?",  # noqa: S608
                                  (top, profile_id))
                     removed += count
                 conn.execute(f"DELETE FROM {table} WHERE {marker} AND changed_at < ?", (cutoff,))  # noqa: S608
