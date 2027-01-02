@@ -176,6 +176,15 @@ def _stale_base_cache(db):
     feeds_mod.invalidate_feed_cache()
 
 
+def test_a_mismatch_that_cannot_heal_fetches_at_most_once_in_the_hold_window(db):
+    _stale_base_cache(db)
+    with app.test_client() as client, patch('main_app.feeds.refresh_rss_feed') as refresh:
+        for _ in range(10):
+            assert client.get(f'/{SLUG}?key={GLOBAL_KEY}').status_code == 200
+            db.update_podcast(SLUG, last_refresh_attempt_at=utc_now_iso())
+    assert refresh.call_count <= 1
+
+
 def test_a_feed_in_step_with_its_marker_never_fetches(db):
     _render(db, _rss('https://cdn.example.com/a.mp3'))
     with app.test_client() as client, patch('main_app.feeds.refresh_rss_feed') as refresh:
@@ -189,6 +198,15 @@ def test_a_real_base_change_still_heals_on_the_first_request(db):
     with app.test_client() as client, patch('main_app.feeds.refresh_rss_feed') as refresh:
         client.get(f'/{SLUG}?key={GLOBAL_KEY}')
     assert refresh.call_count == 1 and refresh.call_args.kwargs['force'] is True
+
+
+def test_a_failing_refresh_under_a_hold_is_not_retried(db):
+    _stale_base_cache(db)
+    db.update_podcast(SLUG, retry_after_until=(utc_now() + timedelta(hours=1)).strftime('%Y-%m-%dT%H:%M:%SZ'))
+    with app.test_client() as client, patch('main_app.feeds.refresh_rss_feed') as refresh:
+        for _ in range(5):
+            client.get(f'/{SLUG}?key={GLOBAL_KEY}')
+    refresh.assert_not_called()
 
 
 # --- the marker is read only from the server-written prologue ---------------------------------
@@ -277,6 +295,34 @@ def test_every_link_the_renderer_writes_is_keyed_for_a_subscriber(db):
 
 
 # --- key state is never served stale ----------------------------------------------------------
+
+def _hold(db):
+    db.update_podcast(SLUG, retry_after_until=(utc_now() + timedelta(hours=1)).strftime('%Y-%m-%dT%H:%M:%SZ'))
+
+
+def test_auth_turned_off_under_a_hold_serves_no_key(db):
+    _render(db, _rss('https://cdn.example.com/a.mp3'))
+    assert GLOBAL_KEY in routes_mod.storage.get_rss(SLUG)
+    db.set_setting('feed_auth_enabled', 'false', is_default=False)
+    _hold(db)
+    with app.test_client() as client, patch('main_app.feeds.refresh_rss_feed') as refresh:
+        for _ in range(3):
+            response = client.get(f'/{SLUG}')
+            assert GLOBAL_KEY not in response.get_data(as_text=True)
+            assert response.status_code == 503 and response.headers.get('Retry-After')
+    refresh.assert_not_called()
+
+
+def test_a_regenerated_key_under_a_hold_serves_no_old_key(db):
+    _render(db, _rss('https://cdn.example.com/a.mp3'))
+    new_key = 'd' * 64
+    db.set_setting('feed_auth_key', new_key, is_default=False)
+    _hold(db)
+    with app.test_client() as client, patch('main_app.feeds.refresh_rss_feed') as refresh:
+        response = client.get(f'/{SLUG}?key={new_key}')
+    assert GLOBAL_KEY not in response.get_data(as_text=True)
+    assert response.status_code == 503
+    refresh.assert_not_called()
 
 
 def test_a_failed_repair_never_serves_the_stale_key_state(db):
