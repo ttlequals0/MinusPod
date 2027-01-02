@@ -68,6 +68,8 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Captions as transcript** - Uses the video's caption track as the episode transcript rather than running Whisper. Creator captions take precedence over auto-generated ones in the feed's language. A global setting and a per-feed override enable or disable it. A Reprocess with AI that you start yourself ignores captions and transcribes the audio. [YouTube Feeds > Transcripts and chapters](youtube-feeds.md#transcripts-and-chapters)
 
+**Change feed** - The client API route, `GET /api/v1/client/events`, that lists what changed for a profile: an episode ready, a new version, a held cut, a failure, and removed audio. A client polls it with an opaque cursor. [API & Webhooks > The change feed](api-and-webhooks.md#the-change-feed)
+
 **Chapters** - Chapter markers MinusPod preserves or generates for the processed audio, served as Podcasting 2.0 JSON and embedded in the MP3 as ID3 frames. [How It Works > Chapter Generation](how-it-works.md#chapter-generation)
 
 **Chapter regeneration** - Refreshes an episode's chapters on demand. Each attempt receives its own processing-history entry and usage record, plus an episode log when log storage is enabled. [How It Works > Chapter Generation](how-it-works.md#chapter-generation)
@@ -110,11 +112,15 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **DAI (dynamic ad insertion)** - Ads spliced into the audio by the publisher's server at download time, so every download can have a different ad load. The same episode can run 46 minutes on one fetch and 55 on the next. [How It Works > Cross-Fetch Differential](how-it-works.md#cross-fetch-differential)
 
+**Daily request limit** - The number of processing requests that one profile can make each day, 50 by default. A request over the limit is rejected as a whole with 429, and the count resets at midnight in the server's time zone. [API & Webhooks > Requesting processing](api-and-webhooks.md#requesting-processing)
+
 **Defined pattern** - A user-created or AdSieve ad pattern. When its match's category resolves to Keep or Mark, the feed's Known ad patterns override determines what happens instead; by default, it cuts the match. An auto-learned pattern is not defined and follows its category's action like any detection. [How It Works > Pattern Learning](how-it-works.md#pattern-learning)
 
 **Delta sync (AdSieve)** - A sync that fetches only the changes since the saved position and saves progress as pages are applied. The server calls the catalog position a change sequence. [AdSieve (Beta) > Receiving patterns](adsieve.md#receiving-patterns)
 
 **Deno** - The JavaScript runtime that yt-dlp uses to solve YouTube's player challenges. Both images install a pinned, checksum-verified copy. [YouTube Feeds > Troubleshooting](youtube-feeds.md#troubleshooting)
+
+**Device feed key** - The feed credential that a paired device receives with its device token. It is valid for every feed, fetches only feeds and their files, and is revoked when the device is removed. [Security > Device feed keys](security-and-storage.md#device-feed-keys)
 
 **Detections Not Cut** - The episode page section listing regions the detector flagged but left in the audio: rejected by validation, below the confidence threshold, or vetoed by the reviewer. A row with a saved correction includes a Remove correction button. [How It Works > Post-Detection Validation](how-it-works.md#post-detection-validation)
 
@@ -132,7 +138,9 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Dormant feed** - A feed that no podcast app has fetched for the set number of days, so new episodes are no longer auto-processed until an app fetches it again. Off by default. [Configuration > Dormant feeds](configuration.md#dormant-feeds)
 
-**Download history** - The History page's Downloads tab: one row per client download of episode audio, with time, client IP, optional location, subscriber label, and client app. Repeat requests from one client within 15 minutes merge into one row, and rows are pruned after 90 days by default. [Download History](download-history.md)
+**Direct (processing mode)** - The per-feed preset that lists a feed's episodes and processes nothing. The served feed names the publisher's own audio, so no ad is cut, and every processing action returns 409. A paired app uses it for a show that its profile follows with the `direct` route. [Episode Processing Workflows > Processing modes](workflows.md#processing-modes)
+
+**Download history** - The History page's Downloads tab: one row per client download of episode audio, with time, client IP, optional location, subscriber label or device, and client app. Repeat requests from one client within 15 minutes merge into one row, and rows are pruned after 90 days by default. [Download History](download-history.md)
 
 **Download User-Agent override** - A per-feed download identifier in Feed settings > Advanced. Leaving it blank inherits the global string; cross-fetch still uses a different podcast client. [Configuration > Outbound Requests](configuration.md#outbound-requests)
 
@@ -159,6 +167,8 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 **False-positive text** - Transcript text stored from a confirmed "Mark as Not Ad" correction, matched against future episodes of the same podcast to automatically suppress similar text. [How It Works > Pattern Learning](how-it-works.md#pattern-learning)
 
 **Fingerprint** - An acoustic signature of a known ad, matched against new episodes without a transcript. One of the pattern types MinusPod learns from confirmed cuts. See Audio fingerprint. [How It Works > Pattern Learning](how-it-works.md#pattern-learning)
+
+**Follow** - A profile's choice to keep a show in its library, with a route. Several profiles can follow one feed, and unfollowing never deletes the feed. [API & Webhooks > The library](api-and-webhooks.md#the-library)
 
 **Force recheck all** - Starts another review of every active learned pattern, including previously reviewed ones, and replaces their pending cleanup suggestions. Work proceeds in batches. [Pattern Cleanup > Force recheck](pattern-cleanup.md#force-recheck)
 
@@ -208,11 +218,13 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 ## L
 
-**Library ID** - The `libraryId` returned by the listening sync route. It changes when all listening data is cleared with `DELETE /api/v1/listening`, so a client can tell that the server no longer holds what it sent. [API & Webhooks > Listening progress](api-and-webhooks.md#listening-progress)
+**Library** - The shows that one profile follows. A paired app reads it with `GET /api/v1/client/library` and changes it by following, unfollowing, or setting a route. [API & Webhooks > The library](api-and-webhooks.md#the-library)
+
+**Library ID** - The `libraryId` returned by the listening sync route. It changes when all listening data is cleared with `DELETE /api/v1/profiles/{profileId}/listening`, so a client can tell that the server no longer holds what it sent. [API & Webhooks > Listening progress](api-and-webhooks.md#listening-progress)
 
 **Light lane** - The admission lane for pass-through runs and standalone recuts, which need no transcription or AI call. It runs one job at a time and never waits behind or holds up a full job. [How It Works > Processing Queue](how-it-works.md#processing-queue)
 
-**Listening sync** - The API route that stores each playback app's position, played mark, and Up next list per episode, and hands other devices what changed. MinusPod only stores the data and never acts on it. [API & Webhooks > Listening progress](api-and-webhooks.md#listening-progress)
+**Listening sync** - The client API route through which a paired app, using its device token, stores its position, played mark, and Up next list per episode. The app also receives what other devices changed. The data is stored per profile, and MinusPod never acts on it. [API & Webhooks > Listening progress](api-and-webhooks.md#listening-progress)
 
 **LLM fallback** - On a YouTube feed, the normal LLM pipeline runs when SponsorBlock has no marks after the last probe. On by default, with a per-feed override. [YouTube Feeds > How processing works](youtube-feeds.md#how-processing-works)
 
@@ -233,6 +245,10 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 **MLX Whisper** - Whisper running on the Apple GPU through the `mlx-whisper` package, available only on Apple silicon Macs. It runs in the transcription helper process and is selected with `WHISPER_BACKEND=mlx-whisper`. [Transcription > MLX Whisper](transcription.md#mlx-whisper-apple-gpu)
 
 **Mark action** - A segment action that leaves the audio intact and publishes a skippable chapter when chapters are enabled. Keep leaves the audio intact without an ad chapter. [Podcasting 2.0 > Ad chapters](podcasting-2.0.md#ad-chapters)
+
+**Media address** - A second base URL for the episode file links in feeds, for a proxy or CDN in front of this server. Feed keys remain on the feed address unless the operator allows them to move. [Security > Media address and feed keys](security-and-storage.md#media-address-and-feed-keys)
+
+**Media version** - The number that names one cut of an episode's audio, returned as `mediaVersion` and in the `X-MinusPod-Media-Version` header. A new number means a new cut. [API & Webhooks > Media versions](api-and-webhooks.md#media-versions-and-the-media-address)
 
 **Not this ad (audio match)** - The button on a row in a pattern's Recent matches that sends a reject correction for that episode and marks the match. A rejected match remains in the history but no longer counts toward the pattern's matches or mean similarity. [How It Works > Audio fingerprints](how-it-works.md#audio-fingerprints)
 
@@ -268,6 +284,8 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Patterns you contributed (AdSieve)** - The Stats group that categorizes your submissions as Published, Sent as a variant, Counted as an upvote, and Rejected. Shown only when Receive and contribute is enabled. [AdSieve (Beta) > Statistics](adsieve.md#statistics)
 
+**Playback object** - The `playback` object that the client API returns for an episode: its `state`, file URLs, `mediaVersion`, and `pollAfter`. [API & Webhooks > The playback object](api-and-webhooks.md#the-playback-object)
+
 **Probe window** - The SponsorBlock lookups made immediately after a YouTube video is discovered: a set number of attempts at a set interval, after the processing delay. [YouTube Feeds > How processing works](youtube-feeds.md#how-processing-works)
 
 **Prompt caching** - The reuse of a static prompt prefix across LLM calls. MinusPod requests a 5-minute cache for Anthropic system prompts and records cache reads and writes in input-token usage for every provider. Cached input on OpenAI-compatible and OpenRouter calls bills at the model's cache read rate when one is known. [LLM Providers > Prompt caching](llm-providers.md#prompt-caching)
@@ -278,7 +296,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Pass 1 detection (YouTube feeds)** - A per-feed switch that runs the LLM detector on a YouTube episode alongside SponsorBlock, even when marks exist. Both sets of segments are cut. Without it, the LLM runs only on episodes with no marks, while learned patterns always run; Reprocess with AI and Re-detect ads force it for that run. [YouTube Feeds > What determines the cuts](youtube-feeds.md#what-determines-the-cuts)
 
-**Pass-through** - One of the five presets in the per-feed Processing mode select. It disables processing entirely: episodes are downloaded and relayed with no transcription or ad removal, though the audio may be transcoded for serving. The feed URL remains the same when you switch modes. You can still process individual episodes of a pass-through feed with Reprocess, Full reprocess, or Re-detect ads. [Configuration > Pass-through mode](configuration.md#pass-through-mode)
+**Pass-through** - One of the presets in the per-feed Processing mode select. It disables processing entirely: episodes are downloaded and relayed with no transcription or ad removal, though the audio may be transcoded for serving. The feed URL remains the same when you switch modes. You can still process individual episodes of a pass-through feed with Reprocess, Full reprocess, or Re-detect ads. [Configuration > Pass-through mode](configuration.md#pass-through-mode)
 
 **Pass-through, per-episode** - A flag on a single episode that enables pass-through for that episode alone, even when its feed is in a different processing mode. Useful for a single dynamically inserted episode that should skip ad removal while the rest of the feed keeps it.
 
@@ -292,7 +310,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Preparing stage** - The first stage a job shows in the status bar, before any download or transcription starts. A run that reuses a retained original, such as a local-feed reprocess or re-detect, remains in Preparing and never shows Downloading. [How It Works](how-it-works.md)
 
-**Processing mode** - The per-feed preset, selected in Feed Settings, that determines what the pipeline does with each episode: standard, keep content only, skip ad detection, pass-through, or cue-only. Each processed episode records the mode it ran in as `processedMode`. [Episode Processing Workflows > Processing modes](workflows.md#processing-modes)
+**Processing mode** - The per-feed preset, selected in Feed Settings, that determines what the pipeline does with each episode: standard, keep content only, skip ad detection, pass-through, direct, or cue-only. Each processed episode records the mode it ran in as `processedMode`. [Episode Processing Workflows > Processing modes](workflows.md#processing-modes)
 
 **Processing queue** - The Queue page displays active jobs and the full waiting list, with controls for queue behavior and priority. [How It Works > Processing Queue](how-it-works.md#processing-queue)
 
@@ -354,11 +372,13 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Resurrected** - A detection the validator rejected that the Ad Reviewer overruled and restored to the cut list. [Configuration > Ad Reviewer](configuration.md#ad-reviewer)
 
-**Retention** - How long processed audio is retained before the episode resets to Discovered with an "Audio removed" chip. If a podcast app requests it, it is processed again. The pre-cut original can have a separate shorter window, and any feed can override the entire window on its settings page. [Configuration > Per-feed retention](configuration.md#per-feed-retention)
+**Retention** - How long processed audio is retained before the episode resets to Discovered with an "Audio removed" chip. If a podcast app requests it, it is processed again. Retention skips an episode that is in a profile's Up next, partly played, or requested and still queued. The pre-cut original can have a separate shorter window, and any feed can override the entire window on its settings page. [Configuration > Per-feed retention](configuration.md#per-feed-retention)
 
 **Retired pattern** - A pattern disabled after an approved cleanup suggestion because it has gone unused. Its record is retained, and the approval can be undone if it has not been changed afterward. [Pattern Cleanup > Suggestion kinds](pattern-cleanup.md#suggestion-kinds)
 
 **Reviewer proposal (trimmed confirm)** - The narrower span the Ad Reviewer suggests for a held detection, stored as `reviewer_proposed_start` and `reviewer_proposed_end`. Confirming it approves only that span. The button appears only when the proposal overlaps the held span. [Configuration > Ad Reviewer](configuration.md#ad-reviewer)
+
+**Route (of a follow)** - Either `direct`, where the app plays the publisher's audio, or `minuspod`, where the app plays the audio that the server processes. Each profile sets the route of its own follows. A request for `minuspod` on a direct feed starts processing only if a device may add a processed show. [API & Webhooks > The library](api-and-webhooks.md#the-library)
 
 ## S
 
@@ -389,6 +409,8 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 **Sharing tier (AdSieve)** - How widely a shared pattern reaches: show, network, ad platform, or all. The readiness check lists the tiers a pattern can use and the narrowest that fits, and the review step preselects the narrowest. [AdSieve (Beta) > Sharing tiers](adsieve.md#sharing-tiers)
 
 **Short ask** - A 2- to 40-second host ask (subscribe, rate, or the host's own promotion) or a sponsor thank-you. The model flags it when Detect short host asks and sponsor thanks is enabled. It retains its segment category and follows that category's action. [Configuration > Segment categories](configuration.md#segment-categories)
+
+**Show key** - The UUID that identifies a show across servers and apps. A feed that an administrator added uses its declared `podcast:guid` or, if none is declared, a key derived from its address. A feed that a device added always uses the key derived from its own address. [API & Webhooks > Show keys](api-and-webhooks.md#show-keys)
 
 **Silence snap** - Nudges a cut boundary to the nearest silence so the edit falls between words rather than inside one. See Precise cut edges for the global setting that goes further. [Audio Cues > Silence snap](audio-cues.md#silence-snap)
 
@@ -462,7 +484,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 ## U
 
-**Up next** - The queue of episodes a playback app stores on the server via listening sync. The latest whole-list change takes precedence. [API & Webhooks > Listening progress](api-and-webhooks.md#listening-progress)
+**Up next** - The queue of episodes a playback app stores on the server via listening sync. The latest whole-list change takes precedence. Retention skips an episode in any profile's Up next. [API & Webhooks > Listening progress](api-and-webhooks.md#listening-progress)
 
 **Upvote (AdSieve)** - The vote that indicates an AdSieve pattern works. Confirming an ad match from an AdSieve pattern sends one, and so does a thumbs-up on an episode that confirms it. A duplicate submission counts as one. Requires Receive and Contribute. [AdSieve (Beta) > Voting](adsieve.md#voting)
 
@@ -492,7 +514,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Waiting for review (pattern)** - The state of a newly learned pattern queued for its automatic Pattern Cleanup review, shown by a badge on the Patterns page. It is excluded from text and audio matching, scope promotion, and AdSieve sharing until the review has run, for up to 24 hours. [Pattern Cleanup > Fix new patterns automatically](pattern-cleanup.md#fix-new-patterns-automatically)
 
-**Watch window** - The days after a YouTube video is published during which MinusPod continues to check SponsorBlock, queues the episode when marks appear, and recuts it when the marks change. The watch ceiling ends it. [YouTube Feeds > How processing works](youtube-feeds.md#how-processing-works)
+**Watch window** - The days after a YouTube video is published during which MinusPod continues to check SponsorBlock. It queues the episode when marks appear and recuts it when the marks change. The watch ceiling ends it. [YouTube Feeds > How processing works](youtube-feeds.md#how-processing-works)
 
 **Waveform Ad Editor** - The visual editor for a single detection: waveform, transcript context, and draggable boundaries, with the original audio for reference. [Web Interface > Waveform Ad Editor](web-interface.md#waveform-ad-editor)
 

@@ -13,7 +13,7 @@ import database
 from main_app import app, db as app_db
 import main_app.feeds as feeds_mod
 import main_app.routes as routes_mod
-from rss_parser import RSS_RENDER_VERSION
+from rss_parser import RSS_RENDER_VERSION, render_marker
 from utils.time import ISO_FORMAT, utc_now
 
 BASE = 'http://localhost:8000'
@@ -33,6 +33,7 @@ def _rss(title='Cached Title', key=None):
     pad = ' '.join(['filler'] * 200)  # above COMPRESS_MIN_SIZE
     return f"""<?xml version="1.0" encoding="UTF-8"?>
 <!-- minuspod-rss-render-version:{RSS_RENDER_VERSION} -->
+{render_marker(BASE, key)}
 <rss version="2.0"><channel><title>{title}</title><description>{pad}</description>
 <item><enclosure url="{BASE}/episodes/{SLUG}/abcdefabcdef.mp3{q}" type="audio/mpeg" /></item>
 </channel></rss>"""
@@ -126,8 +127,8 @@ def test_body_change_changes_etag(client):
 
 def test_personalized_body_gets_its_own_tag(client):
     plain = _get(client, f'/{SLUG}')
-    with patch.object(routes_mod, '_personalize_rss_for_subscriber',
-                      side_effect=lambda rss: rss.replace('Cached Title', f'{request_key()}')):
+    with patch.object(routes_mod, '_personalize_rss_for_key',
+                      side_effect=lambda rss, direct=False: rss.replace('Cached Title', f'{request_key()}')):
         a = _get(client, f'/{SLUG}?key={SUB_A}')
         b = _get(client, f'/{SLUG}?key={SUB_B}')
         a304 = _get(client, f'/{SLUG}?key={SUB_A}', **{'If-None-Match': a.headers['ETag']})

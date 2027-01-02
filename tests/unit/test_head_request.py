@@ -71,6 +71,7 @@ class TestHeadRequestDoesNotProcess:
     ):
         mock_feed_map.return_value = feed_map
         mock_db.get_episode.return_value = None
+        mock_db.is_direct_feed_slug.return_value = False
         from flask import Response
         mock_head.return_value = Response('', status=200, headers={
             'Content-Type': 'audio/mpeg',
@@ -164,6 +165,7 @@ class TestGetRequestStillProcesses:
     ):
         mock_feed_map.return_value = feed_map
         mock_db.get_episode.return_value = None
+        mock_db.is_direct_feed_slug.return_value = False
 
         resp = client.get('/episodes/test-pod/abc123def456.mp3')
 

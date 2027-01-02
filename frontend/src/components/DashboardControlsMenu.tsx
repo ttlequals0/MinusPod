@@ -13,6 +13,8 @@ interface DashboardControlsMenuProps {
   onViewModeChange: (mode: 'grid' | 'list') => void;
   sortBy: FeedSortBy;
   onSortChange: (sort: FeedSortBy) => void;
+  followersFilter: 'all' | 'none';
+  onFollowersFilterChange: (filter: 'all' | 'none') => void;
   episodesPerPodcast: number;
   onEpisodesPerPodcastChange: (n: number) => void;
   perPodcastMin: number;
@@ -23,6 +25,10 @@ const LAYOUT_OPTIONS = [
   { value: 'grid' as const, label: 'Grid', title: 'Grid view' },
   { value: 'list' as const, label: 'List', title: 'List view' },
 ];
+const FOLLOWERS_OPTIONS = [
+  { value: 'all' as const, label: 'All feeds', title: 'Show all feeds' },
+  { value: 'none' as const, label: 'No followers', title: 'Show only feeds that nobody follows' },
+];
 const SORT_OPTIONS = [
   { value: 'recent' as const, label: 'Recent', ariaLabel: 'Sort by recent', title: 'Sort by most recent episode' },
   { value: 'title' as const, label: 'Title', ariaLabel: 'Sort by title', title: 'Sort alphabetically' },
@@ -31,7 +37,7 @@ const SORT_OPTIONS = [
 // Layout, sort, and per-podcast collapse into one popover so the dashboard
 // toolbar stays a single row on a phone instead of wrapping or clipping.
 function DashboardControlsMenu({
-  dashboardView, viewMode, onViewModeChange, sortBy, onSortChange,
+  dashboardView, viewMode, onViewModeChange, sortBy, onSortChange, followersFilter, onFollowersFilterChange,
   episodesPerPodcast, onEpisodesPerPodcastChange, perPodcastMin, perPodcastMax,
 }: DashboardControlsMenuProps) {
   const [open, setOpen] = useState(false);
@@ -86,6 +92,18 @@ function DashboardControlsMenu({
                 value={sortBy}
                 onChange={onSortChange}
                 ariaLabel="Sort"
+                variant="toolbar"
+                fill
+                tall
+              />
+            </div>
+            <div className="space-y-1.5">
+              <span className="block text-xs font-medium text-muted-foreground">Show</span>
+              <SegmentedToggle
+                options={FOLLOWERS_OPTIONS}
+                value={followersFilter}
+                onChange={onFollowersFilterChange}
+                ariaLabel="Show"
                 variant="toolbar"
                 fill
                 tall

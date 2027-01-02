@@ -14,6 +14,7 @@
 - [Backup and recovery](#backup-and-recovery)
 - [SQLite diagnostics](#sqlite-diagnostics)
 - [Updating](#updating)
+- [Upgrading from 2.x to 3.0](#upgrading-from-2x-to-30)
 - [Logs](#logs)
 - [Resource usage](#resource-usage)
 - [Cloudflare tunnel](#cloudflare-tunnel-optional)
@@ -29,7 +30,7 @@ This runbook covers running MinusPod in production. For a first-time install, se
 - CUDA-capable GPU with NVIDIA driver 525 or newer (GPU image only; the CPU image requires none). An older driver surfaces as a CUDA init error on the first transcription.
   - Whisper (CTranslate2) runs on Maxwell (GTX 9xx) through Blackwell (RTX 50xx).
   - Parakeet (ONNX Runtime) runs on Maxwell through Blackwell, with RTX 50-series confirmed on one card, an RTX 5070 (#990).
-  - The GPU image pins cuDNN 9.10.2, the last release that supports cards older than Turing. Pre-Turing cards keep GPU Parakeet only while the image remains on that cuDNN line.
+  - The GPU image pins cuDNN 9.10.2, the last release that supports cards older than Turing. Pre-Turing cards keep GPU Parakeet only when the image remains on that cuDNN line.
 - An LLM API key (Anthropic, OpenRouter, OpenAI-compatible, or an Ollama instance), or `LLM_PROVIDER=none` to run without an LLM ([details](llm-providers.md#running-without-an-llm))
 
 The GPU image is `ttlequals0/minuspod:<version>` and `:latest`. The CPU image is `ttlequals0/minuspod:<version>-cpu` and `:cpu`. See [Installation](installation.md) for variant selection.
@@ -218,6 +219,21 @@ The shipped Compose files allow 360 seconds for container shutdown. Keep `MINUSP
 
 Portainer and similar stack managers keep a saved Compose definition that pulling a repository file or image does not update. When an upgrade changes settings such as `stop_grace_period`, copy the change into the live stack before redeploying.
 
+## Upgrading from 2.x to 3.0
+
+This section extends [Backup and recovery](#backup-and-recovery). Listening data moves from one shared set of tables to one set per profile.
+
+Back up the database before the first start on 3.0. The automatic snapshot described below does not replace a backup.
+
+- The first start on 3.0 takes a database snapshot before it changes the listening tables. The file is named `pre-3.0-migration-<timestamp>-<pid>-<id>.db` and is placed in the `backups` folder of the data directory.
+- Existing listening data moves to the first profile, `owner`.
+- The first profile follows every existing feed through MinusPod, so its library starts with the shows that the server already has. A profile that an administrator creates later follows nothing until its app follows or matches shows.
+- A feed that an administrator adds later in the web UI, or through the admin API, is followed by the first profile. A feed that a paired device adds is followed by that device's profile only.
+- If the migration fails, the previous tables are unchanged and the server does not start. The log names the backup file. Correct the cause and restart the server.
+- A database that 3.0 migrated cannot be opened by 2.x. To return to 2.x, stop the server and restore the snapshot in place of the database. Changes made on 3.0 are lost.
+- A 2.x sync client cannot sync again until a device is paired. See [Client API](api-and-webhooks.md#client-api) for pairing.
+- The web player no longer records listening. It retains its resume position only in the browser.
+
 ## Logs
 
 ```bash
@@ -256,6 +272,19 @@ location / {
 ```
 
 - Traefik and Caddy do not cap request body size by default.
+
+### Media address for a proxy or CDN
+
+To serve episode files through a proxy or CDN and keep feeds on the server address, set a media address. Feed URLs, GUIDs, and episode IDs do not change.
+
+1. Configure the proxy or CDN to forward every request to the feed routes of this server. Point it at the feed-only port (`MINUSPOD_FEED_PORT`) if one is configured. It must pass range requests and the query string.
+2. In Settings > Authenticated feeds, enter the address in **Media address**, for example `https://media.example.com`, and select **Save media address**. Alternatively, set `MEDIA_BASE_URL`, which locks the field.
+3. Select **Test media address**. It fetches one public file through both addresses and reports a mismatch in status, type, or length, or an address that does not answer.
+4. If Authenticated feeds is enabled, file links contain a feed key, and keys remain on the feed address by default. Those links do not yet move.
+5. Confirm control of the media host. It receives every feed key in the links it serves. Then enable **Send feed keys to the media address**. Changing the address to another host turns the switch off again.
+6. Keep the previous host working for a time after a change. A podcast app retains the links it has until it fetches the feed again.
+
+See [Security and storage > Media address and feed keys](security-and-storage.md#media-address-and-feed-keys).
 
 ## Security notes
 

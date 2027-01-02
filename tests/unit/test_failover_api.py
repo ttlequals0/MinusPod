@@ -13,6 +13,7 @@ os.environ.setdefault('MINUSPOD_DATA_DIR', tempfile.mkdtemp(prefix='failover-api
 
 import api
 import failover
+import secrets_crypto
 from episode_runs import run_stats_to_api
 
 
@@ -254,6 +255,8 @@ def test_provider_connection_tests_reject_non_object_json(app_client, hdr, path,
 def test_provider_test_ignores_seeded_default_openai_base_url(app_client, hdr, monkeypatch):
     db = api.get_database()
     monkeypatch.delenv('OPENAI_BASE_URL', raising=False)
+    monkeypatch.setenv('MINUSPOD_MASTER_PASSPHRASE', 'test-pass-failover-api')
+    secrets_crypto.reset_cache()
     db.set_setting('openai_api_key', 'sk-test-secret', is_default=False)
     db.set_setting('openai_base_url', 'http://localhost:8000/v1', is_default=True)
     try:
@@ -263,3 +266,4 @@ def test_provider_test_ignores_seeded_default_openai_base_url(app_client, hdr, m
     finally:
         db.clear_setting('openai_api_key')
         db.clear_setting('openai_base_url')
+        secrets_crypto.reset_cache()

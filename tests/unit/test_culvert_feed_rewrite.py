@@ -24,7 +24,7 @@ from culvert_identity import reset_identity  # noqa: E402
 from culvert_slug import slug_hash  # noqa: E402
 from main_app import app, db, storage  # noqa: E402
 from main_app.feeds import invalidate_feed_cache  # noqa: E402
-from rss_parser import RSS_RENDER_VERSION  # noqa: E402
+from rss_parser import RSS_RENDER_VERSION, render_marker, strip_render_marker  # noqa: E402
 from utils.time import utc_now_iso  # noqa: E402
 
 BASE = 'https://pods.example.com'
@@ -252,11 +252,13 @@ def test_etags_differ_between_local_and_remote_and_remote_gets_304(world):
 
 def test_a_feed_with_nothing_to_rewrite_still_has_its_own_etag(world):
     # With no link to change the bytes match, so only the salt keeps the validators apart.
-    plain = f'<?xml version="1.0"?><rss><channel><title>x</title><!-- minuspod-rss-render-version:{RSS_RENDER_VERSION} --></channel></rss>'
+    plain = (f'<?xml version="1.0"?>\n<!-- minuspod-rss-render-version:{RSS_RENDER_VERSION} -->\n{render_marker(BASE, KEY)}\n'
+             '<rss><channel><title>x</title></channel></rss>')
     storage.save_rss(PREFIXED, plain)
     local = local_get(f'/{PREFIXED}')
     remote = remote_get(f'/{h(PREFIXED)}')
-    assert local.get_data(as_text=True) == body(remote).decode() == plain
+    assert local.get_data(as_text=True) == plain
+    assert body(remote).decode() == strip_render_marker(plain)  # only the local-address marker differs
     assert local.headers['ETag'] != remote.headers['etag']
 
 

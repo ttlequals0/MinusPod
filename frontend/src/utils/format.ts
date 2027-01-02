@@ -223,6 +223,12 @@ export function formatElapsed(seconds: number): string {
   return `${s}s`;
 }
 
+// Follower count line; undefined when the backend does not report one.
+export function followerLabel(count?: number | null): string | undefined {
+  if (count == null) return undefined;
+  return count === 0 ? 'No followers' : plural(count, 'follower', true);
+}
+
 export function plural(n: number, word: string, pluralOrGrouped?: string | boolean, grouped = false): string {
   const useGrouped = typeof pluralOrGrouped === 'boolean' ? pluralOrGrouped : grouped;
   const pluralWord = typeof pluralOrGrouped === 'string' ? pluralOrGrouped : `${word}s`;

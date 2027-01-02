@@ -24,6 +24,7 @@ This file tracks the hosted demo and its tooling, which are separate from the se
 
 ### Changed
 
+- The crawl now visits every Settings category. The category buttons are not tabs, and four of the five panels are hidden, so the crawl never opened the Device Management section. `/profiles`, `/profiles/{id}/devices`, and `/settings/client` were uncovered. The demo shows the one `owner` profile with no devices and the default client settings, since the export empties the client tables and excludes the `client_*` settings. Startup recreates the `owner` profile.
 - The coverage check allows `/settings/gpodder/devices`, which Settings requests only on Refresh list with sync configured. The demo responds to it with an empty device list.
 - The coverage check allows `/community-patterns/network-stats`. The Stats page mounts the Network group only when AdSieve is enabled, and the demo reports AdSieve as not chosen, so the crawl never requests it.
 - The crawl no longer requests `/feeds/{slug}/tags`, because the route is gone. The two crawl tests that used it as their example path now use `/feeds/{slug}/ad-distribution`.

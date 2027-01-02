@@ -7,6 +7,7 @@ from api import (
     get_database, get_storage, paged_args,
 )
 from api.episodes.core import _episode_base_json
+from database.client_events import announces_ready, announces_version_change
 from database.podcasts import is_local_feed, is_youtube_feed
 from utils.time import utc_now_iso
 from webhook_service import fire_event, EVENT_EPISODE_PROCESSED
@@ -31,11 +32,30 @@ def _approval_row(row):
     return out
 
 
+def _record_published(db, slug, episode_id, episode):
+    """The held cut is playable now: episode_ready for a first cut, version_changed for a replaced one."""
+    try:
+        podcast_id = episode['podcast_id']
+        requesters = db.profiles_awaiting_ready(podcast_id, episode_id)
+        previous, current, announced = db.last_awaiting_hold(podcast_id, episode_id)
+        if announced is None:
+            # a hold recorded before the decision was stored: infer it
+            announced = announces_ready(previous, previous is not None and db.was_published_before(slug, podcast_id, episode_id))
+        if announced:
+            db.record_episode_ready(slug, episode_id, requesters)
+        if announces_version_change(previous, current):
+            db.record_client_event('version_changed', slug=slug, episode_id=episode_id,
+                                   previous_version=previous, current_version=current)
+    except Exception as exc:
+        logger.warning(f"[{slug}:{episode_id}] Could not record change feed events: {exc}")
+
+
 def _approve(db, slug, episode_id, podcast_title):
     """Stamp one approval and fire the Processed event. False when it was not waiting."""
     if not db.approve_episode(slug, episode_id, utc_now_iso()):
         return False
     episode = db.get_episode(slug, episode_id) or {}
+    _record_published(db, slug, episode_id, episode)
     try:
         fire_event(
             event=EVENT_EPISODE_PROCESSED, episode_id=episode_id, slug=slug,

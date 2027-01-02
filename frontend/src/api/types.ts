@@ -22,7 +22,7 @@ export type EpisodeStatusKey = typeof EPISODE_STATUS_KEYS[number];
 
 export type EpisodeStatusCounts = Record<EpisodeStatusKey, number>;
 
-export type ProcessingMode = 'passthrough' | 'skip_detection' | 'keep_content' | 'standard' | 'cue_only';
+export type ProcessingMode = 'direct' | 'passthrough' | 'skip_detection' | 'keep_content' | 'standard' | 'cue_only';
 
 // Mode an episode was processed in; sponsorblock and patterns are recorded only, never a feed setting.
 export type ProcessedMode = ProcessingMode | 'sponsorblock' | 'patterns';
@@ -51,6 +51,8 @@ export interface Feed {
   // default for feeds pulled from a source URL. Absent on backends that
   // predate local feeds, which read as 'subscribed'.
   feedType?: 'subscribed' | 'local' | 'recents' | 'youtube';
+  // Profiles that follow this feed; absent on older backends.
+  followerCount?: number;
   // Server-declared delete rules; absent on older backends.
   ownsEpisodeRows?: boolean;
   bulkDeleteRemovesEpisodes?: boolean;
@@ -194,6 +196,8 @@ export interface Feed {
   // passthrough/skip/detection-mode columns (each mode shadows the later
   // ones). Absent on older backends; fall back to the raw columns.
   processingMode?: ProcessingMode;
+  // True when the server accepts direct mode for this feed; absent means false.
+  directModeAllowed?: boolean;
   // Cue-only mode: how newly-created (unproven) cue templates are treated.
   // Null/absent behaves as 'hold_new'. Ignored outside cue_only mode.
   cueOnlySafety?: 'hold_new' | 'auto_cut' | null;
@@ -219,6 +223,8 @@ export interface Feed {
   streamJitOverride?: boolean | null;
   // Per-feed full run after a stream: null inherits the global switch.
   streamFollowupOverride?: boolean | null;
+  // Per-feed media address for episode file links: null inherits, false keeps them on the feed address.
+  mediaAddressOverride?: boolean | null;
   // Per-feed episode title blacklist: fnmatch glob patterns matched against
   // episode titles. A match is never queued or JIT-processed.
   titleSkipPatterns?: string[];
@@ -328,6 +334,8 @@ export interface Episode {
   description?: string;
   published: string;
   duration?: number;
+  // Version of the published cut as stored; null without one.
+  mediaVersion?: number | null;
   status: EpisodeStatusKey;
   // Authoritative queue/run state, derived server-side from live queue rows
   // (distinct from `status`, which is the stored lifecycle value). Absent on
@@ -496,8 +504,6 @@ export interface EpisodeDetail extends Episode {
   transcriptVttUrl?: string;
   chaptersAvailable?: boolean;
   chaptersUrl?: string;
-  // The listening progress stored for this episode, or null.
-  listening?: ListeningProgress | null;
   // Chapter regeneration runs in the background; the error is the last failure.
   chaptersRegenerating?: boolean;
   chaptersRegenError?: string | null;
@@ -2085,6 +2091,7 @@ export interface DownloadHistoryEntry {
   subscriberLabel: string | null;
   subscriberKeyId: string | null;
   subscriberRevoked: boolean;
+  device: { id: number; name: string; profileUsername: string } | null;
   userAgentBlocked: boolean;
   lastRequestLine: string | null;
   lastRequestHeaders: Record<string, string> | null;
@@ -2502,45 +2509,4 @@ export interface FeedProblemsResponse {
   problems: FeedProblem[];
   count: number;
   threshold: number;
-}
-
-export interface ListeningProgress {
-  slug: string;
-  episodeId: string;
-  positionSeconds: number;
-  durationSeconds: number | null;
-  played: boolean;
-  processedVersion: number | null;
-  currentProcessedVersion: number | null;
-  stale: boolean;
-  changedAt: number;
-  deviceId: string;
-  deleted: boolean;
-}
-
-export interface ListeningProgressChange {
-  slug: string;
-  episodeId: string;
-  positionSeconds: number;
-  durationSeconds?: number | null;
-  played: boolean;
-  changedAt: number;
-}
-
-export interface ListeningSyncRequest {
-  deviceId: string;
-  clientTime: number;
-  since: number;
-  // false: apply the changes and return only the cursor, time and skips.
-  pull?: boolean;
-  progress: ListeningProgressChange[];
-}
-
-export interface ListeningSyncResponse {
-  cursor: number;
-  serverTime: number;
-  skipped: { slug: string; episodeId: string; reason: string }[];
-  hasMore?: boolean;
-  progress?: ListeningProgress[];
-  libraryId?: string;
 }

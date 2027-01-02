@@ -21,20 +21,22 @@ EMPTIED = {
     'processing_runs', 'upload_reservations', 'auto_process_queue',
     'provider_spend_reservations', 'cue_candidate_scans', 'cue_threshold_scans',
     'cue_cross_episode_scans', 'cue_window_optimize_scans', 'auth_failures', 'api_tokens',
-    'search_index_changes', 'search_index', 'text_patterns',
+    'profiles', 'device_tokens', 'pairing_codes', 'client_processing_requests', 'client_events',
+    'profile_follows', 'client_feed_additions', 'search_index_changes', 'search_index', 'text_patterns',
     '_orphaned_audio_fingerprints', 'episode_feed_details', 'episode_snap_stats',
     'episode_detection_markers',
     'audio_fingerprint_matches', 'deferred_upgrade_steps', 'community_pattern_snapshots', 'community_outbox',
     'pattern_cut_log', 'community_activity', 'community_sponsors', 'gpodder_pushed',
     'abs_podcasts', 'abs_pushed', 'abs_pending_trims', 'listening_progress', 'listening_up_next',
     'listening_up_next_state', 'listening_statistics', 'listening_items', 'listening_totals',
+    'listening_sessions', 'listening_session_parts', 'listening_rollups', 'listening_rolled_ids', 'listening_wraps',
     'stream_listeners', 'stream_runs',
 }
 
 COLUMN_DROPS = {
     'podcasts': {
         'download_user_agent_override', 'feed_user_agent_override',
-        'detection_notes', 'chapter_notes', 'last_refresh_error', 'backfill_pending',
+        'detection_notes', 'chapter_notes', 'last_refresh_error', 'backfill_pending', 'device_added',
     },
     'episodes': {'error_message', 'sb_last_error', 'quality_notes', 'chapters_regen_error'},
     'processing_history': {'error_message', 'log_file'},
@@ -42,6 +44,7 @@ COLUMN_DROPS = {
     'llm_call_usage': {'rate_snapshot'},
     'systemone_call_diagnostics': {'diagnostics_json'},
     'pattern_cleanup_runs': {'error'},
+    'episode_downloads': {'device_id'},
     'audio_fingerprints': {
         'source_podcast_slug', 'source_episode_id', 'source_start', 'source_end',
     },

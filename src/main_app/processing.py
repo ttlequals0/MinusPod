@@ -195,11 +195,14 @@ def start_background_processing(slug, episode_id, original_url, title, podcast_n
         - (False, "processing_paused") while the operator has paused new processing
         - (False, "outside_schedule") while the processing schedule window is closed (never for a stream run)
         - (False, "shutdown_draining") while the process is shutting down
+        - (False, "direct_feed") for a feed in direct mode, which is never processed
     """
     queue = ProcessingQueue()
 
     if shutdown_event.is_set():
         return False, "shutdown_draining"
+    if db.is_direct_feed_slug(slug):
+        return False, "direct_feed"
     if is_processing_paused(db):
         return False, "processing_paused"
     # The lane is fixed here, once, and bounds only that lane's runs.

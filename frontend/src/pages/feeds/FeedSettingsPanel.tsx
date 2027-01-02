@@ -35,7 +35,7 @@ import SavedBadge from '../settings/SavedBadge';
 import DraftNumberInput, { parseOptionalNumber } from '../../components/DraftNumberInput';
 import { inputBase, labelBase, selectBase, textareaBase } from '../../components/fieldStyles';
 import { LOW_AD_YIELD_ACTION_LABELS } from '../../utils/lowAdYield';
-import { GlobalOverrideRow, rowLabel, rowLabelTop } from './OverrideRows';
+import { fromTri, GlobalOverrideRow, rowLabel, rowLabelTop, toTri } from './OverrideRows';
 import { SkipPatternsField } from './SkipPatternsField';
 import { UserAgentOverrideField } from './UserAgentOverrideField';
 import { DemoDisabled } from '../../components/DemoDisabled';
@@ -50,7 +50,7 @@ import { isSystemOneChapterRoute } from '../settings/systemoneWarnings';
 import { BLOCK_REACH_HELP } from '../settings/AudioCueDetectionSection';
 import { isLlmEnabled } from '../../hooks/useLlmEnabled';
 import { GENERATE_AS_AUTO_NOTE, LlmDisabledNote, LlmGate } from '../settings/LlmGate';
-import { KEEP_CONTENT_DISABLED_NOTE, PROCESSING_MODE_LABELS, PROCESSING_MODE_ORDER, processingModeHint } from './processingMode';
+import { feedCapabilities, KEEP_CONTENT_DISABLED_NOTE, PROCESSING_MODE_LABELS, PROCESSING_MODE_ORDER, processingModeHint } from './processingMode';
 
 const rowLabelTopSm = `${rowLabel} sm:pt-0.5`;
 
@@ -990,7 +990,7 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                     className={`self-start min-w-0 max-w-full disabled:opacity-50 ${selectBase} pl-2`}
                     aria-describedby={keepContentBlocked ? 'processing-mode-help processing-mode-llm-disabled' : 'processing-mode-help'}
                   >
-                    {PROCESSING_MODE_ORDER.map((m) => (
+                    {PROCESSING_MODE_ORDER.filter((m) => m !== 'direct' || feedCapabilities(feed).canPickDirect || processingMode === 'direct').map((m) => (
                       <option key={m} value={m} disabled={(m === 'cue_only' && !cueOnlyEligible) || (m === 'keep_content' && llmDisabled && processingMode !== 'keep_content')}>
                         {PROCESSING_MODE_LABELS[m]}
                       </option>
@@ -1583,6 +1583,15 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                   Off keeps the streamed audio and skips the full run. A failed stream still gets one.
                 </GlobalOverrideRow>
               )}
+              <GlobalOverrideRow
+                label="Media address"
+                ariaLabel="Media address"
+                value={toTri(feed.mediaAddressOverride)}
+                disabled={updateMutation.isPending}
+                onChange={(value) => updateMutation.mutate({ mediaAddressOverride: fromTri(value) })}
+              >
+                Use the media address for this feed&apos;s episode files if one is set. Off keeps them on the feed address.
+              </GlobalOverrideRow>
               {/* Hide unprocessed episodes from the served feed. Local feeds list every episode and ignore it. */}
               {!isLocal && (
               <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 text-sm">

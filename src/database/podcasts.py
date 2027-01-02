@@ -103,6 +103,11 @@ def has_upstream_audio(podcast) -> bool:
     return (podcast or {}).get('feed_type', 'subscribed') not in ('local', 'recents', 'youtube')
 
 
+def direct_mode_allowed(podcast) -> bool:
+    """True when the feed may be set to direct mode: one whose audio can be fetched from the source."""
+    return has_upstream_audio(podcast)
+
+
 def is_recents_feed(podcast: dict | None) -> bool:
     return bool(podcast) and podcast.get('feed_type') == 'recents'
 
@@ -168,6 +173,10 @@ _ALL_PODCASTS_SQL = f"""
 """  # noqa: S608 (_STATUS_COUNT_SELECT is a fixed enum-derived string, not user input)
 
 
+# An untrusted cache that a failed attempt left unrepaired may try again this long after it.
+MARKER_REPAIR_RETRY_SECONDS = 3600
+
+
 class PodcastMixin:
     """Podcast management methods."""
 
@@ -230,6 +239,12 @@ class PodcastMixin:
         ).fetchone()
         return (row['network'] or None) if row else None
 
+    def get_media_address_overrides(self) -> dict[str, int]:
+        """Slug to media_address_override (0 or 1) of the feeds that set one, in one query."""
+        rows = self.get_connection().execute(
+            "SELECT slug, media_address_override FROM podcasts WHERE media_address_override IS NOT NULL").fetchall()
+        return {r['slug']: r['media_address_override'] for r in rows}
+
     def get_podcast_slugs_for_episodes(self, episode_ids: list[str]) -> dict[str, str]:
         """{episode_id: feed slug} for unambiguous episode ids, in one query per 500 ids."""
         found: dict[str, str] = {}
@@ -286,6 +301,12 @@ class PodcastMixin:
             "SELECT * FROM podcasts WHERE slug = ?", (slug,)
         ).fetchone()
         return dict(row) if row else None
+
+    def is_direct_feed_slug(self, slug: str) -> bool:
+        """True when the feed is in direct mode."""
+        row = self.get_connection().execute(
+            "SELECT direct_enabled FROM podcasts WHERE slug = ?", (slug,)).fetchone()
+        return bool(row and row['direct_enabled'])
 
     def get_podcast_rss_freshness(self, slug: str) -> tuple[str | None, str | None]:
         """Return (last_checked_at, last_refresh_attempt_at) for a feed, both None when it is unknown."""
@@ -371,6 +392,31 @@ class PodcastMixin:
             (podcast_id, limit),
         ).fetchall()
         return [row['published_at'] for row in rows]
+
+    def claim_unmarked_repair(self, slug: str, honor_host_hold: bool = True) -> bool:
+        """True for the one repair attempt an untrusted cache gets until it is rendered, or for an hour; shared by every worker.
+
+        A host-imposed Retry-After is never overridden when honor_host_hold is set.
+        """
+        conn = self.get_connection()
+        if honor_host_hold:
+            row = conn.execute("SELECT retry_after_until FROM podcasts WHERE slug = ?", (slug,)).fetchone()
+            until = parse_iso_utc(row['retry_after_until']) if row else None
+            if until and until > datetime.now(timezone.utc):
+                return False
+        cutoff = (datetime.now(timezone.utc) - timedelta(seconds=MARKER_REPAIR_RETRY_SECONDS)).strftime(ISO_FORMAT)
+        cursor = conn.execute(
+            "UPDATE podcasts SET marker_repair_tried_at = ? WHERE slug = ? "
+            "AND (marker_repair_tried_at IS NULL OR marker_repair_tried_at < ?)",
+            (utc_now_iso(), slug, cutoff))
+        conn.commit()
+        return cursor.rowcount == 1
+
+    def clear_unmarked_repair(self, slug: str) -> None:
+        """Forget the early repair attempt once the feed has been rendered with its marker."""
+        conn = self.get_connection()
+        conn.execute("UPDATE podcasts SET marker_repair_tried_at = NULL WHERE slug = ? AND marker_repair_tried_at IS NOT NULL", (slug,))
+        conn.commit()
 
     def get_refresh_hold_until(self, slug: str) -> datetime | None:
         """When a client poll may fetch a failing feed again, or None when nothing holds it.
@@ -518,11 +564,14 @@ class PodcastMixin:
 
     def create_podcast(self, slug: str, source_url: str, title: str = None,
                         feed_type: str = 'subscribed', conn=None,
-                        backfill_pending: bool = False) -> int:
+                        backfill_pending: bool = False, follow: bool = True,
+                        device_added: bool = False) -> int:
         """Create a new podcast. Returns podcast ID.
 
         New feeds get own_episode_guids=1 (#598). feed_type is immutable after
         creation (not in update_podcast's whitelist). backfill_pending marks a feed added through the add flow.
+        follow=False skips the first profile's follow, for a feed a client adds and follows itself.
+        device_added marks a feed added through the client API, which keeps the strict fetch tier until an administrator edits its address.
         """
         own_conn = conn is None
         if own_conn:
@@ -530,10 +579,12 @@ class PodcastMixin:
         cursor = conn.execute(
             """INSERT INTO podcasts
                (slug, source_url, title, own_episode_guids, feed_type,
-                skip_second_pass, differential_fetch_mode, backfill_pending)
-               VALUES (?, ?, ?, 1, ?, NULL, NULL, ?)""",
-            (slug, source_url, title, feed_type, int(backfill_pending))
+                skip_second_pass, differential_fetch_mode, backfill_pending, device_added)
+               VALUES (?, ?, ?, 1, ?, NULL, NULL, ?, ?)""",
+            (slug, source_url, title, feed_type, int(backfill_pending), int(device_added))
         )
+        if follow:
+            self.follow_new_feed(cursor.lastrowid, conn=conn)
         self.bump_gpodder_change(conn)
         if own_conn:
             conn.commit()
@@ -548,6 +599,12 @@ class PodcastMixin:
         own_conn = conn is None
         if own_conn:
             conn = self.get_connection()
+
+        # A new address has a new identity: clear the stored guid and status so the next refresh recomputes them.
+        if 'source_url' in kwargs and 'source_guid' not in kwargs and 'source_guid_status' not in kwargs:
+            current = conn.execute("SELECT source_url FROM podcasts WHERE slug = ?", (slug,)).fetchone()
+            if current is not None and current['source_url'] != kwargs['source_url']:
+                kwargs = {**kwargs, 'source_guid': None, 'source_guid_status': None}
 
         # Build update query
         fields = []
@@ -577,7 +634,8 @@ class PodcastMixin:
                 'update_hint_seconds', 'feed_complete', 'last_refresh_error_kind',
                 'last_refresh_error_at', 'last_refresh_failure_at',
                 'parse_failure_count', 'last_parse_failure_at',
-                'website_url', 'passthrough_enabled', 'skip_ad_detection',
+                'website_url', 'passthrough_enabled', 'direct_enabled', 'device_added', 'skip_ad_detection',
+                'channel_extras',
                 'last_podping_at', 'podping_uses', 'podping_hive_accounts',
                 'podping_checked_at', 'channel_metadata_at',
                 'segment_category_actions', 'segment_override_actions',
@@ -593,7 +651,7 @@ class PodcastMixin:
                 'retention_days_override', 'keep_original_audio_override',
                 'audio_replacement_sound_override', 'audio_mp3_stream_copy_override',
                 'audio_normalize_override', 'vad_gap_cut_speechless_override',
-                'stream_jit_override', 'stream_followup_override',
+                'stream_jit_override', 'stream_followup_override', 'media_address_override',
                 'p20_channel_json', 'author', 'explicit', 'categories',
                 'artwork_failure_state',
                 'youtube_source_kind', 'youtube_source_id', 'youtube_include_shorts',

@@ -27,6 +27,7 @@ from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
 from utils.db_backup import snapshot_database
 from utils.paths import resolve_data_dir
+from utils.sources import SOURCE_ENV, SOURCE_NONE
 
 logger = logging.getLogger(__name__)
 
@@ -74,14 +75,13 @@ SECRET_SETTING_KEYS = frozenset(
         "culvert_pending_secret",
         "gpodder_password",
         "abs_api_key",
+        "client_poke_access_tokens",
         *REQUEST_HEADER_SETTINGS.values(),
     }
 )
 
 PASSPHRASE_ENV = "MINUSPOD_MASTER_PASSPHRASE"
-SOURCE_ENV = "env"
 SOURCE_GENERATED = "generated"
-SOURCE_NONE = "none"
 KEY_FILE_NAME = ".encryption_key"
 _KEY_LOCK_NAME = ".encryption_key.lock"
 KEY_BACKUP_ACK_SETTING = "encryption_key_backup_acknowledged"
@@ -203,8 +203,11 @@ def is_ciphertext(value: str | None) -> bool:
 
 
 def _has_ciphertext_secrets(db) -> bool:
-    """True if any provider-secret row still holds enc:v1: ciphertext."""
-    return any(is_ciphertext(db.get_setting(key)) for key in SECRET_SETTING_KEYS)
+    """True if any provider-secret row or stored device feed key still holds enc:v1: ciphertext."""
+    return (any(is_ciphertext(db.get_setting(key)) for key in SECRET_SETTING_KEYS)
+            or bool(db.get_connection().execute(
+                "SELECT 1 FROM device_tokens WHERE feed_key_secret_enc LIKE ? LIMIT 1",
+                (ENVELOPE_PREFIX + '%',)).fetchone()))
 
 
 def _load_or_create_salt(db) -> bytes:
@@ -275,6 +278,12 @@ def reset_cache() -> None:
         _key_file_cache = None
 
 
+def _seal(aead: AESGCM, plaintext: str) -> str:
+    nonce = secrets.token_bytes(_NONCE_LEN)
+    ct = aead.encrypt(nonce, plaintext.encode("utf-8"), None)
+    return ENVELOPE_PREFIX + base64.b64encode(nonce).decode("ascii") + ":" + base64.b64encode(ct).decode("ascii")
+
+
 def rotate(db, old_passphrase: str, new_passphrase: str) -> int:
     """Re-encrypt every ``enc:v1:`` row under a new passphrase + new salt.
 
@@ -309,6 +318,11 @@ def rotate(db, old_passphrase: str, new_passphrase: str) -> int:
         if key == _SALT_KEY or not is_ciphertext(val):
             continue
         plaintexts[key] = decrypt(db, val)
+    device_plaintexts = {
+        row['id']: decrypt(db, row['feed_key_secret_enc'])
+        for row in db.get_connection().execute(
+            "SELECT id, feed_key_secret_enc FROM device_tokens WHERE feed_key_secret_enc LIKE ?",
+            (ENVELOPE_PREFIX + '%',)).fetchall()}
 
     new_salt = secrets.token_bytes(_SALT_LEN)
     new_dek = PBKDF2HMAC(
@@ -319,16 +333,8 @@ def rotate(db, old_passphrase: str, new_passphrase: str) -> int:
     ).derive(new_passphrase.encode("utf-8"))
 
     aead = AESGCM(new_dek)
-    fresh_envelopes = {}
-    for key, plaintext in plaintexts.items():
-        nonce = secrets.token_bytes(_NONCE_LEN)
-        ct = aead.encrypt(nonce, plaintext.encode("utf-8"), None)
-        fresh_envelopes[key] = (
-            ENVELOPE_PREFIX
-            + base64.b64encode(nonce).decode("ascii")
-            + ":"
-            + base64.b64encode(ct).decode("ascii")
-        )
+    fresh_envelopes = {key: _seal(aead, plaintext) for key, plaintext in plaintexts.items()}
+    fresh_devices = {row_id: _seal(aead, plaintext) for row_id, plaintext in device_plaintexts.items()}
 
     conn = db.get_connection()
     salt_b64 = base64.b64encode(new_salt).decode("ascii")
@@ -351,12 +357,14 @@ def rotate(db, old_passphrase: str, new_passphrase: str) -> int:
                  updated_at = excluded.updated_at""",
             (_SALT_KEY, salt_b64),
         )
+        for row_id, envelope in fresh_devices.items():
+            conn.execute("UPDATE device_tokens SET feed_key_secret_enc = ? WHERE id = ?", (envelope, row_id))
 
     global _dek_cache
     with _lock:
         _dek_cache = new_dek
 
-    return len(fresh_envelopes)
+    return len(fresh_envelopes) + len(fresh_devices)
 
 
 def encrypt(db, plaintext: str) -> str:

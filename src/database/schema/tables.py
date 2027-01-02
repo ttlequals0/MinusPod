@@ -23,6 +23,10 @@ TABLE_DDL['podcasts'] = """CREATE TABLE IF NOT EXISTS podcasts (
     website_url TEXT,
     -- Pass-through (#521): 1 = serve episodes untouched, no processing
     passthrough_enabled INTEGER,
+    -- Direct: 1 = list and refresh only, the publisher serves the audio, nothing is processed
+    direct_enabled INTEGER DEFAULT 0,
+    -- The channel's podcast:person, podroll and funding tags as cleaned JSON, refreshed with the feed
+    channel_extras TEXT,
     -- Skip ad detection (#538): 1 = transcribe and generate chapters only,
     -- no LLM ad detection and no cutting
     skip_ad_detection INTEGER,
@@ -70,6 +74,7 @@ TABLE_DDL['podcasts'] = """CREATE TABLE IF NOT EXISTS podcasts (
     refresh_interval_reason TEXT,
     last_refresh_ok_at TEXT,
     retry_after_until TEXT,
+    marker_repair_tried_at TEXT,
     http_hint_seconds INTEGER,
     update_hint_seconds INTEGER,
     feed_complete INTEGER DEFAULT 0,
@@ -174,6 +179,7 @@ TABLE_DDL['podcasts'] = """CREATE TABLE IF NOT EXISTS podcasts (
     vad_gap_cut_speechless_override INTEGER,
     stream_jit_override INTEGER,
     stream_followup_override INTEGER,
+    media_address_override INTEGER,
     max_episodes INTEGER,
     only_expose_processed_episodes INTEGER,
     require_manual_approval INTEGER,
@@ -281,6 +287,8 @@ TABLE_DDL['episodes'] = """CREATE TABLE IF NOT EXISTS episodes (
     episode_type TEXT,
     itunes_explicit TEXT,
     item_extras TEXT,
+    -- The item's <link>, the publisher's page for the episode; NULL until a refresh sees it
+    item_link TEXT,
     p20_item_json TEXT,
     tags TEXT NOT NULL DEFAULT '[]',
     deletion_requested_at TEXT,
@@ -575,6 +583,7 @@ TABLE_DDL['upload_reservations'] = """CREATE TABLE IF NOT EXISTS upload_reservat
 )"""
 
 TABLE_DDL['listening_progress'] = """CREATE TABLE IF NOT EXISTS listening_progress (
+    profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
     podcast_id INTEGER NOT NULL REFERENCES podcasts(id) ON DELETE CASCADE,
     episode_id TEXT NOT NULL,
     position_seconds REAL NOT NULL DEFAULT 0,
@@ -585,23 +594,29 @@ TABLE_DDL['listening_progress'] = """CREATE TABLE IF NOT EXISTS listening_progre
     device_id TEXT NOT NULL,
     seq INTEGER NOT NULL,
     deleted INTEGER NOT NULL DEFAULT 0,
-    PRIMARY KEY (podcast_id, episode_id)
+    original_position_seconds REAL,
+    audio TEXT,
+    chapter_original_start REAL,
+    PRIMARY KEY (profile_id, podcast_id, episode_id)
 )"""
 
 TABLE_DDL['listening_up_next'] = """CREATE TABLE IF NOT EXISTS listening_up_next (
-    position INTEGER PRIMARY KEY,
+    profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
     podcast_id INTEGER NOT NULL REFERENCES podcasts(id) ON DELETE CASCADE,
-    episode_id TEXT NOT NULL
+    episode_id TEXT NOT NULL,
+    PRIMARY KEY (profile_id, position)
 )"""
 
 TABLE_DDL['listening_up_next_state'] = """CREATE TABLE IF NOT EXISTS listening_up_next_state (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
+    profile_id INTEGER NOT NULL PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE,
     changed_at INTEGER NOT NULL,
     device_id TEXT NOT NULL,
     seq INTEGER NOT NULL
 )"""
 
 TABLE_DDL['listening_statistics'] = """CREATE TABLE IF NOT EXISTS listening_statistics (
+    profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
     device_id TEXT NOT NULL,
     day TEXT NOT NULL,
     slug TEXT NOT NULL,
@@ -611,76 +626,194 @@ TABLE_DDL['listening_statistics'] = """CREATE TABLE IF NOT EXISTS listening_stat
     skipped INTEGER NOT NULL DEFAULT 0,
     saved_by_ad_cuts INTEGER NOT NULL DEFAULT 0,
     seq INTEGER NOT NULL,
-    PRIMARY KEY (device_id, day, slug)
+    PRIMARY KEY (profile_id, device_id, day, slug)
 )"""
 
 TABLE_DDL['listening_items'] = """CREATE TABLE IF NOT EXISTS listening_items (
+    profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
     kind TEXT NOT NULL,
     id TEXT NOT NULL,
     value TEXT,
     changed_at INTEGER NOT NULL,
     device_id TEXT NOT NULL,
     seq INTEGER NOT NULL,
-    PRIMARY KEY (kind, id)
+    PRIMARY KEY (profile_id, kind, id)
 )"""
 
 TABLE_DDL['listening_totals'] = """CREATE TABLE IF NOT EXISTS listening_totals (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
+    profile_id INTEGER NOT NULL PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE,
     live_items INTEGER NOT NULL DEFAULT 0,
     live_bytes INTEGER NOT NULL DEFAULT 0,
     total_items INTEGER NOT NULL DEFAULT 0,
-    stats_rows INTEGER NOT NULL DEFAULT 0
+    stats_rows INTEGER NOT NULL DEFAULT 0,
+    session_rows INTEGER NOT NULL DEFAULT 0,
+    counters_closed INTEGER NOT NULL DEFAULT 0,
+    stats_version INTEGER NOT NULL DEFAULT 0
 )"""
 
+# No foreign key to podcasts or episodes: sessions outlive the feed and the episode.
+TABLE_DDL['listening_sessions'] = """CREATE TABLE IF NOT EXISTS listening_sessions (
+    profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+    session_id TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    device_id TEXT NOT NULL,
+    slug TEXT NOT NULL,
+    show_key TEXT NOT NULL,
+    episode_id TEXT NOT NULL,
+    show_title TEXT,
+    episode_title TEXT,
+    media_version INTEGER,
+    audio TEXT NOT NULL DEFAULT 'clean',
+    started_at INTEGER NOT NULL,
+    utc_offset_minutes INTEGER NOT NULL DEFAULT 0,
+    wall_seconds REAL NOT NULL,
+    from_position REAL NOT NULL,
+    to_position REAL NOT NULL,
+    original_from REAL,
+    original_to REAL,
+    speed REAL NOT NULL DEFAULT 1,
+    trim_saved_seconds REAL NOT NULL DEFAULT 0,
+    skipped_seconds REAL NOT NULL DEFAULT 0,
+    ad_seconds_saved REAL NOT NULL DEFAULT 0,
+    end_reason TEXT NOT NULL DEFAULT 'paused' CHECK(end_reason IN ('paused','finished','skipped','switched')),
+    import_id TEXT,
+    PRIMARY KEY (profile_id, session_id)
+)"""
+
+TABLE_DDL['listening_session_parts'] = """CREATE TABLE IF NOT EXISTS listening_session_parts (
+    profile_id INTEGER NOT NULL,
+    session_id TEXT NOT NULL,
+    part INTEGER NOT NULL,
+    day TEXT NOT NULL,
+    hour INTEGER NOT NULL,
+    show_key TEXT NOT NULL,
+    episode_id TEXT NOT NULL,
+    listened_ms INTEGER NOT NULL DEFAULT 0,
+    saved_by_speed_ms INTEGER NOT NULL DEFAULT 0,
+    saved_by_trimming_ms INTEGER NOT NULL DEFAULT 0,
+    skipped_ms INTEGER NOT NULL DEFAULT 0,
+    saved_by_ad_cuts_ms INTEGER NOT NULL DEFAULT 0,
+    sessions INTEGER NOT NULL DEFAULT 0,
+    episodes_finished INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (profile_id, session_id, part),
+    FOREIGN KEY (profile_id, session_id) REFERENCES listening_sessions(profile_id, session_id) ON DELETE CASCADE
+)"""
+
+TABLE_DDL['listening_rollups'] = """CREATE TABLE IF NOT EXISTS listening_rollups (
+    profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+    show_key TEXT NOT NULL DEFAULT '',
+    month TEXT NOT NULL,
+    import_id TEXT NOT NULL DEFAULT '',
+    show_title TEXT,
+    listened_ms INTEGER NOT NULL DEFAULT 0,
+    saved_by_speed_ms INTEGER NOT NULL DEFAULT 0,
+    saved_by_trimming_ms INTEGER NOT NULL DEFAULT 0,
+    skipped_ms INTEGER NOT NULL DEFAULT 0,
+    saved_by_ad_cuts_ms INTEGER NOT NULL DEFAULT 0,
+    sessions INTEGER NOT NULL DEFAULT 0,
+    episodes_finished INTEGER NOT NULL DEFAULT 0,
+    days_mask INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (profile_id, show_key, month, import_id)
+)"""
+
+TABLE_DDL['listening_rolled_ids'] = """CREATE TABLE IF NOT EXISTS listening_rolled_ids (
+    profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+    session_id TEXT NOT NULL,
+    PRIMARY KEY (profile_id, session_id)
+) WITHOUT ROWID"""
+
+TABLE_DDL['listening_wraps'] = """CREATE TABLE IF NOT EXISTS listening_wraps (
+    profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+    year INTEGER NOT NULL,
+    version INTEGER NOT NULL DEFAULT -1,
+    body TEXT,
+    announced INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (profile_id, year)
+)"""
+
+# No OR IGNORE: an outer UPSERT overrides a trigger statement's conflict clause, so each trigger checks for the totals row.
 LISTENING_TOTALS_TRIGGERS = {
     'listening_totals_items_insert': (
         "CREATE TRIGGER IF NOT EXISTS listening_totals_items_insert "
         "AFTER INSERT ON listening_items BEGIN "
+        "INSERT INTO listening_totals (profile_id) SELECT NEW.profile_id "
+        "WHERE NOT EXISTS (SELECT 1 FROM listening_totals WHERE profile_id = NEW.profile_id); "
         "UPDATE listening_totals SET "
         "live_items = live_items + (NEW.value IS NOT NULL), "
         "live_bytes = live_bytes + COALESCE(length(CAST(NEW.value AS BLOB)), 0), "
         "total_items = total_items + 1 "
-        "WHERE id = 1; "
+        "WHERE profile_id = NEW.profile_id; "
         "END"
     ),
     'listening_totals_items_update': (
         "CREATE TRIGGER IF NOT EXISTS listening_totals_items_update "
         "AFTER UPDATE OF value ON listening_items BEGIN "
+        "INSERT INTO listening_totals (profile_id) SELECT NEW.profile_id "
+        "WHERE NOT EXISTS (SELECT 1 FROM listening_totals WHERE profile_id = NEW.profile_id); "
         "UPDATE listening_totals SET "
         "live_items = live_items + (NEW.value IS NOT NULL) - (OLD.value IS NOT NULL), "
         "live_bytes = live_bytes + COALESCE(length(CAST(NEW.value AS BLOB)), 0) "
         "- COALESCE(length(CAST(OLD.value AS BLOB)), 0) "
-        "WHERE id = 1; "
+        "WHERE profile_id = NEW.profile_id; "
         "END"
     ),
     'listening_totals_items_delete': (
         "CREATE TRIGGER IF NOT EXISTS listening_totals_items_delete "
         "AFTER DELETE ON listening_items BEGIN "
+        "INSERT INTO listening_totals (profile_id) SELECT OLD.profile_id "
+        "WHERE NOT EXISTS (SELECT 1 FROM listening_totals WHERE profile_id = OLD.profile_id); "
         "UPDATE listening_totals SET "
         "live_items = live_items - (OLD.value IS NOT NULL), "
         "live_bytes = live_bytes - COALESCE(length(CAST(OLD.value AS BLOB)), 0), "
         "total_items = total_items - 1 "
-        "WHERE id = 1; "
+        "WHERE profile_id = OLD.profile_id; "
         "END"
     ),
     'listening_totals_stats_insert': (
         "CREATE TRIGGER IF NOT EXISTS listening_totals_stats_insert "
         "AFTER INSERT ON listening_statistics BEGIN "
-        "UPDATE listening_totals SET stats_rows = stats_rows + 1 WHERE id = 1; "
+        "INSERT INTO listening_totals (profile_id) SELECT NEW.profile_id "
+        "WHERE NOT EXISTS (SELECT 1 FROM listening_totals WHERE profile_id = NEW.profile_id); "
+        "UPDATE listening_totals SET stats_rows = stats_rows + 1 WHERE profile_id = NEW.profile_id; "
         "END"
     ),
     'listening_totals_stats_delete': (
         "CREATE TRIGGER IF NOT EXISTS listening_totals_stats_delete "
         "AFTER DELETE ON listening_statistics BEGIN "
-        "UPDATE listening_totals SET stats_rows = stats_rows - 1 WHERE id = 1; "
+        "INSERT INTO listening_totals (profile_id) SELECT OLD.profile_id "
+        "WHERE NOT EXISTS (SELECT 1 FROM listening_totals WHERE profile_id = OLD.profile_id); "
+        "UPDATE listening_totals SET stats_rows = stats_rows - 1 WHERE profile_id = OLD.profile_id; "
+        "END"
+    ),
+    'listening_totals_sessions_insert': (
+        "CREATE TRIGGER IF NOT EXISTS listening_totals_sessions_insert "
+        "AFTER INSERT ON listening_sessions BEGIN "
+        "INSERT INTO listening_totals (profile_id) SELECT NEW.profile_id "
+        "WHERE NOT EXISTS (SELECT 1 FROM listening_totals WHERE profile_id = NEW.profile_id); "
+        "UPDATE listening_totals SET session_rows = session_rows + 1 WHERE profile_id = NEW.profile_id; "
+        "END"
+    ),
+    'listening_totals_sessions_delete': (
+        "CREATE TRIGGER IF NOT EXISTS listening_totals_sessions_delete "
+        "AFTER DELETE ON listening_sessions BEGIN "
+        "INSERT INTO listening_totals (profile_id) SELECT OLD.profile_id "
+        "WHERE NOT EXISTS (SELECT 1 FROM listening_totals WHERE profile_id = OLD.profile_id); "
+        "UPDATE listening_totals SET session_rows = session_rows - 1 WHERE profile_id = OLD.profile_id; "
         "END"
     ),
 }
 
 LISTENING_INDEX_SQL = (
-    "CREATE INDEX IF NOT EXISTS idx_listening_progress_seq ON listening_progress(seq)",
-    "CREATE INDEX IF NOT EXISTS idx_listening_statistics_seq ON listening_statistics(seq)",
-    "CREATE INDEX IF NOT EXISTS idx_listening_items_seq ON listening_items(seq)",
+    "CREATE INDEX IF NOT EXISTS idx_listening_progress_seq ON listening_progress(profile_id, seq)",
+    "CREATE INDEX IF NOT EXISTS idx_listening_progress_episode ON listening_progress(podcast_id, episode_id)",
+    "CREATE INDEX IF NOT EXISTS idx_listening_statistics_seq ON listening_statistics(profile_id, seq)",
+    "CREATE INDEX IF NOT EXISTS idx_listening_items_seq ON listening_items(profile_id, seq)",
+    "CREATE INDEX IF NOT EXISTS idx_listening_up_next_episode ON listening_up_next(podcast_id, episode_id)",
+    "CREATE INDEX IF NOT EXISTS idx_listening_sessions_seq ON listening_sessions(profile_id, seq)",
+    "CREATE INDEX IF NOT EXISTS idx_listening_sessions_started ON listening_sessions(profile_id, started_at, session_id)",
+    "CREATE INDEX IF NOT EXISTS idx_listening_sessions_show ON listening_sessions(profile_id, show_key)",
+    "CREATE INDEX IF NOT EXISTS idx_listening_parts_day ON listening_session_parts(profile_id, day)",
+    "CREATE INDEX IF NOT EXISTS idx_listening_parts_show_day ON listening_session_parts(profile_id, show_key, day)",
 )
 
 TABLE_DDL['feed_subscriber_keys'] = """CREATE TABLE IF NOT EXISTS feed_subscriber_keys (
@@ -703,11 +836,114 @@ TABLE_DDL['api_tokens'] = """CREATE TABLE IF NOT EXISTS api_tokens (
     revoked_at TEXT
 )"""
 
+TABLE_DDL['profiles'] = """CREATE TABLE IF NOT EXISTS profiles (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    display_name TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    listening_library_id TEXT,
+    listening_purged_seq INTEGER NOT NULL DEFAULT 0,
+    listening_items_purged_seq INTEGER NOT NULL DEFAULT 0,
+    requests_reset_at TEXT,
+    match_allowance_remaining INTEGER NOT NULL DEFAULT 500,
+    match_lease_until TEXT
+)"""
+
+TABLE_DDL['device_tokens'] = """CREATE TABLE IF NOT EXISTS device_tokens (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+    device_id TEXT NOT NULL,
+    device_name TEXT NOT NULL,
+    app_id TEXT NOT NULL,
+    app_version TEXT,
+    token_hash TEXT NOT NULL UNIQUE,
+    token_prefix TEXT NOT NULL,
+    feed_key_id TEXT NOT NULL UNIQUE,
+    feed_key_hash TEXT NOT NULL,
+    feed_key_secret_enc TEXT,
+    paired_via TEXT NOT NULL CHECK(paired_via IN ('web', 'device')),
+    paired_by_device_id TEXT,
+    created_at TEXT NOT NULL,
+    last_seen_at TEXT,
+    revoked_at TEXT
+)"""
+
+TABLE_DDL['pairing_codes'] = """CREATE TABLE IF NOT EXISTS pairing_codes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+    pin_salt TEXT NOT NULL,
+    pin_hash TEXT NOT NULL,
+    qr_token_hash TEXT NOT NULL UNIQUE,
+    created_by_device_id TEXT,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    failed_attempts INTEGER NOT NULL DEFAULT 0,
+    used_at TEXT,
+    voided_at TEXT
+)"""
+
+TABLE_DDL['client_processing_requests'] = """CREATE TABLE IF NOT EXISTS client_processing_requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+    device_id INTEGER REFERENCES device_tokens(id) ON DELETE SET NULL,
+    podcast_id INTEGER NOT NULL REFERENCES podcasts(id) ON DELETE CASCADE,
+    episode_id TEXT NOT NULL,
+    source TEXT NOT NULL CHECK(source IN ('prepare', 'audio')),
+    requested_at TEXT NOT NULL,
+    day TEXT NOT NULL,
+    counted INTEGER NOT NULL DEFAULT 1 CHECK(counted IN (0, 1))
+)"""
+
+TABLE_DDL['client_events'] = """CREATE TABLE IF NOT EXISTS client_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    type TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    podcast_id INTEGER REFERENCES podcasts(id) ON DELETE CASCADE,
+    episode_id TEXT,
+    profile_id INTEGER REFERENCES profiles(id) ON DELETE CASCADE,
+    covers_event_id INTEGER,
+    previous_version INTEGER,
+    current_version INTEGER,
+    year INTEGER,
+    announced_ready INTEGER
+)"""
+
+TABLE_DDL['profile_follows'] = """CREATE TABLE IF NOT EXISTS profile_follows (
+    profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+    podcast_id INTEGER NOT NULL REFERENCES podcasts(id) ON DELETE CASCADE,
+    route TEXT NOT NULL CHECK(route IN ('direct', 'minuspod')),
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (profile_id, podcast_id)
+)"""
+
+TABLE_DDL['client_feed_additions'] = """CREATE TABLE IF NOT EXISTS client_feed_additions (
+    profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+    day TEXT NOT NULL,
+    added INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (profile_id, day)
+)"""
+
+CLIENT_IDENTITY_INDEX_SQL = (
+    "CREATE INDEX IF NOT EXISTS idx_profile_follows_podcast ON profile_follows(podcast_id)",
+    "CREATE INDEX IF NOT EXISTS idx_client_events_profile ON client_events(profile_id, id)",
+    "CREATE INDEX IF NOT EXISTS idx_client_events_covers ON client_events(covers_event_id) WHERE covers_event_id IS NOT NULL",
+    "CREATE INDEX IF NOT EXISTS idx_client_events_episode ON client_events(podcast_id, episode_id, type)",
+    "CREATE INDEX IF NOT EXISTS idx_client_events_at ON client_events(at)",
+    "CREATE INDEX IF NOT EXISTS idx_client_requests_profile_day ON client_processing_requests(profile_id, day, counted)",
+    "CREATE INDEX IF NOT EXISTS idx_client_requests_episode ON client_processing_requests(podcast_id, episode_id)",
+    "CREATE INDEX IF NOT EXISTS idx_client_requests_requested ON client_processing_requests(requested_at)",
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_device_tokens_active_device "
+    "ON device_tokens(profile_id, device_id) WHERE revoked_at IS NULL",
+    "CREATE INDEX IF NOT EXISTS idx_device_tokens_profile ON device_tokens(profile_id, revoked_at)",
+    "CREATE INDEX IF NOT EXISTS idx_pairing_codes_profile ON pairing_codes(profile_id, used_at, voided_at)",
+)
+
 TABLE_DDL['episode_downloads'] = """CREATE TABLE IF NOT EXISTS episode_downloads (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     podcast_id INTEGER NOT NULL REFERENCES podcasts(id) ON DELETE CASCADE,
     episode_id TEXT NOT NULL,
     subscriber_key_id TEXT REFERENCES feed_subscriber_keys(id) ON DELETE SET NULL,
+    device_id INTEGER REFERENCES device_tokens(id) ON DELETE SET NULL,
     client_ip TEXT NOT NULL,
     user_agent TEXT NOT NULL DEFAULT '',
     first_seen_at TEXT NOT NULL,
@@ -1459,6 +1695,15 @@ CREATE INDEX IF NOT EXISTS idx_feed_subscriber_keys_podcast
 
 """ + TABLE_DDL['api_tokens'] + """;
 
+""" + TABLE_DDL['profiles'] + """;
+""" + TABLE_DDL['device_tokens'] + """;
+""" + TABLE_DDL['pairing_codes'] + """;
+""" + TABLE_DDL['client_processing_requests'] + """;
+""" + TABLE_DDL['client_events'] + """;
+""" + TABLE_DDL['profile_follows'] + """;
+""" + TABLE_DDL['client_feed_additions'] + """;
+""" + ";\n".join(CLIENT_IDENTITY_INDEX_SQL) + """;
+
 """ + TABLE_DDL['episode_downloads'] + """;
 CREATE INDEX IF NOT EXISTS idx_episode_downloads_seen
     ON episode_downloads(last_seen_at);
@@ -1524,6 +1769,9 @@ CREATE INDEX IF NOT EXISTS idx_queue_status_updated ON auto_process_queue(status
 CREATE INDEX IF NOT EXISTS idx_queue_pending_lane ON auto_process_queue(status, lane) WHERE lane IS NOT NULL;
 
 CREATE INDEX IF NOT EXISTS idx_podcasts_slug ON podcasts(slug);
+CREATE INDEX IF NOT EXISTS idx_podcasts_source_guid ON podcasts(lower(source_guid));
+CREATE INDEX IF NOT EXISTS idx_podcasts_source_url ON podcasts(source_url);
+CREATE INDEX IF NOT EXISTS idx_episodes_original_url ON episodes(original_url);
 CREATE INDEX IF NOT EXISTS idx_episodes_podcast_id ON episodes(podcast_id);
 CREATE INDEX IF NOT EXISTS idx_episodes_episode_id ON episodes(episode_id);
 CREATE INDEX IF NOT EXISTS idx_episodes_podcast_episode ON episodes(podcast_id, episode_id);
@@ -1672,7 +1920,12 @@ CREATE INDEX IF NOT EXISTS idx_addressing_log_podcast ON addressing_log(podcast_
 """ + TABLE_DDL['listening_statistics'] + """;
 """ + TABLE_DDL['listening_items'] + """;
 """ + TABLE_DDL['listening_totals'] + """;
-""" + ";\n".join(LISTENING_INDEX_SQL) + """;
+""" + TABLE_DDL['listening_sessions'] + """;
+""" + TABLE_DDL['listening_session_parts'] + """;
+""" + TABLE_DDL['listening_rollups'] + """;
+""" + TABLE_DDL['listening_rolled_ids'] + """;
+""" + TABLE_DDL['listening_wraps'] + """;
 """ + TABLE_DDL['listening_up_next'] + """;
 """ + TABLE_DDL['listening_up_next_state'] + """;
+""" + ";\n".join(LISTENING_INDEX_SQL) + """;
 """

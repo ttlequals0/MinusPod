@@ -52,6 +52,7 @@ function makeRow(overrides: Partial<DownloadHistoryEntry> = {}): DownloadHistory
     subscriberLabel: 'Phone',
     subscriberKeyId: 'abcdef0123456789',
     subscriberRevoked: false,
+    device: null,
     userAgentBlocked: false,
     lastRequestLine: 'GET /episodes/example-podcast/a1b2c3d4e5f6.mp3?key=[redacted]',
     lastRequestHeaders: { Range: 'bytes=0-' },
@@ -218,6 +219,16 @@ describe('DownloadsTab row actions', () => {
     renderTab([makeRow({ subscriberLabel: null, subscriberKeyId: null })]);
     await openMenu();
     expect(screen.getByRole('menuitem', { name: 'Block user agent' })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: 'Revoke subscriber' })).toBeNull();
+  });
+
+  it('shows a device download as device name and profile username', async () => {
+    renderTab([makeRow({
+      subscriberLabel: null, subscriberKeyId: null, device: { id: 7, name: 'Example Phone', profileUsername: 'owner' },
+    })]);
+    const table = await screen.findByRole('table');
+    expect(within(table).getByText('Example Phone (owner)')).toBeTruthy();
+    await openMenu();
     expect(screen.queryByRole('menuitem', { name: 'Revoke subscriber' })).toBeNull();
   });
 

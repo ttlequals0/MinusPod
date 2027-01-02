@@ -13,8 +13,10 @@ import threading
 import time
 import uuid
 from base_url import close_scope, get_base_url, open_scope
-from utils.feed_listener import FeedListenerMiddleware, is_culvert_request, is_feed_listener_request
-from utils.feed_port import configured_feed_port
+from utils.feed_listener import (
+    FeedListenerMiddleware, is_client_port_request, is_culvert_request, is_feed_listener_request,
+)
+from utils.feed_port import configured_client_port, configured_feed_port
 from utils.session_defaults import _default_session_cookie_secure
 from utils.paths import resolve_data_dir
 from utils.process_info import running_in_container
@@ -39,6 +41,7 @@ from flask import Flask, Response, abort, g, request
 from flask_compress import Compress
 
 import config
+import media_address
 from llm_client import llm_disabled
 
 # Configure structured logging
@@ -161,6 +164,7 @@ from audio_analysis import AudioAnalyzer
 from sponsor_service import SponsorService
 from status_service import StatusService
 from pattern_service import PatternService
+from feed_key_state import stamp_cached_feeds
 from secrets_crypto import ensure_generated_key, migrate_plaintext_secrets
 from utils.subprocess_registry import terminate_all
 
@@ -572,8 +576,9 @@ app.wsgi_app = _UrlPrefixMiddleware(app.wsgi_app)
 
 # Outermost, so forwarded headers cannot change which port a request is judged on.
 _feed_port = configured_feed_port()
-if _feed_port:
-    app.wsgi_app = FeedListenerMiddleware(app.wsgi_app, _feed_port)
+_client_port = configured_client_port()
+if _feed_port or _client_port:
+    app.wsgi_app = FeedListenerMiddleware(app.wsgi_app, _feed_port, _client_port)
 
 # Session configuration for authentication
 app.secret_key = os.environ.get('SECRET_KEY') or get_or_create_secret_key()
@@ -609,12 +614,15 @@ compress.init_app(app)
 
 # Import and register API blueprint
 from api import api as api_blueprint, init_limiter, limiter, register_api_routing_errors
+from api.csrf import apply_csrf_cookie
 from api.auth_state import (
     announce_generated_setup_token, cookie_auth, ensure_generated_setup_token, load_request_auth, session_cookie_secure,
 )
+from client_api import client as client_blueprint
 from main_app.session_interface import IdleExpiryCookieSessionInterface
 app.session_interface = IdleExpiryCookieSessionInterface()
 app.register_blueprint(api_blueprint)
+app.register_blueprint(client_blueprint)
 register_api_routing_errors(app)
 
 
@@ -628,21 +636,33 @@ def _attach_request_id():
     g.request_id = inbound[:128] if inbound else uuid.uuid4().hex[:16]
 
 
+def _serves_feed(endpoint, method):
+    return method in ('GET', 'HEAD') and endpoint in FEED_LISTENER_ENDPOINTS
+
+
+# Listener check -> whether the port serves (endpoint, method); the client port also serves every client endpoint.
+_LISTENER_GATES = (
+    (is_feed_listener_request, _serves_feed),
+    (is_client_port_request, lambda endpoint, method: (endpoint or '').startswith('client.') or _serves_feed(endpoint, method)),
+)
+
+
 # A url_value_preprocessor because blueprint URL preprocessors can answer before any before_request hook.
 @app.url_value_preprocessor
 def _gate_feed_listener(endpoint, values):
-    """On the feed-only port, 404 everything but GET/HEAD of the allowlisted feed endpoints."""
-    if is_feed_listener_request() and not (
-            request.method in ('GET', 'HEAD') and endpoint in FEED_LISTENER_ENDPOINTS):
-        abort(Response(status=404))
+    """On a listener port, 404 every endpoint the port does not serve."""
+    for on_port, allows in _LISTENER_GATES:
+        if on_port():
+            if not allows(endpoint, request.method):
+                abort(Response(status=404))
+            return
 
 
 @app.before_request
 def _check_session():
     """Reset this request's auth state and mark it for one check on first use; anonymous pages read no settings."""
     # Public feed endpoints never read the session, so their responses stay cacheable.
-    load_request_auth(
-        check=request.endpoint not in SESSIONLESS_ENDPOINTS and not is_feed_listener_request())
+    load_request_auth(check=not is_sessionless_request())
 
 
 @app.before_request
@@ -692,10 +712,7 @@ def _apply_csrf_cookie(response):
     `Vary: Cookie` that makes their (often large) responses uncacheable. See
     main_app.routes.PUBLIC_FEED_ENDPOINTS.
     """
-    from flask import request
-    from api.csrf import apply_csrf_cookie
-    from main_app.routes import SESSIONLESS_ENDPOINTS
-    if request.endpoint in SESSIONLESS_ENDPOINTS or is_feed_listener_request():
+    if is_sessionless_request():
         return response
     cookie_secure = app.config.get('SESSION_COOKIE_SECURE', True)
     state = cookie_auth()
@@ -745,7 +762,7 @@ def _apply_security_headers(response):
 
 # Register routes from routes module
 from main_app.feed_auth import refuse_unkeyed_feed_request
-from main_app.routes import FEED_LISTENER_ENDPOINTS, SESSIONLESS_ENDPOINTS, register_routes
+from main_app.routes import FEED_LISTENER_ENDPOINTS, is_sessionless_request, register_routes
 register_routes(app)
 limiter.exempt(app.view_functions['serve_ui'])
 
@@ -820,6 +837,23 @@ def _start_culvert(is_leader: bool):
     return thread
 
 
+def _start_feed_marker_stamp():
+    """Mark feeds cached before the render marker existed, off the startup path; not under tests."""
+    if not _background_threads_enabled():
+        return None
+
+    def run():
+        try:
+            stamped, settled = stamp_cached_feeds(db, storage, should_stop=shutdown_event.is_set)
+            logger.info("Cached feed markers: %d added%s", stamped, '' if settled else ', the rest on the next start')
+        except Exception as exc:
+            logger.warning("Cached feed markers not added: %s", type(exc).__name__)
+
+    thread = threading.Thread(target=run, name='feed-marker-stamp', daemon=True)
+    thread.start()
+    return thread
+
+
 # Startup initialization (runs when module is imported by gunicorn)
 def _startup():
     """Initialize the application on startup.
@@ -842,6 +876,8 @@ def _startup():
         processing_queue.reconcile_dead_owners()
         reset_stuck_processing_episodes()
         reconcile_startup_state(db)
+        media_address.reset_stale_keys_consent(db)
+        _start_feed_marker_stamp()
         community_outbox.release_stranded(db)
         announce_generated_setup_token(db)
     else:

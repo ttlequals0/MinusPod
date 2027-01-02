@@ -368,25 +368,33 @@ def render_item_extras(elements, registry: NamespaceRegistry, enclosure_urls=())
     return ItemExtras(xml, seen)
 
 
-def stored_item_extras(raw_json, registry: NamespaceRegistry, enclosure_urls=()) -> str:
-    """A stored block re-parsed and re-serialized under the current rules; '' when absent or malformed."""
+def parse_stored_item_extras(raw_json):
+    """(wrapper element of the stored items, declared prefixes) of a stored block, None when absent or malformed; defusedxml refuses entities and DTDs."""
     if not raw_json or len(raw_json) > _MAX_STORED_CHARS:
-        return ''
+        return None
     try:
         data = json.loads(raw_json)
         xml, namespaces = data['x'], data['ns']
         if (not isinstance(xml, str) or not isinstance(namespaces, dict)
                 or len(xml.encode('utf-8')) > ITEM_EXTRAS_MAX_BYTES):
-            return ''
+            return None
         declared = ''.join(
             f' xmlns:{p}="{escape_xml(u)}"' for p, u in namespaces.items()
             if isinstance(p, str) and isinstance(u, str) and is_ncname(p)
             and p not in ('itunes', 'content', 'podcast') and not p.lower().startswith('xml'))
         wrapper = (f'<r xmlns:itunes="{ITUNES_NS}" xmlns:content="{CONTENT_NS}" '
                    f'xmlns:podcast="{PODCAST_NS_CANONICAL}"{declared}>{xml}</r>')
-        root = _safe_fromstring(wrapper.encode('utf-8'))
+        return _safe_fromstring(wrapper.encode('utf-8')), namespaces
     except Exception:  # noqa: BLE001 - malformed or forbidden stored markup is just dropped
+        return None
+
+
+def stored_item_extras(raw_json, registry: NamespaceRegistry, enclosure_urls=()) -> str:
+    """A stored block re-parsed and re-serialized under the current rules; '' when absent or malformed."""
+    parsed = parse_stored_item_extras(raw_json)
+    if parsed is None:
         return ''
+    root, namespaces = parsed
     for p, u in namespaces.items():
         if isinstance(p, str) and isinstance(u, str):
             registry.hint(p, u)

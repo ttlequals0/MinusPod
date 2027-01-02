@@ -90,6 +90,7 @@ import { audioReviewNote } from '../utils/audioReview';
 import { URL_PREFIX } from '../urlPrefix';
 import { DemoDisabled } from '../components/DemoDisabled';
 import { IS_DEMO } from '../demo/flag';
+import { DIRECT_FEED_NOTE, feedCapabilities } from './feeds/processingMode';
 
 function btnLabel(status: string, idle: string): string {
   if (status === 'saving') return 'Saving...';
@@ -551,6 +552,7 @@ function EpisodeDetail() {
     && streamLlmEnabled
     && feed.feedType !== 'youtube'
     && streamMode !== 'passthrough'
+    && streamMode !== 'direct'
     && streamMode !== 'skip_detection'
     && streamMode !== 'cue_only'
     && !episode.passthroughEnabled
@@ -652,8 +654,9 @@ function EpisodeDetail() {
   // Eligibility for every control that enqueues a reprocess/redetect/recut
   // run, derived from the server-authoritative jobState rather than ad-hoc
   // status checks.
-  const reprocessBlocked = isActionBlocked(episode?.jobState, reprocessMutation.isPending);
-  const reprocessBlockedReason = reprocessBlocked ? blockedRunReason(episode?.jobState) : null;
+  const { canProcess, blockedReason, isPassthrough: feedIsPassthrough } = feedCapabilities(feed);
+  const reprocessBlocked = !canProcess || isActionBlocked(episode?.jobState, reprocessMutation.isPending);
+  const reprocessBlockedReason = blockedReason ?? (reprocessBlocked ? blockedRunReason(episode?.jobState) : null);
 
   // Guards a same-tick double activation (double-click, keyboard repeat) that
   // would fire two POSTs before the disabled prop re-renders. Above the early
@@ -1336,7 +1339,6 @@ function EpisodeDetail() {
     });
 
   // A pass-through feed's episode that an explicit reprocess processed can re-detect from its transcript.
-  const feedIsPassthrough = feed?.processingMode === 'passthrough';
   const processedDespitePassthrough = feedIsPassthrough && !episode.passthroughEnabled
     && !!episode.processedMode && episode.processedMode !== 'passthrough';
   const redetectOff = redetectOffTooltip(feed?.processingMode, processedDespitePassthrough);
@@ -1664,7 +1666,7 @@ function EpisodeDetail() {
                   />
                 </DemoDisabled>
               )}
-              <DemoDisabled>
+              {canProcess && <DemoDisabled>
                 <DropdownMenu
                   triggerLabel={reprocessTriggerLabel}
                   triggerClassName={`${btnBase} ${btnPrimary} shrink-0`}
@@ -1696,8 +1698,9 @@ function EpisodeDetail() {
                       onClick: () => passthroughMutation.mutate(!episode.passthroughEnabled) },
                   ]}
                 />
-              </DemoDisabled>
+              </DemoDisabled>}
             </div>
+            {!canProcess && <p className="text-sm text-muted-foreground">{DIRECT_FEED_NOTE}</p>}
             {feedIsPassthrough && (
               <p className="text-sm text-muted-foreground">{PASSTHROUGH_OVERRIDE_NOTE}.</p>
             )}
@@ -1807,7 +1810,7 @@ function EpisodeDetail() {
           <div className="mt-4 pt-4">
             <EpisodePlayer
               src={audioUrl}
-              listening={slug && episodeId ? { slug, episodeId, stored: episode.listening } : undefined}
+              listening={slug && episodeId ? { slug, episodeId, mediaVersion: episode.mediaVersion } : undefined}
               chaptersPath={episode.chaptersAvailable && !IS_DEMO ? `/feeds/${slug}/episodes/${episodeId}/chapters` : undefined}
               timeSaved={episode.timeSaved}
               originalDuration={episode.originalDuration}
@@ -1827,7 +1830,7 @@ function EpisodeDetail() {
             <EpisodePlayer
               src={streamAudioUrl}
               listening={!liveStream && streamAudioUrl && slug && episodeId
-                ? { slug, episodeId, stored: episode.listening }
+                ? { slug, episodeId, mediaVersion: episode.mediaVersion }
                 : undefined}
               live={!!liveStream}
               projectedDuration={liveStream?.duration != null

@@ -549,3 +549,46 @@ describe('Dashboard page in the URL', () => {
     expect(feedsQueryParams[feedsQueryParams.length - 1]?.page).toBe(1);
   });
 });
+
+describe('Dashboard followers filter', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    feedsQueryParams.length = 0;
+    resetPrefs();
+  });
+
+  it('asks the server for feeds with no followers and keeps the filter in the URL', async () => {
+    renderDashboard();
+    await screen.findByText('Existing Feed');
+    expect(feedsQueryParams.every((p) => p.followers === 'all')).toBe(true);
+    await userEvent.click(screen.getByRole('button', { name: 'View options' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'No followers' }));
+    await waitFor(() => expect(feedsQueryParams.some((p) => p.followers === 'none')).toBe(true));
+    expect(screen.getByText('Showing feeds with no followers')).toBeTruthy();
+  });
+
+  it('reads the filter from ?followers=none and resets to page 1', async () => {
+    renderDashboard('/?followers=none&page=2');
+    await screen.findByText('Existing Feed');
+    expect(feedsQueryParams.some((p) => p.followers === 'none')).toBe(true);
+    feedsQueryParams.length = 0;
+    await userEvent.click(screen.getByRole('button', { name: 'View options' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'All feeds' }));
+    await waitFor(() => expect(feedsQueryParams.some((p) => p.followers === 'all' && p.page === 1)).toBe(true));
+  });
+
+  it('says so when no feed matches and offers all feeds', async () => {
+    mockFeedsQueryFn.mockImplementationOnce(async () => page([]));
+    renderDashboard('/?followers=none');
+    expect(await screen.findByText('Every feed has at least one follower.')).toBeTruthy();
+    expect(screen.queryByText('No feeds yet.')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Show all feeds' }));
+    await waitFor(() => expect(feedsQueryParams[feedsQueryParams.length - 1]?.followers).toBe('all'));
+  });
+
+  it('keeps the first-run empty state when nothing is filtered', async () => {
+    mockFeedsQueryFn.mockImplementationOnce(async () => page([]));
+    renderDashboard();
+    expect(await screen.findByText('No feeds yet.')).toBeTruthy();
+  });
+});

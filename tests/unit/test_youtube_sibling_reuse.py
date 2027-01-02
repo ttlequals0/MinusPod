@@ -38,6 +38,8 @@ def env():
         db.clear_episode_details(slug, EP)
         storage.get_original_path(slug, EP).unlink(missing_ok=True)
     yield db, storage
+    for slug in (SRC, DST):
+        db.delete_podcast(slug)
 
 
 def _processed_sibling(db, storage, *, source='youtube_captions', audio=True, status='processed', transcript=True):

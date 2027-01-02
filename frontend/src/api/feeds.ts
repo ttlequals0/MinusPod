@@ -175,6 +175,7 @@ interface GetFeedsParams {
   // page must never be re-sorted in the browser.
   sortBy?: FeedSortField;
   sortDir?: 'asc' | 'desc';
+  followers?: 'all' | 'none';
 }
 
 export async function getFeedsResponse(params?: GetFeedsParams): Promise<FeedsResponse> {
@@ -185,6 +186,7 @@ export async function getFeedsResponse(params?: GetFeedsParams): Promise<FeedsRe
     episodesPerFeed: params?.episodesPerFeed,
     sortBy: params?.sortBy,
     sortDir: params?.sortDir,
+    followers: params?.followers === 'none' ? 'none' : undefined,
   });
   return apiRequest<FeedsResponse>(`/feeds${qs}`);
 }
@@ -513,7 +515,7 @@ type FeedPatchKey =
   | 'processingMode' | 'cueOnlySafety' | 'skipTranscription' | 'maxEpisodes'
   | 'onlyExposeProcessedEpisodes' | 'requireManualApproval' | 'retentionDaysOverride'
   | 'keepOriginalAudioOverride' | 'audioReplacementSoundOverride' | 'audioMp3StreamCopyOverride'
-  | 'audioNormalizeOverride' | 'vadGapCutSpeechlessOverride' | 'streamJitOverride' | 'streamFollowupOverride'
+  | 'audioNormalizeOverride' | 'vadGapCutSpeechlessOverride' | 'streamJitOverride' | 'streamFollowupOverride' | 'mediaAddressOverride'
   | 'titleSkipPatterns' | 'titleIncludePatterns' | 'descriptionSkipPatterns' | 'descriptionTrimPattern'
   | 'descriptionTrimMode' | 'titleSkipAction' | 'minDurationSeconds' | 'maxDurationSeconds'
   | 'segmentCategoryActions' | 'segmentOverrideActions' | 'detectShowSegments' | 'snipShortAsks' | 'holdForReview' | 'ownEpisodeGuids' | 'skipSecondPass'

@@ -952,3 +952,35 @@ describe('FeedDetail: one-offs bulk hard delete', () => {
     expect(screen.getByRole('button', { name: 'Delete selected (1)' })).toBeTruthy();
   });
 });
+
+describe('FeedDetail: direct feed', () => {
+  const episode = {
+    id: 'ep-1', title: 'Example episode', published: '2026-10-10T00:00:00Z', status: 'discovered', jobState: 'idle',
+  } as Episode;
+
+  it('says the feed is not processed and hides the actions the server refuses', async () => {
+    const user = userEvent.setup();
+    renderFeedDetail(makeFeed({ processingMode: 'direct', followerCount: 2 }), [episode]);
+    expect(await screen.findByText('This feed is in direct mode, so its episodes are not processed.')).toBeTruthy();
+    expect(screen.getByText('2 followers')).toBeTruthy();
+    await user.click(await screen.findByRole('checkbox', { name: 'Select Example episode' }));
+    expect(screen.getByText('1 episode selected')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Process now/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Reprocess/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Pass-through/ })).toBeNull();
+  });
+
+  it('counts one follower in the singular and zero as none', async () => {
+    renderFeedDetail(makeFeed({ followerCount: 1 }), [episode]);
+    expect(await screen.findByText('1 follower')).toBeTruthy();
+  });
+
+  it('shows no direct note on a standard feed and keeps its actions', async () => {
+    const user = userEvent.setup();
+    renderFeedDetail(makeFeed({ processingMode: 'standard', followerCount: 0 }), [episode]);
+    expect(await screen.findByText('No followers')).toBeTruthy();
+    expect(screen.queryByText(/direct mode/)).toBeNull();
+    await user.click(await screen.findByRole('checkbox', { name: 'Select Example episode' }));
+    expect(screen.getByRole('button', { name: /^Process now/ })).toBeTruthy();
+  });
+});

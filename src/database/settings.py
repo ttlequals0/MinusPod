@@ -3,14 +3,23 @@ import json
 import math
 import os
 import re
+import time
+import uuid
 import logging
 from contextlib import contextmanager
 from decimal import Decimal, InvalidOperation
 from dataclasses import dataclass
+from datetime import tzinfo
 from typing import Any
 from collections.abc import Callable
 
+from flask import g, has_request_context
+
 import config
+from database import write_generation
+from database.client_settings import (
+    CLIENT_BOOL_SETTINGS, CLIENT_INT_SETTINGS, CLIENT_LIMITS, DEFAULT_FEEDBACK_MODE, DEFAULT_SERVER_NAME, FEEDBACK_MODES,
+)
 from database.error_text import redact_setting_value
 from utils import host
 
@@ -73,7 +82,7 @@ from secrets_crypto import (
     CryptoUnavailableError, decrypt, encrypt, is_ciphertext,
     REQUEST_HEADER_SETTINGS, SECRET_SETTING_KEYS,
 )
-from utils.time import is_valid_timezone, utc_now_iso
+from utils.time import is_valid_timezone, resolve_display_timezone, utc_now_iso
 from youtube import settings as yt_settings
 
 logger = logging.getLogger(__name__)
@@ -120,6 +129,11 @@ def _int_in_range(bounds: tuple[int, int]) -> Callable[[str], bool]:
         except (TypeError, ValueError):
             return False
     return check
+
+
+def server_id(db) -> str:
+    """The server's identity, created on first use and never changed."""
+    return db.get_or_create_setting('client_server_id', str(uuid.uuid4()))
 
 
 def _gpodder_device_id_valid(value: str) -> bool:
@@ -955,7 +969,7 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
            ('abs_remove_on_delete', 'false', _one_of('true', 'false')),
            ('abs_address', 'local', _one_of('local', 'remote')))},
     **{key: SettingSpec(resettable=False, run_state=True) for key in (
-        'listening_seq', 'listening_library_id', 'system_jobs_state')},
+        'listening_seq', 'system_jobs_state')},
     **{key: SettingSpec(resettable=False, run_state=True) for key in (
         'abs_enabled_at', 'abs_identity', 'abs_last_error', 'abs_last_success_at', 'abs_next_attempt_at', 'abs_attempts')},
     'parakeet_cpu_workers': SettingSpec(
@@ -1200,6 +1214,20 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
         default=str(LOCAL_UPLOAD_MAX_MB_DEFAULT), seeded=True,
         validator=_int_in_range((LOCAL_UPLOAD_MAX_MB_MIN, LOCAL_UPLOAD_MAX_MB_MAX)),
         payload_key='localUploadMaxMb', payload_kind='int'),
+    'client_server_id': SettingSpec(resettable=False, run_state=True),
+    'client_events_purged_id': SettingSpec(resettable=False, run_state=True),
+    'client_server_name': SettingSpec(default=DEFAULT_SERVER_NAME, seeded=True),
+    **{key: SettingSpec(default=str(default), seeded=True, validator=_int_in_range((lo, hi)))
+       for key, default, lo, hi in (*CLIENT_LIMITS.values(), *CLIENT_INT_SETTINGS.values())},
+    **{key: SettingSpec(default=str(default).lower(), seeded=True, validator=_one_of('true', 'false'))
+       for key, default in CLIENT_BOOL_SETTINGS.values()},
+    'client_feedback_mode': SettingSpec(
+        default=DEFAULT_FEEDBACK_MODE, seeded=True, validator=_one_of(*FEEDBACK_MODES)),
+    'client_poke_allowed_hosts': SettingSpec(default='[]', seeded=True),
+    'client_addresses': SettingSpec(default='[]', seeded=True),
+    'media_base_url': SettingSpec(default='', seeded=True),
+    'media_send_feed_keys': SettingSpec(default='false', seeded=True, validator=_one_of('true', 'false')),
+    'media_keys_origin': SettingSpec(default='', seeded=True),
     # YouTube feeds (#898)
     **{db_key: SettingSpec(default=str(yt_settings.DEFAULTS[db_key]), seeded=True, in_youtube_reset=True,
                            validator=_int_in_range(yt_settings.BOUNDS[camel]))
@@ -1517,6 +1545,11 @@ def registry_current_value(db, key: str) -> str | None:
     return registry_default(key)
 
 
+def instance_zone(db) -> tzinfo:
+    """The instance time zone: the validated notification_timezone, UTC when it is unusable."""
+    return resolve_display_timezone(registry_current_value(db, 'notification_timezone'))
+
+
 def registry_bool(db, key: str) -> bool:
     """`registry_current_value` read as a bool."""
     return str(registry_current_value(db, key)).strip().lower() == 'true'
@@ -1587,6 +1620,22 @@ def migration_recorded(conn, name: str) -> bool:
     return conn.execute("SELECT 1 FROM schema_migrations WHERE name = ?", (name,)).fetchone() is not None
 
 
+REQUEST_SETTINGS_MAX_AGE_SECONDS = 1.0
+
+
+def _request_settings(conn) -> dict | None:
+    """Setting values read so far in this request; dropped on any in-process commit, or after 1 s for other processes' writes."""
+    if not has_request_context():
+        return None
+    stamp = (conn.total_changes, write_generation.current())
+    now = time.monotonic()
+    cached = g.get('_settings_cache')
+    if (cached is None or cached[0] is not conn or cached[1] != stamp
+            or now - cached[3] >= REQUEST_SETTINGS_MAX_AGE_SECONDS):
+        cached = g._settings_cache = (conn, stamp, {}, now)
+    return cached[2]
+
+
 class SettingsMixin:
     """Settings management methods."""
 
@@ -1638,13 +1687,16 @@ class SettingsMixin:
             yield conn
 
     def get_setting(self, key: str) -> str | None:
-        """Get a setting value."""
+        """Get a setting value; within a request, repeat reads of a key are served until the connection writes."""
         conn = self.get_connection()
-        cursor = conn.execute(
-            "SELECT value FROM settings WHERE key = ?", (key,)
-        )
-        row = cursor.fetchone()
-        return row['value'] if row else None
+        cache = _request_settings(conn)
+        if cache is not None and key in cache:
+            return cache[key]
+        row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+        value = row['value'] if row else None
+        if cache is not None:
+            cache[key] = value
+        return value
 
     def get_json_setting(self, key: str, default=None):
         """The setting decoded as a JSON object, or `default` when it is missing, not JSON or not an object."""

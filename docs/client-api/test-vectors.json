@@ -1,0 +1,165 @@
+{
+  "description": "Test values for the neutral keys of the MinusPod client API. The server's own functions generate this file: resolve_source_guid in src/utils/source_guid.py and generate_episode_id in src/rss_parser.py. An implementation must produce the same showKey and episodeId for every entry.",
+  "generatedFrom": "MinusPod main c5065da (2.107.5)",
+  "notes": [
+    "showKey: the declared podcast:guid when it is a valid, non-nil UUID. Otherwise, it is the UUIDv5, in the Podcasting 2.0 namespace ead4c236-bf58-58c6-a2c6-a6b28d128cb6, of the canonical URL with the scheme and one trailing slash removed.",
+    "The canonical URL is the moved-feed notice if there is one, else the permanent redirect target, else the feed URL, with a lowercase host and no default port.",
+    "status is declared or derived when a key exists. The server returns private and no key for an address that it judges to be private, such as one with a token in it. An app that computes a key offline for such a feed uses the derived rule and adopts the server's key after pairing.",
+    "episodeId: the first 12 hex characters of the MD5 of the trimmed item GUID. With no GUID, it is the same hash of the enclosure URL as written.",
+    "An episode is always named by the pair of showKey and episodeId."
+  ],
+  "shows": [
+    {
+      "note": "Plain HTTPS address",
+      "feedUrl": "https://example.com/feed.xml",
+      "showKey": "d84ced82-1926-54c0-88c2-bb01dd35d7e3",
+      "status": "derived"
+    },
+    {
+      "note": "The scheme is not part of the key",
+      "feedUrl": "http://example.com/feed.xml",
+      "showKey": "d84ced82-1926-54c0-88c2-bb01dd35d7e3",
+      "status": "derived"
+    },
+    {
+      "note": "The host is lowercased",
+      "feedUrl": "https://EXAMPLE.com/feed.xml",
+      "showKey": "d84ced82-1926-54c0-88c2-bb01dd35d7e3",
+      "status": "derived"
+    },
+    {
+      "note": "A default port is removed",
+      "feedUrl": "https://example.com:443/feed.xml",
+      "showKey": "d84ced82-1926-54c0-88c2-bb01dd35d7e3",
+      "status": "derived"
+    },
+    {
+      "note": "An address with a non-default port: the server reports it as private and publishes no key. See the notes",
+      "feedUrl": "https://example.com:8443/feed.xml",
+      "showKey": null,
+      "status": "private"
+    },
+    {
+      "note": "Surrounding whitespace is removed",
+      "feedUrl": "  https://example.com/feed.xml  ",
+      "showKey": "d84ced82-1926-54c0-88c2-bb01dd35d7e3",
+      "status": "derived"
+    },
+    {
+      "note": "No trailing slash",
+      "feedUrl": "https://example.com/feed",
+      "showKey": "4136005d-a5b9-534d-b32a-e88894e1ae4a",
+      "status": "derived"
+    },
+    {
+      "note": "One trailing slash is removed, so this equals the previous entry",
+      "feedUrl": "https://example.com/feed/",
+      "showKey": "4136005d-a5b9-534d-b32a-e88894e1ae4a",
+      "status": "derived"
+    },
+    {
+      "note": "The path keeps its case",
+      "feedUrl": "https://example.com/Feed.xml",
+      "showKey": "03c93670-061e-5bb5-8c1a-58991974723c",
+      "status": "derived"
+    },
+    {
+      "note": "A permanent redirect replaces the address",
+      "feedUrl": "https://old.example.com/feed.xml",
+      "permanentRedirectTo": "https://new.example.com/feed.xml",
+      "showKey": "0a7f0a1e-92b6-53d3-9bd0-41327292b1fa",
+      "status": "derived"
+    },
+    {
+      "note": "The redirect target alone gives the same key as the previous entry",
+      "feedUrl": "https://new.example.com/feed.xml",
+      "showKey": "0a7f0a1e-92b6-53d3-9bd0-41327292b1fa",
+      "status": "derived"
+    },
+    {
+      "note": "A moved-feed notice takes precedence over a redirect",
+      "feedUrl": "https://old.example.com/feed.xml",
+      "permanentRedirectTo": "https://new.example.com/feed.xml",
+      "movedFeedNotice": "https://moved.example.com/feed.xml",
+      "showKey": "a40a3fe2-ed7b-53da-90f6-7724f07387b8",
+      "status": "derived"
+    },
+    {
+      "note": "A declared podcast:guid is used as it is, lowercased",
+      "feedUrl": "https://example.com/feed.xml",
+      "declaredGuid": "917393E3-1B1E-5CEF-ACE4-EDAA54E1F810",
+      "showKey": "917393e3-1b1e-5cef-ace4-edaa54e1f810",
+      "status": "declared"
+    },
+    {
+      "note": "A declared value that is not a UUID is ignored",
+      "feedUrl": "https://example.com/feed.xml",
+      "declaredGuid": "not-a-uuid",
+      "showKey": "d84ced82-1926-54c0-88c2-bb01dd35d7e3",
+      "status": "derived"
+    },
+    {
+      "note": "A nil UUID is ignored",
+      "feedUrl": "https://example.com/feed.xml",
+      "declaredGuid": "00000000-0000-0000-0000-000000000000",
+      "showKey": "d84ced82-1926-54c0-88c2-bb01dd35d7e3",
+      "status": "derived"
+    },
+    {
+      "note": "The server reports an address like this as private and publishes no key. See the notes",
+      "feedUrl": "https://example.com/feed.xml?token=abc123",
+      "showKey": null,
+      "status": "private"
+    }
+  ],
+  "episodes": [
+    {
+      "note": "GUID present",
+      "itemGuid": "episode-guid-1",
+      "enclosureUrl": "https://cdn.example.com/ep1.mp3",
+      "episodeId": "8375a8742049"
+    },
+    {
+      "note": "The GUID is trimmed",
+      "itemGuid": "  episode-guid-1  ",
+      "enclosureUrl": "https://cdn.example.com/ep1.mp3",
+      "episodeId": "8375a8742049"
+    },
+    {
+      "note": "The GUID keeps its case",
+      "itemGuid": "Episode-GUID-1",
+      "enclosureUrl": "https://cdn.example.com/ep1.mp3",
+      "episodeId": "ca7a3be152b0"
+    },
+    {
+      "note": "A URL used as a GUID is hashed as text",
+      "itemGuid": "https://example.com/?p=123",
+      "enclosureUrl": "https://cdn.example.com/ep1.mp3",
+      "episodeId": "7b96ed677330"
+    },
+    {
+      "note": "With a GUID, the audio URL does not matter",
+      "itemGuid": "episode-guid-1",
+      "enclosureUrl": "https://other.example.com/ep1.mp3?track=9",
+      "episodeId": "8375a8742049"
+    },
+    {
+      "note": "No GUID: the audio URL is hashed exactly as written",
+      "itemGuid": null,
+      "enclosureUrl": "https://cdn.example.com/ep1.mp3",
+      "episodeId": "de7b877f4f7e"
+    },
+    {
+      "note": "No GUID: a changed query gives a different ID",
+      "itemGuid": null,
+      "enclosureUrl": "https://cdn.example.com/ep1.mp3?track=9",
+      "episodeId": "2f3c0b043fac"
+    },
+    {
+      "note": "A blank GUID counts as no GUID",
+      "itemGuid": "   ",
+      "enclosureUrl": "https://cdn.example.com/ep1.mp3",
+      "episodeId": "de7b877f4f7e"
+    }
+  ]
+}

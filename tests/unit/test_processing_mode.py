@@ -25,9 +25,11 @@ from config import (
     PROCESSING_MODE_SKIP_DETECTION,
     PROCESSING_MODE_STANDARD,
     PROCESSING_MODE_CUE_ONLY,
+    PROCESSING_MODE_DIRECT,
     DETECTION_MODE_CUE_ONLY,
     CUE_ONLY_SAFETY_HOLD_NEW,
     CUE_ONLY_SAFETY_AUTO_CUT,
+    is_direct_feed,
     resolve_feed_processing_mode,
     resolve_processing_mode,
     resolve_skip_transcription,
@@ -82,6 +84,33 @@ class TestResolveFeedProcessingMode:
         row = {'passthrough_enabled': None, 'skip_ad_detection': None,
                'detection_mode': mode}
         assert resolve_feed_processing_mode(row) == PROCESSING_MODE_STANDARD
+
+
+class TestDirectPrecedence:
+    """direct outranks every other mode column, and the episode flag."""
+
+    @pytest.mark.parametrize('extra', [
+        {}, {'passthrough_enabled': 1}, {'skip_ad_detection': 1},
+        {'detection_mode': DETECTION_MODE_KEEP_CONTENT}, {'detection_mode': DETECTION_MODE_CUE_ONLY},
+        {'passthrough_enabled': 1, 'skip_ad_detection': 1, 'detection_mode': DETECTION_MODE_KEEP_CONTENT},
+    ])
+    def test_direct_wins_over_every_other_column(self, extra):
+        assert resolve_feed_processing_mode({'direct_enabled': 1, **extra}) == PROCESSING_MODE_DIRECT
+
+    @pytest.mark.parametrize('flag', [None, 0, 1])
+    def test_episode_flag_cannot_lift_a_direct_feed(self, flag):
+        assert resolve_processing_mode(
+            {'direct_enabled': 1, 'passthrough_enabled': 1}, {'passthrough_enabled': flag}) == PROCESSING_MODE_DIRECT
+
+    @pytest.mark.parametrize('value', [0, None])
+    def test_falsy_direct_flag_leaves_the_other_columns_in_charge(self, value):
+        assert resolve_feed_processing_mode({'direct_enabled': value, 'passthrough_enabled': 1}) == PROCESSING_MODE_PASSTHROUGH
+        assert resolve_feed_processing_mode({'direct_enabled': value}) == PROCESSING_MODE_STANDARD
+
+    def test_is_direct_feed(self):
+        assert is_direct_feed({'direct_enabled': 1})
+        assert not is_direct_feed({'direct_enabled': 0, 'passthrough_enabled': 1})
+        assert not is_direct_feed(None)
 
 
 class TestResolveProcessingMode:
@@ -447,14 +476,16 @@ class TestProcessTranscriptSkipLlm:
 class TestNormalizeProcessingMode:
     @pytest.mark.parametrize('value,expected', [
         (PROCESSING_MODE_PASSTHROUGH,
-         {'passthrough_enabled': 1, 'skip_ad_detection': 0, 'detection_mode': None}),
+         {'direct_enabled': 0, 'passthrough_enabled': 1, 'skip_ad_detection': 0, 'detection_mode': None}),
         (PROCESSING_MODE_SKIP_DETECTION,
-         {'passthrough_enabled': 0, 'skip_ad_detection': 1, 'detection_mode': None}),
+         {'direct_enabled': 0, 'passthrough_enabled': 0, 'skip_ad_detection': 1, 'detection_mode': None}),
         (PROCESSING_MODE_KEEP_CONTENT,
-         {'passthrough_enabled': 0, 'skip_ad_detection': 0,
+         {'direct_enabled': 0, 'passthrough_enabled': 0, 'skip_ad_detection': 0,
           'detection_mode': DETECTION_MODE_KEEP_CONTENT}),
         (PROCESSING_MODE_STANDARD,
-         {'passthrough_enabled': 0, 'skip_ad_detection': 0, 'detection_mode': None}),
+         {'direct_enabled': 0, 'passthrough_enabled': 0, 'skip_ad_detection': 0, 'detection_mode': None}),
+        (PROCESSING_MODE_DIRECT,
+         {'direct_enabled': 1, 'passthrough_enabled': 0, 'skip_ad_detection': 0, 'detection_mode': None}),
     ])
     def test_canonical_encoding(self, value, expected):
         updates, err = _normalize_processing_mode(value)
@@ -464,7 +495,7 @@ class TestNormalizeProcessingMode:
     @pytest.mark.parametrize('value', [
         PROCESSING_MODE_PASSTHROUGH, PROCESSING_MODE_SKIP_DETECTION,
         PROCESSING_MODE_KEEP_CONTENT, PROCESSING_MODE_STANDARD,
-        PROCESSING_MODE_CUE_ONLY,
+        PROCESSING_MODE_CUE_ONLY, PROCESSING_MODE_DIRECT,
     ])
     def test_round_trip_through_resolver(self, value):
         updates, _ = _normalize_processing_mode(value)

@@ -118,6 +118,13 @@ def test_network_errors_map_to_kind(url, error, kind):
     assert 'http' not in meta['detail'].lower()
 
 
+@pytest.mark.parametrize('podcast,logged', [(None, True), ({'device_added': 0}, True), ({'device_added': 1}, False)])
+def test_the_log_names_the_blocked_address_only_for_a_feed_no_device_added(url, caplog, podcast, logged):
+    with patch('rss_parser.safe_get', side_effect=SSRFError('Blocked private IP: 10.0.0.1')):
+        RSSParser().fetch_feed_conditional(url, podcast=podcast)
+    assert ('10.0.0.1' in caplog.text) is logged
+
+
 def test_open_circuit_reports_connection(url):
     meta = {}
     with patch('rss_parser._get_rss_circuit_breaker') as get_breaker:

@@ -12,6 +12,8 @@ function renderMenu(overrides: Partial<Parameters<typeof DashboardControlsMenu>[
       onViewModeChange={vi.fn()}
       sortBy="recent"
       onSortChange={vi.fn()}
+      followersFilter="all"
+      onFollowersFilterChange={vi.fn()}
       episodesPerPodcast={3}
       onEpisodesPerPodcastChange={vi.fn()}
       perPodcastMin={1}
@@ -68,5 +70,22 @@ describe('DashboardControlsMenu', () => {
     await openPanel();
     await userEvent.tab();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Grid' }));
+  });
+});
+
+describe('followers filter', () => {
+  it('offers All feeds and No followers with the active one pressed', async () => {
+    renderMenu({ followersFilter: 'none' });
+    await openPanel();
+    expect(screen.getByRole('button', { name: 'No followers' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: 'All feeds' }).getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('reports the filter on and off', async () => {
+    const onChange = vi.fn();
+    renderMenu({ onFollowersFilterChange: onChange });
+    await openPanel();
+    await userEvent.click(screen.getByRole('button', { name: 'No followers' }));
+    expect(onChange).toHaveBeenLastCalledWith('none');
   });
 });

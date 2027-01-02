@@ -14,6 +14,7 @@ import local_feed_builder  # noqa: E402
 import main_app.feeds as feeds_mod  # noqa: E402
 from database.podcasts import ONEOFF_KIND, ONEOFFS_SLUG, oneoffs_title_prefix_enabled  # noqa: E402
 from local_feed_builder import _fetch_local_feed_episodes, build_local_feed_xml  # noqa: E402
+from rss_parser import RSS_RENDER_VERSION  # noqa: E402
 from youtube import discovery  # noqa: E402
 from youtube.feed import source_link  # noqa: E402
 
@@ -230,7 +231,7 @@ def test_no_author_no_prefix():
 
 CHANNEL_XML = (
     '<?xml version="1.0" encoding="UTF-8"?>\n'
-    '<!-- minuspod-rss-render-version:8 -->\n'
+    f'<!-- minuspod-rss-render-version:{RSS_RENDER_VERSION} -->\n'
     '<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:podcast="https://podcastindex.org/namespace/1.0">\n'
     '<channel>\n'
     '<title>Example Channel</title>\n'
@@ -272,7 +273,7 @@ def _channel_xml():
     try:
         _seed_episode(slug, 'bbbbbbbbbbbb', 'First video')
         _seed_episode(slug, 'cccccccccccc', 'Second video', published_at='2026-01-06T00:00:00Z')
-        return re.sub(r'\?key=[0-9a-f]{64}', '', _render(slug))
+        return re.sub(r'<!-- minuspod-rss-render: [^>]*-->\n', '', re.sub(r'\?key=[0-9a-f]{64}', '', _render(slug)))
     finally:
         _drop(slug)
 

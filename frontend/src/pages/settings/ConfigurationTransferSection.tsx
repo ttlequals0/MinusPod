@@ -1,5 +1,4 @@
 import { useUnsavedChanges } from '../../hooks/useUnsavedChanges';
-import { clearSavedListening } from '../../hooks/useListeningProgress';
 import Checkbox from '../../components/Checkbox';
 import { DemoDisabled } from '../../components/DemoDisabled';
 import { useRef, useState } from 'react';
@@ -10,6 +9,7 @@ import {
   downloadRuntimeConfig,
   previewConfigImport,
   RuntimeConfigDocument,
+  RuntimeConfigListening,
 } from '../../api/configTransfer';
 import { getErrorMessage } from '../../api/client';
 import { btnBase, btnPrimary, btnSecondary, btnGhost } from '../../components/buttonStyles';
@@ -18,6 +18,68 @@ import { subHeading, subCard } from '../../components/pageStyles';
 import { plural } from '../../utils/format';
 
 type Scope = 'everything' | 'global' | 'feeds';
+
+interface ListeningCounts { progress: number; upNext: number; statistics: number; items: number; other: number }
+
+const countOf = (value: unknown) => (Array.isArray(value) ? value.length : 0);
+
+function describeCounts(counts: ListeningCounts, skipped = false): string {
+  return [
+    counts.progress > 0 ? plural(counts.progress, skipped ? 'position' : 'listening position') : null,
+    counts.upNext > 0 ? (skipped ? 'Up next' : plural(counts.upNext, 'Up next item')) : null,
+    counts.statistics > 0 ? plural(counts.statistics, 'statistics day') : null,
+    counts.items > 0 ? plural(counts.items, 'shared item') : null,
+    counts.other > 0 ? plural(counts.other, 'other field') : null,
+  ].filter(Boolean).join(', ');
+}
+
+function countsOf(section: RuntimeConfigListening | undefined): ListeningCounts {
+  return {
+    progress: countOf(section?.progress),
+    upNext: countOf(section?.upNext?.items),
+    statistics: countOf(section?.statistics),
+    items: countOf(section?.items),
+    other: 0,
+  };
+}
+
+// 3.0 files hold one section per username; a 2.x file holds a single section with no name.
+function listeningSectionsOf(listening: RuntimeConfigDocument['listening']): { username: string | null; counts: ListeningCounts }[] {
+  if (!listening) return [];
+  if (listening.profiles && typeof listening.profiles === 'object') {
+    return Object.entries(listening.profiles).map(([username, section]) => ({ username, counts: countsOf(section) }));
+  }
+  const counts = countsOf(listening);
+  return Object.values(counts).some((count) => count > 0) ? [{ username: null, counts }] : [];
+}
+
+const PROFILE_PREFIX = 'listening.profiles.';
+const FIELD_TAILS: [string, keyof ListeningCounts][] = [
+  ['.upNext.items', 'upNext'], ['.upNext', 'upNext'], ['.progress', 'progress'], ['.statistics', 'statistics'], ['.items', 'items'],
+];
+
+// Reads the field from the right, so a username with dots needs no pattern; an unknown field counts as other.
+function classifyListening(path: string): { username: string; key: keyof ListeningCounts } {
+  const bare = path.replace(/\[\d+\]$/, '');
+  const tail = FIELD_TAILS.find(([suffix]) => bare.endsWith(suffix));
+  if (tail) return { username: bare.slice(0, -tail[0].length), key: tail[1] };
+  const dot = bare.lastIndexOf('.');
+  return { username: dot < 0 ? bare : bare.slice(0, dot), key: 'other' };
+}
+
+// Groups skipped labels by username: `listening.profiles.<username>.progress[3]` (3.0) or `listening.progress[3]` (2.x).
+function skippedListeningOf(labels: string[]): { username: string | null; counts: ListeningCounts }[] {
+  const groups = new Map<string | null, ListeningCounts>();
+  for (const label of labels.filter((entry) => entry.startsWith('listening.'))) {
+    const profile = label.startsWith(PROFILE_PREFIX);
+    const { username, key } = classifyListening(profile ? label.slice(PROFILE_PREFIX.length) : label.slice('listening'.length));
+    const owner = profile ? username : null;
+    const counts = groups.get(owner) ?? { progress: 0, upNext: 0, statistics: 0, items: 0, other: 0 };
+    counts[key] += 1;
+    groups.set(owner, counts);
+  }
+  return [...groups].map(([username, counts]) => ({ username, counts }));
+}
 
 function ConfigurationTransferSection() {
   const queryClient = useQueryClient();
@@ -114,7 +176,6 @@ function ConfigurationTransferSection() {
     setWarnings([]);
     try {
       const result = await applyConfigImport({ ...request(), previewToken: preview.previewToken });
-      clearSavedListening();
       setMessage('Configuration imported.');
       setWarnings(result.warnings);
       setPreview(null);
@@ -134,17 +195,11 @@ function ConfigurationTransferSection() {
   };
 
   const listening = scope === 'everything' ? document?.listening : undefined;
-  const listeningProgressCount = Array.isArray(listening?.progress) ? listening.progress.length : 0;
-  const listeningUpNextCount = Array.isArray(listening?.upNext?.items) ? listening.upNext.items.length : 0;
-  const listeningStatsCount = Array.isArray(listening?.statistics) ? listening.statistics.length : 0;
-  const listeningItemsCount = Array.isArray(listening?.items) ? listening.items.length : 0;
-  const skippedListening = (preview?.skippedUnknownSettings ?? []).filter((entry) => entry.startsWith('listening.'));
-  const unknownSettings = (preview?.skippedUnknownSettings ?? []).filter((entry) => !entry.startsWith('listening.'));
-  const skippedListeningProgress = skippedListening.filter((entry) => entry.startsWith('listening.progress')).length;
-  const skippedListeningUpNext = skippedListening.filter((entry) => entry.startsWith('listening.upNext')).length;
-  const skippedListeningStats = skippedListening.filter((entry) => entry.startsWith('listening.statistics')).length;
-  const skippedListeningItems = skippedListening.filter((entry) => entry.startsWith('listening.items')).length;
-  const skippedListeningOther = skippedListening.length - skippedListeningProgress - skippedListeningUpNext - skippedListeningStats - skippedListeningItems;
+  const listeningSections = listeningSectionsOf(listening);
+  const skippedLabels = preview?.skippedUnknownSettings ?? [];
+  const skippedListening = skippedListeningOf(skippedLabels);
+  const unknownSettings = skippedLabels.filter((entry) => !entry.startsWith('listening.'));
+  const legacyListening = listeningSections.length === 1 && listeningSections[0].username === null ? listeningSections[0] : null;
 
   return (
     <section className={`${subCard} mt-4 p-4`} aria-labelledby="config-transfer-title">
@@ -241,10 +296,7 @@ function ConfigurationTransferSection() {
           <div className={`${subCard} mt-3 p-3 text-sm text-foreground`}>
             <p>
               Preview: {plural(preview.changedSettings.length, 'changed setting')}, {plural(preview.addedFeeds.length, 'new feed')}, {plural(preview.updatedFeeds.length, 'updated feed')}
-              {listeningProgressCount > 0 ? `, ${plural(listeningProgressCount, 'listening position')}` : ''}
-              {listeningUpNextCount > 0 ? `, ${plural(listeningUpNextCount, 'Up next item')}` : ''}
-              {listeningStatsCount > 0 ? `, ${plural(listeningStatsCount, 'statistics day')}` : ''}
-              {listeningItemsCount > 0 ? `, ${plural(listeningItemsCount, 'shared item')}` : ''}.
+              {legacyListening ? `, ${describeCounts(legacyListening.counts)}` : ''}.
             </p>
             <ul className="mt-2 max-h-48 space-y-1 overflow-y-auto break-words">
               {preview.changedSettings.map(({ key, secret, clearsCredential, blockedByEnvCredential }) => (
@@ -256,20 +308,18 @@ function ConfigurationTransferSection() {
               ))}
               {preview.addedFeeds.map((slug) => <li key={`new-${slug}`}>New feed: {slug}</li>)}
               {preview.updatedFeeds.map((slug) => <li key={`updated-${slug}`}>Update feed: {slug}</li>)}
+              {listeningSections.filter((section) => section.username !== null).map((section) => (
+                <li key={`listening-${section.username}`}>Listening for {section.username}: {describeCounts(section.counts) || 'nothing to import'}</li>
+              ))}
             </ul>
+            {legacyListening && <p className="mt-2 text-xs text-muted-foreground">This file has a single listening section, which imports into the first profile.</p>}
             <p className="mt-2 text-xs text-muted-foreground">Selected values merge into this instance and nothing else is removed. Credential values are never shown here.</p>
             {unknownSettings.length > 0 && <p className="mt-1 text-xs text-muted-foreground">Unknown settings skipped: {unknownSettings.join(', ')}</p>}
-            {skippedListening.length > 0 && (
-              <p className="mt-1 text-xs text-warning">
-                Listening entries skipped ({[
-                  skippedListeningProgress > 0 ? plural(skippedListeningProgress, 'position') : null,
-                  skippedListeningUpNext > 0 ? 'Up next' : null,
-                  skippedListeningStats > 0 ? plural(skippedListeningStats, 'statistics day') : null,
-                  skippedListeningItems > 0 ? plural(skippedListeningItems, 'shared item') : null,
-                  skippedListeningOther > 0 ? plural(skippedListeningOther, 'other field') : null,
-                ].filter(Boolean).join(', ')}): matching episodes were not found on this instance or were invalid.
+            {skippedListening.map((group) => (
+              <p key={`skipped-${group.username ?? ''}`} className="mt-1 text-xs text-warning">
+                Listening entries skipped{group.username !== null ? ` for ${group.username}` : ''} ({describeCounts(group.counts, true)}): matching episodes were not found on this instance or were invalid.
               </p>
-            )}
+            ))}
             {preview.warnings.map((item, idx) => <p key={`${idx}-${item}`} className="mt-1 text-xs text-warning">{item}</p>)}
             <DemoDisabled>
               <button

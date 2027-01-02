@@ -26,7 +26,8 @@ def seeded(app_client):
                       original_url='https://example.com/ep.mp3', title='Ep', status='processed')
     with app_client.session_transaction() as sess:
         sess['authenticated'] = True
-    return db, episode_id
+    yield db, episode_id
+    db.delete_podcast(SLUG)
 
 
 def _detail(client, episode_id):

@@ -20,7 +20,7 @@ import { badgeBase, tint } from '../components/badgeStyles';
 import DraftNumberInput, { parseOptionalNumber } from '../components/DraftNumberInput';
 import { btnBase, btnLg, btnPrimary, btnSecondary, btnGhost, touchTarget } from '../components/buttonStyles';
 import { focusRing, inputBase, selectBase, textareaBase, labelBase, fileInputBase } from '../components/fieldStyles';
-import { CREATE_PROCESSING_MODES, KEEP_CONTENT_DISABLED_NOTE, PROCESSING_MODE_LABELS } from './feeds/processingMode';
+import { CREATE_PROCESSING_MODES, KEEP_CONTENT_DISABLED_NOTE, PROCESSING_MODE_HINTS, PROCESSING_MODE_LABELS } from './feeds/processingMode';
 import { isLlmEnabled } from '../hooks/useLlmEnabled';
 import { IS_DEMO } from '../demo/flag';
 import { DemoExplainer } from '../components/DemoExplainer';
@@ -314,6 +314,11 @@ const YOUTUBE_TOKEN = /^((PL|UU|UULF|UUSH|UULV)[A-Za-z0-9_-]{10,}|UC[A-Za-z0-9_-
 const hasProtocol = (v: string) => /^https?:\/\//i.test(v);
 
 // Mirrors youtube.urls.parse acceptance.
+// No feed exists yet here, so the server's per-feed answer is unavailable; it rejects direct for a YouTube feed.
+function newFeedAllowsDirect(text: string): boolean {
+  return !isYouTubeInput(text);
+}
+
 function isYouTubeInput(text: string): boolean {
   const value = text.trim();
   if (hasProtocol(value) || YOUTUBE_HOSTS.some((host) => value.toLowerCase().startsWith(`${host}/`))) {
@@ -684,6 +689,7 @@ function AddFeed() {
 
   const handleInputChange = (value: string) => {
     setInputValue(value);
+    if (!newFeedAllowsDirect(value) && processingMode === 'direct') setProcessingMode('standard');
     mutation.reset();
     previewAbortRef.current?.abort();
     setYoutubePreview(null);
@@ -929,12 +935,17 @@ function AddFeed() {
                 value={processingMode}
                 onChange={(e) => setProcessingMode(e.target.value as ProcessingMode)}
                 className={`${selectBase} w-full`}
-                aria-describedby={llmOff ? 'processingMode-llm-disabled' : undefined}
+                aria-describedby={[processingMode === 'direct' && 'processingMode-direct-help', llmOff && 'processingMode-llm-disabled'].filter(Boolean).join(' ') || undefined}
               >
-                {CREATE_PROCESSING_MODES.map((m) => (
+                {CREATE_PROCESSING_MODES.filter((m) => m !== 'direct' || newFeedAllowsDirect(inputValue)).map((m) => (
                   <option key={m} value={m} disabled={m === 'keep_content' && llmOff}>{PROCESSING_MODE_LABELS[m]}</option>
                 ))}
               </select>
+              {processingMode === 'direct' && (
+                <p id="processingMode-direct-help" className="mt-1 text-sm text-muted-foreground">
+                  {PROCESSING_MODE_HINTS.direct.text}
+                </p>
+              )}
               {llmOff && (
                 <p id="processingMode-llm-disabled" className="mt-1 text-sm text-muted-foreground">
                   {KEEP_CONTENT_DISABLED_NOTE}

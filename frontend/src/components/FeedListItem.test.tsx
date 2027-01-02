@@ -67,3 +67,15 @@ describe('FeedListItem artwork link', () => {
     expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull();
   });
 });
+
+describe('FeedListItem followers', () => {
+  it.each([[0, 'No followers'], [1, '1 follower'], [4, '4 followers']])('shows %s as %s', (count, text) => {
+    renderItem(makeFeed({ followerCount: count }));
+    expect(screen.getByText(text)).toBeTruthy();
+  });
+
+  it('shows nothing when the count is absent', () => {
+    renderItem(makeFeed());
+    expect(screen.queryByText(/follower/)).toBeNull();
+  });
+});

@@ -147,20 +147,26 @@ def add_one_off():
     return _one_off_response(row, podcast, created=bool(inserted), feed_created=feed_created)
 
 
+def youtube_search_response(query: str, fail, *, detail: bool = True):
+    """The YouTube source search answer; `fail(message, status)` builds the error response, and detail=False keeps the lookup error's text out."""
+    db = get_database()
+    if not db.get_setting_bool('youtube_enabled', False):
+        return json_response({'enabled': False, 'results': []})
+    query = query.strip()
+    if not query:
+        return fail('Search query is required', 400)
+    try:
+        results = discovery.search_sources(db, query, discovery.SEARCH_LIMIT)
+    except (discovery.DiscoveryError, ytdlp.YtDlpNotInstalled) as exc:
+        return fail(f'Could not search YouTube: {exc}' if detail else 'Could not search YouTube', 502)
+    return json_response({'enabled': True, 'results': results})
+
+
 @api.route('/youtube/search', methods=['GET'])
 @limiter.limit('20 per minute')
 @log_request
 def search_youtube_sources():
-    if not get_database().get_setting_bool('youtube_enabled', False):
-        return json_response({'enabled': False, 'results': []})
-    query = (request.args.get('q') or '').strip()
-    if not query:
-        return error_response('Search query is required', 400)
-    try:
-        results = discovery.search_sources(get_database(), query, discovery.SEARCH_LIMIT)
-    except (discovery.DiscoveryError, ytdlp.YtDlpNotInstalled) as exc:
-        return error_response(f'Could not search YouTube: {exc}', 502)
-    return json_response({'enabled': True, 'results': results})
+    return youtube_search_response(request.args.get('q') or '', error_response)
 
 
 @api.route('/youtube/test-key', methods=['POST'])

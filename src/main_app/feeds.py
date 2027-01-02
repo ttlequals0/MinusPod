@@ -14,9 +14,11 @@ from config import (
     FEED_REFRESH_OUTAGE_MIN_FEEDS,
     FEED_REFRESH_OUTAGE_RETRY_BASE_SECONDS,
     FEED_REFRESH_OUTAGE_RETRY_JITTER_SECONDS,
+    PROCESSING_MODE_DIRECT,
     PROCESSING_MODE_PASSTHROUGH,
     episode_matches_feed_filters,
     resolve_adaptive_refresh,
+    is_direct_feed,
     resolve_feed_processing_mode,
     resolve_processing_summary_in_notes,
     resolve_review_links_in_notes,
@@ -35,8 +37,9 @@ import local_feed_builder
 import recents_feed
 from utils.feed_guid import compute_feed_guid
 from utils.paths import ONEOFFS_ARTWORK_PATH, RECENTS_ARTWORK_PATH
+from utils.podcasting_fields import channel_extras_json
 from utils.http import redact_exc_urls, safe_url_for_log
-from utils.source_guid import resolve_source_guid
+from utils.source_guid import device_feed_identity, listed_public_hosts, resolve_source_guid
 from utils.retry import calculate_backoff
 from utils.time import ISO_FORMAT, parse_iso_utc, utc_now_iso
 from utils.validation import is_http_url
@@ -387,7 +390,10 @@ def _refresh_source_guid(slug, prev, feed_url, meta, channel_elem):
         feed_url, permanent_url=meta.get('permanent_url'), moved_url=identity['moved_url'],
         declared=identity['declared_guid'], blocked=identity['blocked'], served_guid=served,
         generator=identity['generator'],
-        public_hosts=[sig for _, sigs in db.get_ad_scope_signatures('platforms') for sig in sigs])
+        public_hosts=listed_public_hosts(db))
+    if prev.get('device_added'):
+        # A feed a device added keeps the key of its own address, whatever guid or redirect it claims.
+        guid, status = device_feed_identity(feed_url, status)
     if (guid, status) == (prev.get('source_guid'), prev.get('source_guid_status')):
         return
     db.update_podcast(slug, source_guid=guid, source_guid_status=status)
@@ -557,11 +563,13 @@ def refresh_rss_feed(slug: str, feed_url: str, force: bool = False,
 def on_feed_mode_changed(slug, before_row, after_row):
     """Re-render what a feed's processing mode shows. Returns the refresh outcome, None when nothing changed.
 
-    Only a pass-through flip reaches served output (cover badge); the etag is cleared first so a failed refresh cannot 304.
+    Only a pass-through flip (cover badge) or a direct flip (enclosure links) reaches served output; the etag is
+    cleared first so a failed refresh cannot 304.
     """
-    def passthrough(row):
-        return resolve_feed_processing_mode(row) == PROCESSING_MODE_PASSTHROUGH
-    if passthrough(before_row) == passthrough(after_row):
+    def served_shape(row):
+        mode = resolve_feed_processing_mode(row)
+        return mode if mode in (PROCESSING_MODE_PASSTHROUGH, PROCESSING_MODE_DIRECT) else None
+    if served_shape(before_row) == served_shape(after_row):
         return None
     db.update_podcast_etag(slug, None, None)
     outcome = refresh_rss_feed(slug, (after_row or {}).get('source_url'), force=True)
@@ -796,6 +804,7 @@ def _refresh_rss_feed(slug: str, feed_url: str, force: bool, record_failure: boo
                 **podping_declaration_columns(
                     podping.get('uses_podping'), podping.get('hive_accounts')),
                 channel_metadata_at=utc_now_iso(),
+                channel_extras=channel_extras_json(channel_elem),
                 **_update_hint_columns(channel_elem),
             )
             db.update_podcast(slug, **update_kwargs)
@@ -1051,7 +1060,9 @@ def _render_and_save_served_rss(slug, feed_content, parsed_feed, podcast):
     -> hard fallback via the database mixin.
     """
     feed_cap = db.get_max_episodes_for_podcast(slug, podcast=podcast)
-    extra_episodes = db.get_processed_episodes_for_feed(podcast['id'])
+    direct = is_direct_feed(podcast)
+    # A direct feed lists the publisher's episodes only; processed audio left on disk is not served.
+    extra_episodes = [] if direct else db.get_processed_episodes_for_feed(podcast['id'])
     # Backfill the enclosure length for rows finalized before the
     # processed_size_bytes column existed; a one-time stat per episode.
     for ep in extra_episodes:
@@ -1059,7 +1070,7 @@ def _render_and_save_served_rss(slug, feed_content, parsed_feed, podcast):
 
     # When the resolved value is True, hide upstream entries that have not
     # finished processing so auto-downloading clients don't hit 503.
-    processed_only = db.is_only_expose_processed_for_podcast(slug, podcast=podcast)
+    processed_only = not direct and db.is_only_expose_processed_for_podcast(slug, podcast=podcast)
     review_links = resolve_review_links_in_notes(db, podcast)
     processed_ids = None
     review_link_ids = None
@@ -1074,7 +1085,7 @@ def _render_and_save_served_rss(slug, feed_content, parsed_feed, podcast):
             review_link_ids = statuses.keys() - awaiting_ids
 
     declared_sizes = None
-    if not processed_only:
+    if not processed_only and not direct:
         import streaming_jit
         sized_ids = {ep['episode_id'] for ep in extra_episodes if ep.get('processed_size_bytes')}
 
@@ -1126,8 +1137,12 @@ def _render_and_save_served_rss(slug, feed_content, parsed_feed, podcast):
                                           itunes_block=itunes_block,
                                           podcasting2_flags=details.flags,
                                           podcast_row=podcast,
-                                          declared_sizes=declared_sizes)
+                                          declared_sizes=declared_sizes,
+                                          direct=direct)
+    if modified_rss is feed_content:
+        raise ValueError('feed could not be rendered; the stored copy is kept')
     storage.save_rss(slug, modified_rss)
+    db.clear_unmarked_repair(slug)
 
 
 ONEOFFS_COVER_GATE = 'oneoffs_cover_replaced'
@@ -1187,6 +1202,9 @@ def rebuild_served_rss(slug, podcast=None):
             if not feed_content:
                 return False
             parsed_feed = rss_parser.parse_feed(feed_content, source=slug)
+            if not parsed_feed or (not parsed_feed.feed and not parsed_feed.entries
+                                   and getattr(parsed_feed, 'bozo', False)):
+                return False
             _build_and_save_served_rss(slug, feed_content, parsed_feed, podcast)
         return True
     except Exception as e:

@@ -1,7 +1,7 @@
 import { Link } from 'react-router';
 import { Feed } from '../api/types';
 import { DORMANT_TITLE, feedDisplayTitle, feedHasUpstream } from '../utils/feedTitle';
-import { formatDate } from '../utils/format';
+import { followerLabel, formatDate } from '../utils/format';
 import Artwork from './Artwork';
 import FeedArtworkLink from './FeedArtworkLink';
 import { feedArtworkSrc } from '../utils/artworkUrl';
@@ -22,6 +22,7 @@ interface FeedCardProps {
 }
 
 function FeedCard({ feed, onRefresh, onDelete, isRefreshing }: FeedCardProps) {
+  const followers = followerLabel(feed.followerCount);
   const artworkUrl = feedArtworkSrc(feed.slug, feed.artworkUrl);
   const hasUpstream = feedHasUpstream(feed);
   const total = feed.episodeCount;
@@ -53,6 +54,9 @@ function FeedCard({ feed, onRefresh, onDelete, isRefreshing }: FeedCardProps) {
           </div>
           <p className="text-sm text-muted-foreground mt-1">
             {feed.episodeCount} episodes
+            {followers && (
+              <span className="ml-2">{followers}</span>
+            )}
             {(feed.awaitingApprovalCount ?? 0) > 0 && (
               <span className="ml-2 text-warning">{feed.awaitingApprovalCount} awaiting approval</span>
             )}

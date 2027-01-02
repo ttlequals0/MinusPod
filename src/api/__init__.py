@@ -16,10 +16,12 @@ from config import normalize_model_key, LOCAL_UPLOAD_MAX_MB_DEFAULT
 from api.auth_state import (
     APP_PAIRING_ENDPOINTS, AUTH_HOOK_EXEMPT_ENDPOINTS, BEARER_LOCKED, SESSION_ONLY_ENDPOINTS,
     SETUP_NONE, SETUP_UNAVAILABLE,
-    active_lockout, bearer_lockout_key, note_missing_auth, password_is_set, record_attempt,
+    active_lockout, bearer_lockout_key, device_token_presented, note_missing_auth, password_is_set, record_attempt,
     resolve_auth, setup_decision, setup_lockout_key,
 )
 from api.csrf import validate as csrf_validate
+from database.client_requests import next_reset
+from database.settings import instance_zone
 from llm_client import LLMDisabledError
 from utils.validation import is_dangerous_slug, nullable_bool
 from utils.http import client_ip, redact_feed_credentials, redact_log_text
@@ -177,6 +179,9 @@ def check_auth():
 
     if _is_public_artwork_request(path, request.method):
         return None
+
+    if device_token_presented():
+        return error_response('Device tokens are not valid on this API', 401)
 
     state = resolve_auth()
     if state is None:
@@ -401,11 +406,21 @@ def retry_after_response(message, seconds, status, *, in_body=False, extra=None)
     return response
 
 
+def daily_limit_response(db, message='The daily request limit is reached', code='daily_request_limit'):
+    """429 for a profile at a daily limit: code, when the count resets, and Retry-After."""
+    reset = next_reset(instance_zone(db))
+    seconds = max(1, math.ceil(reset.timestamp() - time.time()))
+    return retry_after_response(
+        message, seconds, 429, in_body=True,
+        extra={'code': code, 'resetAt': int(reset.timestamp() * 1000), 'pollAfter': seconds})
+
+
 @api.errorhandler(RateLimitExceeded)
 def _handle_rate_limited(exc):
-    """The HTTPException 429 body plus when to retry, as a header and retryAfterSeconds."""
+    """The HTTPException 429 body plus when to retry, as a header and retryAfterSeconds; client routes add pollAfter."""
     seconds = limiter_retry_after_seconds(limiter.current_limits, time.time())
-    return retry_after_response(exc.description, seconds, 429, in_body=True)
+    extra = {'pollAfter': seconds} if request.blueprint == 'client' else None
+    return retry_after_response(exc.description, seconds, 429, in_body=True, extra=extra)
 
 
 API_PATH_PREFIX = '/api/'
@@ -529,23 +544,25 @@ def error_response(message, status=400, details=None):
     return json_response(data, status)
 
 
-def _resolve_original_audio(db, storage, slug, episode_id, self_heal=False, episode=None):
+def _resolve_original_audio(db, storage, slug, episode_id, self_heal=False, episode=None, fail=None):
     """Resolve an episode's retained original audio path.
 
     Returns ``(audio_path, None)`` or ``(None, error_response)`` when the episode is
     unknown, has no retained original, or the file is missing. With ``self_heal=True``
     a missing file also clears the stale ``original_file`` column; cue-template routes
     leave it off so a transiently unreadable file cannot permanently NULL the column.
+    ``fail(message)`` builds the 404 response in place of ``error_response``.
     """
+    fail = fail or (lambda message: error_response(message, 404))
     if episode is None:
         episode = db.get_episode(slug, episode_id)
     if not episode or not episode.get('original_file'):
-        return None, error_response('Original audio not retained for this episode', 404)
+        return None, fail('Original audio not retained for this episode')
     audio_path = storage.get_original_path(slug, episode_id)
     if not audio_path.exists():
         if self_heal:
             db.upsert_episode(slug, episode_id, original_file=None)
-        return None, error_response('Original audio file missing', 404)
+        return None, fail('Original audio file missing')
     return audio_path, None
 
 
@@ -668,4 +685,4 @@ def _enrich_models_with_pricing(models: list) -> None:
 # Import all sub-modules to trigger route registration. `status` is aliased so
 # the submodule name does not shadow the `status` parameter of json_response /
 # error_response defined above.
-from api import feeds, episodes, local_episodes, history, settings, system, config_transfer, patterns, pattern_cleanup, patterns_audio, sponsors, status as _status_routes, auth, search, podcast_search, stats, app_pairing, providers, cue_templates, cue_detections, detections, podping, failover, youtube, community_submit, community_network, setup, streaming, listening
+from api import feeds, episodes, local_episodes, history, settings, system, config_transfer, patterns, pattern_cleanup, patterns_audio, sponsors, status as _status_routes, auth, search, podcast_search, stats, app_pairing, providers, cue_templates, cue_detections, detections, podping, failover, youtube, community_submit, community_network, setup, streaming, profiles

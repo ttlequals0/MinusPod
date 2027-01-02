@@ -21,6 +21,17 @@ def episode_version_suffix(version: int | None) -> str:
     return f"-v{int(version)}" if version and int(version) > 0 else ""
 
 
+# Names the media version of an audio, transcript or chapters response.
+MEDIA_VERSION_HEADER = 'X-MinusPod-Media-Version'
+_VERSION_SUFFIX_RE = re.compile(r'-v(\d+)\.mp3$')
+
+
+def version_of_audio_path(path: Path | str) -> int:
+    """The media version a versioned episode file name carries; 0 for the plain name."""
+    match = _VERSION_SUFFIX_RE.search(Path(path).name)
+    return int(match.group(1)) if match else 0
+
+
 def episode_filename(episode_id: str, version: int | None = None,
                       extension: str = ".mp3") -> str:
     """Return the bare filename: ``{episode_id}[-v{N}]{extension}``."""
@@ -50,6 +61,13 @@ def published_episode_version(episode: dict | None) -> int | None:
     return version
 
 
+def media_version(episode: dict | None) -> int | None:
+    """The version of the episode's published cut as stored, or None without one."""
+    if not episode or not episode.get('processed_file'):
+        return None
+    return episode.get('processed_version') or 0
+
+
 def episode_public_url(base_url: str, slug: str, episode_id: str,
                         version: int | None = None,
                         extension: str = ".mp3",
@@ -59,6 +77,19 @@ def episode_public_url(base_url: str, slug: str, episode_id: str,
     ``key`` is the global feed auth key; when set it is appended as ``?key=``.
     """
     url = f"{base_url}/episodes/{slug}/{episode_filename(episode_id, version, extension)}"
+    return f"{url}?key={key}" if key else url
+
+
+_FILE_LINK_PATHS = {
+    'transcript': '/episodes/{slug}/{episode_id}.vtt',
+    'chapters': '/episodes/{slug}/{episode_id}/chapters.json',
+    'original': '/api/v1/client/feeds/{slug}/episodes/{episode_id}/original.mp3',
+}
+
+
+def file_link(base_url: str, slug: str, episode_id: str, kind: str, key: str | None = None) -> str:
+    """The URL of an episode's transcript, chapters or retained original, with `?key=` when a key is given."""
+    url = base_url + _FILE_LINK_PATHS[kind].format(slug=slug, episode_id=episode_id)
     return f"{url}?key={key}" if key else url
 
 

@@ -7,7 +7,7 @@ from config import (
     AUTO_PROCESS_MAX_AGE_HOURS_BOUNDS, AUTO_PROCESS_MAX_AGE_HOURS_DEFAULT,
     FEED_ADD_BACKFILL_COUNT_BOUNDS, FEED_ADD_BACKFILL_COUNT_DEFAULT,
     DEFER_SERVICE_LLM, LANE_LIGHT, LANE_STREAM, QUEUE_ORDERS, REPROCESS_MODE_RECUT,
-    resolve_dormant_feed_days,
+    is_direct_feed, resolve_dormant_feed_days,
 )
 from database.episodes import EPISODE_FRESH_START_SET_SQL, HAS_TRANSCRIPT_SQL, normalize_published_at
 from database.error_text import redact_error
@@ -19,6 +19,7 @@ logger = logging.getLogger(__name__)
 
 AUTO_PROCESS_DISABLED = 'disabled'
 AUTO_PROCESS_DORMANT = 'dormant'
+AUTO_PROCESS_DIRECT = 'direct'
 
 # Priority boosts (#625) on top of the feed's queue_priority (10 high / 0 normal /
 # -10 low) at enqueue. Fallback defaults: stored queue_*_boost settings override them.
@@ -170,14 +171,14 @@ class QueueMixin:
         return self.auto_process_block(slug, podcast) is None
 
     def auto_process_block(self, slug: str, podcast: dict | None = None) -> str | None:
-        """Why auto-process is off for this podcast: 'disabled' or 'dormant', None when it runs.
-
-        podcast: an already-fetched row, avoiding a second get_podcast_row query."""
+        """Why auto-process is off for this podcast ('direct', 'disabled', 'dormant'), None when it runs; pass the fetched row to skip a query."""
         global_enabled = self.is_auto_process_enabled()
         if podcast is None:
             podcast = self.get_podcast_row(slug)
         if not podcast:
             return None if global_enabled else AUTO_PROCESS_DISABLED
+        if is_direct_feed(podcast):
+            return AUTO_PROCESS_DIRECT
         override = podcast.get('auto_process_override')
         if override == 'true':
             return None
@@ -225,6 +226,8 @@ class QueueMixin:
         if not podcast:
             logger.error(f"Cannot queue episode: podcast not found: {slug}")
             return None
+        if is_direct_feed(podcast):
+            return None
 
         try:
             cursor = conn.execute(
@@ -251,6 +254,8 @@ class QueueMixin:
         podcast = podcast or self.get_podcast_row(slug)
         if not podcast:
             logger.error(f"Cannot queue episodes: podcast not found: {slug}")
+            return set()
+        if is_direct_feed(podcast):
             return set()
 
         inserted = set()
@@ -295,6 +300,8 @@ class QueueMixin:
         podcast = self.get_podcast_row(slug)
         if not podcast:
             logger.error(f"Cannot upsert episode for processing: podcast not found: {slug}")
+            return None
+        if is_direct_feed(podcast):
             return None
 
         podcast_id = podcast['id']

@@ -15,9 +15,10 @@ from database.podcasts import RECENTS_MEMBER_FEED_TYPES, is_oneoffs_feed
 # Shared with the stats mixin so both agree on what counts as processed.
 from database.stats import _PROCESSED_EPISODE_EXISTS_SQL
 from utils.constants import EpisodeStatus
+from utils.publisher_data import clean_url
 from utils.sql import chunked
 from utils.text import is_timezone_drift, normalize_title_for_match
-from utils.time import ISO_FORMAT, now_ms, parse_iso_utc, utc_now, utc_now_iso
+from utils.time import ISO_FORMAT, now_ms, parse_applied_cuts, parse_iso_utc, utc_now, utc_now_iso
 from utils.youtube_fields import MIDNIGHT_ONLY, PLACEHOLDER_TITLES
 
 logger = logging.getLogger(__name__)
@@ -38,14 +39,6 @@ _UPSERT_CONTENT_HEALS = ("excluded.content_encoded IS NULL AND "
 _ERROR_KEYS = frozenset({'error_message', 'chapters_regen_error', 'detection_degraded'})
 _DETAIL_ERROR_JSON = frozenset({'dai_differential_json', 'upstream_transcript_json'})
 
-
-def parse_applied_cuts(raw) -> list[dict] | None:
-    """Decode applied_cuts_json; None for NULL, invalid JSON or a non-list."""
-    try:
-        parsed = json.loads(raw) if raw else None
-    except (TypeError, ValueError):
-        return None
-    return parsed if isinstance(parsed, list) else None
 
 # True when any transcript form is stored; {a} is the episode_details alias.
 HAS_TRANSCRIPT_SQL = (
@@ -109,6 +102,8 @@ _REQUEUE_PENDING_SET_SQL = (
     "reprocess_mode = ?, reprocess_requested_at = ?, reprocess_source = NULL, "
     "updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
 )
+# The retry of a failed episode: the same requeue, keeping the retry count and the rate-limit stamp.
+_RETRY_PENDING_SET_SQL = _REQUEUE_PENDING_SET_SQL.replace(f"{EPISODE_FRESH_START_SET_SQL}, ", "")
 
 # A regen stamp older than this belongs to a worker that died mid-run.
 CHAPTERS_REGEN_STALE_SECONDS = 900
@@ -343,7 +338,7 @@ class EpisodeMixin:
         """Get episode by slug and episode_id."""
         conn = self.get_connection()
         cursor = conn.execute(
-            f"""SELECT e.*, p.slug, p.title AS podcast_title,
+            f"""SELECT e.*, p.slug, p.title AS podcast_title, p.direct_enabled AS feed_direct_enabled,
                       -- Fixed-width ISO stamps compare as strings; NULL yields NULL.
                       (e.chapters_regen_started_at > ?) AS chapters_regen_active,
                       {_PROCESSED_EPISODE_EXISTS_SQL} AS has_been_processed,
@@ -603,6 +598,14 @@ class EpisodeMixin:
             (slug, episode_id)
         )
         row = cursor.fetchone()
+        return dict(row) if row else None
+
+    def get_episode_cut_state(self, slug: str, episode_id: str) -> dict | None:
+        """The columns that say which cut of an episode a listener could play: podcast id, file, version, approval hold."""
+        row = self.get_connection().execute(
+            """SELECT e.podcast_id, e.processed_file, e.processed_version, e.approval_pending_at
+               FROM episodes e JOIN podcasts p ON e.podcast_id = p.id
+               WHERE p.slug = ? AND e.episode_id = ?""", (slug, episode_id)).fetchone()
         return dict(row) if row else None
 
     def get_episode_stream_state(self, slug: str, episode_id: str) -> dict | None:
@@ -908,6 +911,8 @@ class EpisodeMixin:
                   else assets[key] for key in keys]
         present = [key in assets for key in keys]
         conn = self.get_connection()
+        if 'applied_cuts' in assets:
+            self.listening_backfill_original_positions(conn, [identifier])
         conn.execute(
             """INSERT INTO episode_details
                (episode_id, final_segments_json, chapters_json, applied_cuts_json,
@@ -966,6 +971,7 @@ class EpisodeMixin:
             return
 
         cuts_json = json.dumps([_serialize_applied_cut(c) for c in cuts])
+        self.listening_backfill_original_positions(conn, [db_episode_id])
         conn.execute(
             """INSERT INTO episode_details (episode_id, applied_cuts_json)
                VALUES (?, ?)
@@ -993,6 +999,7 @@ class EpisodeMixin:
             return
 
         cuts_json = json.dumps([_serialize_applied_cut(c) for c in cuts])
+        self.listening_backfill_original_positions(conn, [db_episode_id])
         conn.execute(
             """INSERT INTO episode_details (episode_id, chapters_json, applied_cuts_json)
                VALUES (?, ?, ?)
@@ -1196,6 +1203,16 @@ class EpisodeMixin:
         ).fetchone()
         return row['created_at'] if row else None
 
+    def _discard_episode_details(self, conn, db_ids: list[int], *, keep_transcript: bool) -> None:
+        """Store the listening positions the cut maps give, then drop the details (all of them, or the ad data only)."""
+        marks = ','.join('?' for _ in db_ids)
+        self.listening_backfill_original_positions(conn, db_ids)
+        if keep_transcript:
+            conn.execute(f"UPDATE episode_details {AD_DATA_NULL_SET_SQL} WHERE episode_id IN ({marks})", db_ids)  # noqa: S608
+        else:
+            conn.execute(f"DELETE FROM episode_details WHERE episode_id IN ({marks})", db_ids)  # noqa: S608
+        conn.execute(f"UPDATE episodes SET pending_review_count = 0 WHERE id IN ({marks})", db_ids)  # noqa: S608
+
     def clear_episode_details(self, slug: str, episode_id: str,
                               *, commit: bool = True):
         """Clear transcript and ad markers for an episode."""
@@ -1205,14 +1222,7 @@ class EpisodeMixin:
         if not db_episode_id:
             return
 
-        conn.execute(
-            "DELETE FROM episode_details WHERE episode_id = ?",
-            (db_episode_id,)
-        )
-        conn.execute(
-            "UPDATE episodes SET pending_review_count = 0 WHERE id = ?",
-            (db_episode_id,)
-        )
+        self._discard_episode_details(conn, [db_episode_id], keep_transcript=False)
         if commit:
             conn.commit()
         logger.debug(f"[{slug}:{episode_id}] Cleared episode details from database")
@@ -1232,16 +1242,7 @@ class EpisodeMixin:
         if not db_episode_id:
             return
 
-        conn.execute(
-            f"""UPDATE episode_details
-               {AD_DATA_NULL_SET_SQL}
-               WHERE episode_id = ?""",
-            (db_episode_id,)
-        )
-        conn.execute(
-            "UPDATE episodes SET pending_review_count = 0 WHERE id = ?",
-            (db_episode_id,)
-        )
+        self._discard_episode_details(conn, [db_episode_id], keep_transcript=True)
         conn.commit()
         logger.debug(
             f"[{slug}:{episode_id}] Cleared ad-detection data "
@@ -1690,15 +1691,7 @@ class EpisodeMixin:
             return
         db_ids = [ep['id'] for ep in episodes]
         conn = self.get_connection()
-        placeholders = ','.join('?' for _ in db_ids)
-        conn.execute(
-            f"DELETE FROM episode_details WHERE episode_id IN ({placeholders})",  # noqa: S608
-            db_ids
-        )
-        conn.execute(
-            f"UPDATE episodes SET pending_review_count = 0 WHERE id IN ({placeholders})",  # noqa: S608
-            db_ids
-        )
+        self._discard_episode_details(conn, db_ids, keep_transcript=False)
         conn.commit()
 
     def batch_clear_episode_ad_data(self, slug: str, episode_ids: list[str]) -> None:
@@ -1713,17 +1706,7 @@ class EpisodeMixin:
             return
         db_ids = [ep['id'] for ep in episodes]
         conn = self.get_connection()
-        placeholders = ','.join('?' for _ in db_ids)
-        conn.execute(
-            f"""UPDATE episode_details
-                {AD_DATA_NULL_SET_SQL}
-                WHERE episode_id IN ({placeholders})""",
-            db_ids
-        )
-        conn.execute(
-            f"UPDATE episodes SET pending_review_count = 0 WHERE id IN ({placeholders})",  # noqa: S608
-            db_ids
-        )
+        self._discard_episode_details(conn, db_ids, keep_transcript=True)
         conn.commit()
 
     def mark_episode_fetched(self, slug: str, episode_id: str) -> bool:
@@ -2010,8 +1993,8 @@ class EpisodeMixin:
                     itunes_explicit, item_extras, published_at, rss_duration,
                     upstream_chapters_url, upstream_transcript_url,
                     upstream_transcript_type, youtube_video_id, yt_metadata_at,
-                    content_encoded, itunes_summary, author, status)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'discovered')
+                    content_encoded, itunes_summary, author, item_link, status)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'discovered')
                    ON CONFLICT(podcast_id, episode_id) DO UPDATE SET
                     episode_number = COALESCE(excluded.episode_number, episodes.episode_number),
                     episode_type = COALESCE(excluded.episode_type, episodes.episode_type),
@@ -2034,7 +2017,8 @@ class EpisodeMixin:
                         WHEN {_UPSERT_CONTENT_HEALS} THEN NULL
                         ELSE episodes.content_encoded END,
                     itunes_summary = CASE WHEN COALESCE(episodes.itunes_summary, '') = '' THEN excluded.itunes_summary ELSE episodes.itunes_summary END,
-                    author = COALESCE(episodes.author, excluded.author)
+                    author = COALESCE(episodes.author, excluded.author),
+                    item_link = COALESCE(excluded.item_link, episodes.item_link)
                    WHERE episodes.episode_number IS NOT COALESCE(episodes.episode_number, excluded.episode_number)
                       OR episodes.episode_type IS NOT COALESCE(excluded.episode_type, episodes.episode_type)
                       OR episodes.season_number IS NOT COALESCE(excluded.season_number, episodes.season_number)
@@ -2054,7 +2038,8 @@ class EpisodeMixin:
                       OR (COALESCE(episodes.content_encoded, '') = '' AND excluded.content_encoded IS NOT NULL)
                       OR ({_UPSERT_CONTENT_HEALS})
                       OR (COALESCE(episodes.itunes_summary, '') = '' AND excluded.itunes_summary IS NOT NULL)
-                      OR (episodes.author IS NULL AND excluded.author IS NOT NULL)""",  # noqa: S608
+                      OR (episodes.author IS NULL AND excluded.author IS NOT NULL)
+                      OR episodes.item_link IS NOT COALESCE(excluded.item_link, episodes.item_link)""",  # noqa: S608
                 (
                     podcast_id,
                     ep['id'],
@@ -2079,6 +2064,7 @@ class EpisodeMixin:
                     ep.get('content_encoded') or None,
                     ep.get('itunes_summary') or None,
                     ep.get('author') or None,
+                    clean_url(ep.get('item_link')),
                 )
             )
             if ep['id'] not in existing_by_id:
@@ -2117,8 +2103,9 @@ class EpisodeMixin:
     def batch_set_episodes_pending(self, slug: str, episode_ids: list[str],
                                     reprocess_mode: str = None,
                                     reprocess_requested_at: str = None,
-                                    extra_columns: dict | None = None) -> int:
-        """Set multiple episodes pending in one query; ``extra_columns`` are written alongside."""
+                                    extra_columns: dict | None = None,
+                                    keep_retry_state: bool = False) -> int:
+        """Set episodes pending in one query; ``keep_retry_state`` leaves the retry count and rate-limit stamp of a retried failure."""
         if not episode_ids:
             return 0
         conn = self.get_connection()
@@ -2131,7 +2118,7 @@ class EpisodeMixin:
         params = [reprocess_mode, reprocess_requested_at, *extra.values(),
                   podcast['id']] + list(episode_ids)
         cursor = conn.execute(
-            f"""UPDATE episodes SET {_REQUEUE_PENDING_SET_SQL}{extra_sql}
+            f"""UPDATE episodes SET {_RETRY_PENDING_SET_SQL if keep_retry_state else _REQUEUE_PENDING_SET_SQL}{extra_sql}
             WHERE podcast_id = ? AND episode_id IN ({placeholders})""",  # noqa: S608
             params
         )
@@ -2218,7 +2205,10 @@ class EpisodeMixin:
             if keep_original:
                 for episode_id in ids_to_reset:
                     freed_bytes += storage.remove_chapter_images(slug, episode_id)
-            self.batch_reset_episodes_to_discovered(slug, ids_to_reset)
+            self.batch_reset_episodes_to_discovered(slug, ids_to_reset, commit=False)
+            self.record_audio_removed(
+                slug, [i for i in ids_to_reset if episodes_by_id[i].get('processed_file')], conn=conn)
+            conn.commit()
 
         freed_mb = freed_bytes / (1024 * 1024)
         return len(ids_to_reset), freed_mb
@@ -2359,19 +2349,24 @@ class EpisodeMixin:
             params
         )
         live = conn.execute(
-            "SELECT podcast_id, episode_id, changed_at FROM listening_progress "  # noqa: S608
+            "SELECT profile_id, podcast_id, episode_id, changed_at FROM listening_progress "  # noqa: S608
             f"WHERE deleted = 0 AND podcast_id = ? AND episode_id IN ({placeholders})", params).fetchall()
         now = now_ms()
-        self.listening_apply_many(conn, [
-            {'podcast_id': r['podcast_id'], 'episode_id': r['episode_id'], 'device_id': SERVER_DEVICE,
-             'changed_at': max(now, r['changed_at'] + 1), 'deleted': True} for r in live])
-        removed_up_next = conn.execute(
+        for profile_id in sorted({r['profile_id'] for r in live}):
+            self.listening_apply_many(conn, [
+                {'podcast_id': r['podcast_id'], 'episode_id': r['episode_id'], 'device_id': SERVER_DEVICE,
+                 'changed_at': max(now, r['changed_at'] + 1), 'deleted': True}
+                for r in live if r['profile_id'] == profile_id], profile_id=profile_id)
+        touched = [r[0] for r in conn.execute(
+            "SELECT DISTINCT profile_id FROM listening_up_next "  # noqa: S608
+            f"WHERE podcast_id = ? AND episode_id IN ({placeholders})", params)]
+        conn.execute(
             f"DELETE FROM listening_up_next WHERE podcast_id = ? AND episode_id IN ({placeholders})",  # noqa: S608
             params
-        ).rowcount
-        if removed_up_next > 0:
-            at = max(now_ms(), self.listening_up_next_state(conn)['changedAt'] + 1)
-            self._listening_set_up_next_state(conn, at, SERVER_DEVICE)
+        )
+        for profile_id in touched:
+            at = max(now_ms(), self.listening_up_next_state(conn, profile_id=profile_id)['changedAt'] + 1)
+            self._listening_set_up_next_state(conn, at, SERVER_DEVICE, profile_id=profile_id)
         delete_matches_for_episodes(conn, slug, episode_ids)
         self.detach_pattern_cuts(conn, slug, episode_ids)
         cursor = conn.execute(

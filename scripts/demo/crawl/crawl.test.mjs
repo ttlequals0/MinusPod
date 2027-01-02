@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { expandRoutes, dismissDialogs, isCrawlError, maskRoute, CLOSED } from './crawl.mjs';
+import { expandRoutes, dismissDialogs, isCrawlError, maskRoute, CLOSED, TABS } from './crawl.mjs';
 
 const routes = { static: ['/'], perFeed: ['/feeds/{slug}'], perEpisode: ['/feeds/{slug}/episodes/{id}'], episodesPerFeed: 1 };
 
@@ -94,4 +94,9 @@ test('dismissDialogs does not record a dialog that never closes', async () => {
 test('maskRoute hides the feed slug and episode id', () => {
   assert.equal(maskRoute('/feeds/a-show/episodes/abc123?section=ads'), '/feeds/*/episodes/*?section=ads');
   assert.equal(maskRoute('/stats'), '/stats');
+});
+
+test('the tab locator reaches the Settings category buttons', () => {
+  assert.ok(TABS.includes('role=tab'));
+  assert.ok(TABS.includes('Settings categories'));
 });

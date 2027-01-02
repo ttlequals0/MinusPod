@@ -30,14 +30,16 @@ _EMPTIED = (
     'processing_runs', 'upload_reservations', 'auto_process_queue',
     'provider_spend_reservations', 'cue_candidate_scans', 'cue_threshold_scans',
     'cue_cross_episode_scans', 'cue_window_optimize_scans', 'auth_failures', 'api_tokens',
-    'search_index_changes', 'search_index', 'text_patterns',
+    'profiles', 'device_tokens', 'pairing_codes', 'client_processing_requests', 'client_events',
+    'profile_follows', 'client_feed_additions', 'search_index_changes', 'search_index', 'text_patterns',
     '_orphaned_audio_fingerprints', 'episode_feed_details', 'episode_snap_stats',
     'episode_detection_markers',
     'audio_fingerprint_matches', 'deferred_upgrade_steps', 'community_pattern_snapshots', 'community_outbox',
     'gpodder_pushed', 'abs_podcasts', 'abs_pushed', 'abs_pending_trims', 'pattern_cut_log', 'community_activity',
     'community_sponsors', 'listening_progress', 'listening_up_next',
     'listening_up_next_state', 'listening_statistics', 'listening_items',
-    'listening_totals', 'stream_listeners', 'stream_runs',
+    'listening_totals', 'listening_sessions', 'listening_session_parts', 'listening_rollups',
+    'listening_rolled_ids', 'listening_wraps', 'stream_listeners', 'stream_runs',
 )
 
 # Dropped before export; startup recreates them.
@@ -47,7 +49,7 @@ DROPPED_TABLE_PREFIXES = ('search_index',)
 _DROP = {
     'podcasts': (
         'download_user_agent_override', 'feed_user_agent_override',
-        'detection_notes', 'chapter_notes', 'last_refresh_error', 'backfill_pending',
+        'detection_notes', 'chapter_notes', 'last_refresh_error', 'backfill_pending', 'device_added',
     ),
     'episodes': ('error_message', 'sb_last_error', 'quality_notes', 'chapters_regen_error'),
     'processing_history': ('error_message', 'log_file'),
@@ -55,6 +57,7 @@ _DROP = {
     'llm_call_usage': ('rate_snapshot',),
     'systemone_call_diagnostics': ('diagnostics_json',),
     'pattern_cleanup_runs': ('error',),
+    'episode_downloads': ('device_id',),
     'audio_fingerprints': (
         'source_podcast_slug', 'source_episode_id', 'source_start', 'source_end',
     ),
@@ -130,6 +133,9 @@ PODCAST_REF: dict[str, tuple[str, str]] = {
     'processing_runs': ('podcast_id', 'id'),
     'upload_reservations': ('podcast_id', 'id'),
     'listening_progress': ('podcast_id', 'id'),
+    'client_processing_requests': ('podcast_id', 'id'),
+    'client_events': ('podcast_id', 'id'),
+    'profile_follows': ('podcast_id', 'id'),
     'listening_up_next': ('podcast_id', 'id'),
     'feed_subscriber_keys': ('podcast_id', 'id'),
     'episode_downloads': ('podcast_id', 'id'),
@@ -311,6 +317,16 @@ DEMO_SETTINGS_ALLOW: frozenset[str] = frozenset(
 DEMO_SETTINGS_EXCLUDE: frozenset[str] = RUN_STATE_SETTINGS | frozenset({
     # Browser UI preferences belong to the operator's browsers; the demo UI keeps its own in localStorage
     'ui_preferences',
+    # Client identity and limits: the demo has no paired devices
+    'client_server_name', 'client_max_profiles', 'client_max_devices_per_profile',
+    'client_pairing_code_minutes', 'client_pairing_max_attempts', 'client_addresses',
+    'client_sessions_per_profile', 'client_items_per_profile', 'client_item_bytes_per_profile',
+    'client_statistics_rows_per_profile', 'client_event_retention_days', 'client_latest_per_request',
+    'client_requests_per_day', 'client_new_feeds_per_day', 'client_retention_protect_days', 'client_device_can_add_show',
+    'client_retention_protect_in_use', 'client_feedback_mode', 'client_poke_allowed_hosts',
+    'client_poke_access_tokens',
+    # The demo serves its own files: no media address and no key switch
+    'media_base_url', 'media_send_feed_keys', 'media_keys_origin',
     # Pattern server consent, schedule and sync state
     'community_server_url', 'community_sync_frequency', 'community_sync_slot', 'community_consent',
     'community_instance_id',

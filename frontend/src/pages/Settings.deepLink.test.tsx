@@ -1,6 +1,7 @@
 /** Settings page deep links and category counts, with the real sections. */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from '../context/ThemeContext';
 import Settings from './Settings';
@@ -123,6 +124,14 @@ vi.mock('../api/apiTokens', async (importOriginal) => ({
   ]),
 }));
 
+const mockClientSettings = vi.fn().mockResolvedValue(null);
+const mockListProfiles = vi.fn().mockResolvedValue([]);
+vi.mock('../api/clientAdmin', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../api/clientAdmin')>(),
+  getClientSettings: (...a: unknown[]) => mockClientSettings(...a),
+  listProfiles: (...a: unknown[]) => mockListProfiles(...a),
+}));
+
 vi.mock('../api/podping', () => ({
   podpingNodesQueryKey: ['podping', 'nodes'],
   getPodpingNodes: vi.fn().mockResolvedValue({ nodes: [], defaults: [] }),
@@ -209,6 +218,7 @@ function renderSettings(client = makeClient()) {
 
 beforeEach(() => {
   localStorage.removeItem('settings-section-failover');
+  for (const k of ['profiles', 'server', 'limits', 'episodes-in-use']) localStorage.removeItem(`settings-section-device-${k}`);
   localStorage.setItem('settings-section-prompts', 'true');
   localStorage.setItem('settings-section-ad-reviewer', 'true');
   vi.clearAllMocks();
@@ -240,14 +250,19 @@ describe('Settings deep links', () => {
     ['pattern-cleanup-section', 'detection'],
     ['llm-provider', 'ai'],
     ['api-tokens', 'data'],
+    ['device-management', 'device'],
+    ['device-profiles', 'device'],
+    ['device-server', 'device'],
+    ['device-limits', 'device'],
+    ['device-episodes-in-use', 'device'],
   ])('#%s activates the %s category', async (anchor, category) => {
     nav.hash = `#${anchor}`;
     const { container } = renderSettings();
     await waitFor(() => expect(panel(container, category).className).not.toContain('hidden'));
-    for (const other of ['general', 'ai', 'detection', 'output', 'data'].filter((c) => c !== category)) {
+    for (const other of ['general', 'ai', 'detection', 'output', 'data', 'device'].filter((c) => c !== category)) {
       expect(panel(container, other).className).toContain('hidden');
     }
-    const target = document.getElementById(anchor) as HTMLElement;
+    const target = document.getElementById(anchor === 'device-management' ? 'device-profiles' : anchor) as HTMLElement;
     expect(panel(container, category).contains(target)).toBe(true);
     await waitFor(() => expect(Element.prototype.scrollIntoView).toHaveBeenCalled());
   });
@@ -285,7 +300,7 @@ describe('Settings category counts', () => {
   it('equal the section cards rendered in each panel', async () => {
     const { container } = renderSettings();
     await screen.findByRole('heading', { name: 'Global defaults' });
-    const labels = { general: 'General', ai: 'AI and transcription', detection: 'Detection', output: 'Output', data: 'Data and security' };
+    const labels = { general: 'General', ai: 'AI and transcription', detection: 'Detection', output: 'Output', data: 'Data and security', device: 'Device management' };
     let total = 0;
     for (const [id, label] of Object.entries(labels)) {
       const cards = Array.from(panel(container, id).querySelectorAll('[data-search-key]'))
@@ -294,5 +309,72 @@ describe('Settings category counts', () => {
       expect(screen.getAllByRole('button', { name: new RegExp(`^${label} \\(${cards}\\)`) }).length).toBeGreaterThan(0);
     }
     expect(total).toBeGreaterThan(0);
+  });
+});
+
+describe('Settings Device management category', () => {
+  it('lists six categories with Device management after Data and security', async () => {
+    renderSettings();
+    await screen.findByRole('heading', { name: 'Global defaults' });
+    const names = within(screen.getAllByRole('navigation', { name: 'Settings categories' })[0])
+      .getAllByRole('button').map((b) => b.textContent);
+    expect(names).toHaveLength(6);
+    expect(names[4]).toMatch(/^Data and security/);
+    expect(names[5]).toBe('Device management (4)');
+  });
+
+  it('holds the four sections, and Data and security no longer has one', async () => {
+    const { container } = renderSettings();
+    await screen.findByRole('heading', { name: 'Global defaults' });
+    for (const id of ['device-profiles', 'device-server', 'device-limits', 'device-episodes-in-use']) {
+      expect(panel(container, 'device').querySelector(`#${id}`)).not.toBeNull();
+    }
+    expect(panel(container, 'data').querySelector('[id^="device-"]')).toBeNull();
+  });
+
+  it('closed sections make no request', async () => {
+    renderSettings();
+    await screen.findByRole('heading', { name: 'Global defaults' });
+    expect(mockClientSettings).not.toHaveBeenCalled();
+    expect(mockListProfiles).not.toHaveBeenCalled();
+  });
+
+  it('open sections that read the same endpoint share one request', async () => {
+    for (const k of ['profiles', 'server', 'limits', 'episodes-in-use']) localStorage.setItem(`settings-section-device-${k}`, 'true');
+    renderSettings();
+    await waitFor(() => expect(mockClientSettings).toHaveBeenCalled());
+    await waitFor(() => expect(mockListProfiles).toHaveBeenCalled());
+    await screen.findByText('Each profile is one listener. A device pairs to a profile with a code.');
+    expect(mockClientSettings).toHaveBeenCalledTimes(1);
+    expect(mockListProfiles).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens only the targeted section and fetches for it', async () => {
+    nav.hash = '#device-limits';
+    renderSettings();
+    await waitFor(() => expect(mockClientSettings).toHaveBeenCalled());
+    expect(mockListProfiles).not.toHaveBeenCalled();
+    expect(document.querySelector('#device-profiles [aria-expanded="true"]')).toBeNull();
+  });
+
+  it('the old link opens the category and its first section', async () => {
+    nav.hash = '#device-management';
+    renderSettings();
+    await waitFor(() => expect(mockListProfiles).toHaveBeenCalled());
+    expect(document.querySelector('#device-profiles [aria-expanded="true"]')).not.toBeNull();
+  });
+
+  it.each([
+    ['Profiles', 'device-profiles'],
+    ['Episodes in use', 'device-episodes-in-use'],
+    ['Limits', 'device-limits'],
+  ])('search for "%s" switches to the category and shows the section', async (term, id) => {
+    const user = userEvent.setup();
+    const { container } = renderSettings();
+    await screen.findByRole('heading', { name: 'Global defaults' });
+    expect(panel(container, 'device').className).toContain('hidden');
+    await user.type(screen.getByRole('textbox', { name: 'Search settings' }), term);
+    expect(panel(container, 'device').className).not.toContain('hidden');
+    expect(document.getElementById(id)!.className).not.toContain('hidden');
   });
 });

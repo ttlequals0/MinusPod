@@ -46,6 +46,7 @@ from config import (
     PROCESSING_MODE_STANDARD,
     PROCESSING_MODE_CUE_ONLY,
     PROCESSING_MODE_COLUMN_UPDATES,
+    PROCESSING_MODE_DIRECT,
     CUE_ONLY_SAFETY_VALUES,
     LOW_AD_YIELD_ACTIONS,
     EPISODE_LOGS_VALUES,
@@ -73,7 +74,7 @@ from utils.paths import RECENTS_ARTWORK_PATH
 from utils.text import truncate
 from api.episodes.core import _episode_base_json
 from api.episodes.common import _job_state
-from database.podcasts import (EPISODE_STATUSES, display_dai_platform, BUILTIN_FEED_SLUGS, MAX_NETWORK_ID_CHARS, RECENTS_SLUG, PodcastMixin, normalize_network_id, has_upstream, has_upstream_audio, is_local_feed,
+from database.podcasts import (EPISODE_STATUSES, display_dai_platform, BUILTIN_FEED_SLUGS, MAX_NETWORK_ID_CHARS, RECENTS_SLUG, PodcastMixin, normalize_network_id, direct_mode_allowed, has_upstream, has_upstream_audio, is_local_feed,
                                is_oneoffs_feed, is_recents_feed, oneoffs_title_prefix_enabled,
                                owns_episode_rows, bulk_delete_removes_episodes, is_youtube_feed, recents_cutoff)
 import local_feed_builder
@@ -182,6 +183,7 @@ def _normalize_feed_user_agent_override(value):
 
 
 _TITLE_OVERRIDE_MAX = 500
+FOLLOWERS_NONE = 'none'  # the one ?followers= value: feeds nobody follows
 _DESCRIPTION_OVERRIDE_MAX = 10000
 # C0 control characters that XML 1.0 forbids even when escaped (everything
 # below 0x20 except tab/LF/CR), plus DEL. Left in a title they make the served
@@ -269,7 +271,7 @@ def _validate_source_url(value, podcast=None):
         return None, 'sourceUrl must be a non-empty string'
     try:
         reject_url_whitespace(url)
-        validate_feed_source_url(url)
+        validate_feed_source_url(url, podcast)
     except SSRFError as e:
         log_ssrf_failure(logger, 'update_feed', e, url)
         return None, ssrf_reject_text(e, 'feed URL')
@@ -310,6 +312,9 @@ def _normalize_processing_mode(value):
         return dict(PROCESSING_MODE_COLUMN_UPDATES[value]), None
     return None, (f"processingMode must be one of: "
                   f"{', '.join(sorted(PROCESSING_MODE_COLUMN_UPDATES))}")
+
+
+_DIRECT_SUBSCRIBED_ONLY = 'processingMode direct is only for subscribed feeds with an upstream RSS'
 
 
 def _normalize_create_processing_mode(value):
@@ -630,6 +635,7 @@ _NULLABLE_BOOL_FIELDS = [
     ('vadGapCutSpeechlessOverride', 'vad_gap_cut_speechless_override'),
     ('streamJitOverride',          'stream_jit_override'),
     ('streamFollowupOverride',     'stream_followup_override'),
+    ('mediaAddressOverride',       'media_address_override'),
     ('silenceSnapEnabled',       'silence_snap_enabled'),
     ('transitionSnapEnabled',    'transition_snap_enabled'),
     ('spliceVetoEnabled',        'splice_veto_enabled'),
@@ -1026,6 +1032,7 @@ def _podcast_base_json(podcast, feed_url, db, feed_auth_key, global_actions=None
         'segmentOverrideActions': _deserialize_json_map(
             podcast.get('segment_override_actions')),
         'processingMode': resolve_feed_processing_mode(podcast),
+        'directModeAllowed': direct_mode_allowed(podcast),
         'cueOnlySafety': podcast.get('cue_only_safety'),
         **_cue_override_fields(podcast),
         'sourceUrl': podcast['source_url'],
@@ -1271,12 +1278,21 @@ def list_feeds():
     if sort_dir not in _FEEDS_SORT_DIRS:
         return error_response("sortDir must be 'asc' or 'desc'", 400)
 
+    followers = request.args.get('followers')
+    if followers not in (None, FOLLOWERS_NONE):
+        return error_response("followers must be 'none'", 400)
+
+    def whole_list():
+        podcasts = db.get_all_podcasts()
+        if followers:
+            unfollowed = db.get_unfollowed_podcast_ids()
+            podcasts = [p for p in podcasts if p['id'] in unfollowed]
+        return _sort_podcasts(podcasts, sort_by, sort_dir) if sort_by else podcasts
+
     limit_param = request.args.get('limit', type=int)
     page_param = request.args.get('page', type=int)
     if limit_param is None and page_param is None:
-        podcasts = db.get_all_podcasts()
-        if sort_by:
-            podcasts = _sort_podcasts(podcasts, sort_by, sort_dir)
+        podcasts = whole_list()
         total = len(podcasts)
         limit = total
         page = 1
@@ -1284,14 +1300,15 @@ def list_feeds():
         limit = min(max(1, limit_param or _FEEDS_DEFAULT_LIMIT), _FEEDS_MAX_LIMIT)
         page = max(1, page_param or 1)
         offset = (page - 1) * limit
-        if sort_by:
-            # The paged query orders by created_at only, so an explicit sort
+        if sort_by or followers:
+            # The paged query orders by created_at only, so an explicit sort or a filter
             # is applied to the full list and the page taken from that.
-            ordered = _sort_podcasts(db.get_all_podcasts(), sort_by, sort_dir)
+            ordered = whole_list()
             total = len(ordered)
             podcasts = ordered[offset:offset + limit]
         else:
             podcasts, total = db.get_podcasts_page(limit, offset)
+    follower_counts = db.get_follower_counts([p['id'] for p in podcasts])
 
     feed_auth_key = get_feed_auth_key(db)
     podping = _podping_context(db)
@@ -1320,6 +1337,7 @@ def list_feeds():
             **_podcast_base_json(podcast, feed_url, db, feed_auth_key, global_actions=global_actions),
             **_podcast_listing_fields(podcast, podping, dormant_days),
             'lastEpisodeDate': podcast.get('last_episode_date'),
+            'followerCount': follower_counts[podcast['id']],
         }
         if include_latest:
             feed_json['latestEpisodes'] = [
@@ -1525,6 +1543,8 @@ def _add_youtube_feed(data, db):
         mode_updates, err = _normalize_create_processing_mode(data['processingMode'])
         if err:
             return error_response(err, 400)
+        if data['processingMode'] == PROCESSING_MODE_DIRECT:
+            return error_response(_DIRECT_SUBSCRIBED_ONLY, 400)
     try:
         feed_auth_key = get_feed_auth_key(db)
         feed_url = _public_feed_url(slug, feed_auth_key)
@@ -1696,7 +1716,8 @@ def add_feed():
             ('audioNormalizeOverride', 'audio_normalize_override'),
             ('vadGapCutSpeechlessOverride', 'vad_gap_cut_speechless_override'),
             ('streamJitOverride', 'stream_jit_override'),
-            ('streamFollowupOverride', 'stream_followup_override')):
+            ('streamFollowupOverride', 'stream_followup_override'),
+            ('mediaAddressOverride', 'media_address_override')):
         if json_key in data:
             value, error = _normalize_cue_bool_override(data[json_key], json_key)
             if error:
@@ -2064,6 +2085,7 @@ def get_feed(slug):
     return json_response({
         **_podcast_base_json(podcast, feed_url, db, feed_auth_key),
         **_podcast_listing_fields(podcast, _podping_context_for_feed(db)),
+        'followerCount': db.get_follower_counts([podcast['id']])[podcast['id']],
         'description': podcast.get('description'),
         'daiLikely': dai_likely,
         'refreshState': _refresh_state_fields(podcast),
@@ -2339,6 +2361,8 @@ def update_feed(slug):
             ok, why = _cue_only_templates_ok(db, podcast)
             if not ok:
                 return error_response(why, 400)
+        if data['processingMode'] == PROCESSING_MODE_DIRECT and not direct_mode_allowed(podcast):
+            return error_response(_DIRECT_SUBSCRIBED_ONLY, 400)
         updates.update(mode_updates)
 
     if 'cueOnlySafety' in data:
@@ -2580,10 +2604,12 @@ def update_feed(slug):
         if is_youtube_feed(podcast):
             return error_response('sourceUrl is fixed for YouTube feeds', 400)
         new_url, url_err = _validate_source_url(
-            data['sourceUrl'], podcast={**podcast, **updates})
+            data['sourceUrl'], podcast={**podcast, **updates, 'device_added': 0})
         if url_err:
             return error_response(url_err, 400)
+        # An administrator who sets the address takes the feed over from the device that added it.
         updates['source_url'] = new_url
+        updates['device_added'] = 0
 
     if not updates:
         return error_response('No valid fields to update', 400)
@@ -3164,7 +3190,10 @@ def rerender_segments(slug):
     if not podcast:
         return error_response('Feed not found', 404)
 
-    from api.episodes.runs import _check_recut_preconditions, _queue_recut
+    from api.episodes.runs import _check_recut_preconditions, _queue_recut, direct_feed_refusal
+
+    if (refusal := direct_feed_refusal(podcast)) is not None:
+        return refusal
 
     # get_episodes defaults to a 50-row page; a feed's processed backlog can
     # exceed that, so ask for effectively "all" (storage.py uses the same

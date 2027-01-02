@@ -14,7 +14,7 @@ from cancel import STOP_EXCEPTIONS
 
 from utils.audio import get_audio_duration
 from utils.time import (
-    adjust_timestamp, merge_cut_spans, span_inside_any_cut,
+    adjust_timestamp, span_inside_any_cut, unadjust_timestamp,
 )
 
 from description_chapters import TO_END, chapter_trim_spans
@@ -53,28 +53,6 @@ from main_app.pipeline.shared import (db, storage)
 audio_logger = logging.getLogger('podcast.audio')
 
 
-def _unadjust_timestamp(processed_time, cuts, replacement_duration=0.0):
-    """Inverse of utils.time.adjust_timestamp: map a processed-timeline time to the original.
-
-    Values are seconds; cuts are in original-episode coordinates. A timestamp
-    inside a replacement beep has no original content and maps to the cut's
-    start. A span's own 'replacement_duration' (utils.time.merge_cut_spans) wins
-    over the `replacement_duration` argument, the fallback for legacy persisted
-    cuts without it."""
-    removed = 0.0
-    replaced = 0.0
-    for start, end, _n_spans, total_replacement in merge_cut_spans(
-            cuts, default_replacement=replacement_duration):
-        beep_block_start = start - removed + replaced
-        if processed_time < beep_block_start:
-            break
-        if processed_time < beep_block_start + total_replacement:
-            return start
-        removed += end - start
-        replaced += total_replacement
-    return processed_time + removed - replaced
-
-
 def _remap_chapters_for_recut(chapters, previous_cuts, new_cuts,
                                replacement_duration, original_duration,
                                new_duration):
@@ -91,7 +69,7 @@ def _remap_chapters_for_recut(chapters, previous_cuts, new_cuts,
     sliver. Titles, urls and other keys carry through untouched."""
     ordered = sorted(chapters, key=lambda ch: float(ch.get('startTime', 0)))
     orig_starts = [
-        _unadjust_timestamp(float(ch.get('startTime', 0)), previous_cuts,
+        unadjust_timestamp(float(ch.get('startTime', 0)), previous_cuts,
                             replacement_duration)
         for ch in ordered
     ]
@@ -149,9 +127,9 @@ def _queue_chapter_trim(slug, episode_id, chapters, podcast_row, all_cuts,
         spans = []
         for start_p, end_p, title in chapter_trim_spans(
                 chapters, pattern, mode, processed_duration, skip_starts):
-            start = _unadjust_timestamp(start_p, all_cuts or [], replacement_duration)
+            start = unadjust_timestamp(start_p, all_cuts or [], replacement_duration)
             end = (original_duration if end_p >= processed_duration
-                   else _unadjust_timestamp(end_p, all_cuts or [], replacement_duration))
+                   else unadjust_timestamp(end_p, all_cuts or [], replacement_duration))
             spans.append((start, end, title))
     tol = CHAPTER_TRIM_COVER_TOLERANCE
     uncovered = [

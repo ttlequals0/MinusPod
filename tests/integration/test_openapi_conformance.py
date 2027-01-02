@@ -49,7 +49,7 @@ def seeded_rows():
         listening_sync.sync(db, listening_sync.validate_request({
             'deviceId': 'conformance', 'clientTime': 1, 'progress': [{
                 'slug': SLUG, 'episodeId': EPISODE_ID, 'positionSeconds': 5.0, 'played': False, 'changedAt': 1}],
-            'upNext': {'changedAt': 1, 'items': [{'slug': SLUG, 'episodeId': EPISODE_ID}]}}), 1)
+            'upNext': {'changedAt': 1, 'items': [{'slug': SLUG, 'episodeId': EPISODE_ID}]}}), 1, profile_id=1)
         _SEEDED['pattern_id'] = db.create_ad_pattern(
             scope='podcast', podcast_id=SLUG, text_template='Acme read for the conformance test ' * 3)
         db.create_audio_fingerprint(_SEEDED['pattern_id'], b'AQAA', 6.0, source_podcast_slug=SLUG,
@@ -75,6 +75,10 @@ def seeded(app_client, seeded_rows):
 
 
 GET_ROUTES = [
+    ('/profiles', ''),
+    ('/profiles/{profileId}/devices', ''),
+    ('/settings/client', ''),
+    ('/settings/media-address', ''),
     ('/auth/status', ''),
     ('/auth/tokens', ''),
     ('/feeds', ''),
@@ -118,8 +122,6 @@ GET_ROUTES = [
     ('/stats/episode-costs/runs', 'slug={slug}&episodeId={episode_id}'),
     ('/stats/ledger-filter-options', ''),
     ('/patterns', ''),
-    ('/listening/up-next', ''),
-    ('/feeds/{slug}/episodes/{episode_id}/listening', ''),
     ('/patterns/corrections/unresolved', ''),
     ('/patterns/stats', ''),
     ('/patterns/health', ''),
@@ -195,7 +197,9 @@ GET_ROUTES = [
 
 
 def _fill(template):
-    return template.format(slug=SLUG, episode_id=EPISODE_ID, pattern_id=_SEEDED.get('pattern_id'))
+    from api import get_database
+    return template.format(slug=SLUG, episode_id=EPISODE_ID, pattern_id=_SEEDED.get('pattern_id'),
+                           profileId=get_database().list_profiles()[0]['id'])
 
 
 def _spec_paths_with_json_200(method, prefix=''):
@@ -211,8 +215,17 @@ def _spec_paths_with_json_200(method, prefix=''):
     return paths
 
 
-# Routes with their own conformance tests below (they need a generated original)
-OWN_TESTS = {'/feeds/{slug}/episodes/{episode_id}/peaks', '/streaming/streams'}
+# Routes with their own conformance tests (a generated original, or a device token)
+OWN_TESTS = {
+    '/feeds/{slug}/episodes/{episode_id}/peaks', '/streaming/streams',
+    '/client/ping', '/client/me', '/client/me/devices', '/client/capabilities', '/client/listening/up-next', '/client/events',
+    '/client/feeds/{slug}/episodes', '/client/feeds/{slug}/episodes/{episode_id}/playback',
+    '/client/library', '/client/feeds/{slug}', '/client/library/latest',
+    '/client/podcast-search', '/client/podcast-search/top', '/client/youtube/search', '/client/people/episodes', '/client/search',
+    '/client/feeds/{slug}/episodes/{episode_id}/share', '/client/me/export',
+    '/client/listening/stats', '/client/listening/stats/summary', '/client/listening/history',
+    '/client/listening/wrap/{year}', '/client/listening/insights',
+}
 
 UNCOVERED = {
     '/feeds/{slug}/episodes/{episode_id}/runs/{run_number}/log': 'needs a recorded processing run',
@@ -373,13 +386,6 @@ def test_served_spec_carries_running_version(seeded):
 
 
 MUTATIONS = [
-    ('post', '/listening/sync',
-     {'deviceId': 'conformance-2', 'clientTime': 5, 'since': 0,
-      'progress': [{'slug': SLUG, 'episodeId': EPISODE_ID, 'positionSeconds': 9.5, 'durationSeconds': 60.0,
-                    'played': True, 'processedVersion': 0, 'changedAt': 5},
-                   {'slug': SLUG, 'episodeId': 'ffffffffffff', 'positionSeconds': 1.0, 'played': False,
-                    'changedAt': 5}],
-      'upNext': {'changedAt': 5, 'items': [{'slug': SLUG, 'episodeId': EPISODE_ID}]}}),
     ('post', '/youtube/one-offs', {'url': 'https://youtu.be/aaaaaaaaaaa'}),
     ('put', '/settings/processing-schedule',
      {'enabled': True, 'start': '22:00', 'end': '06:00', 'days': ['mon', 'fri']}),
@@ -398,7 +404,7 @@ MUTATIONS = [
 
 # GET carries read-only fields (enabled, nextSyncAt) that PUT refuses; its PUT is covered in test_community_sync_settings_routes.
 # GET wraps the keys in `preferences`; PUT takes them bare (test_ui_preferences_api).
-ECHO_EXCLUDED = {'/settings/community-sync', '/settings/preferences'}
+ECHO_EXCLUDED = {'/settings/community-sync', '/settings/preferences', '/settings/media-address'}
 
 ECHO_PUTS = [p for p in _spec_paths_with_json_200('get', '/settings')
              if p not in ECHO_EXCLUDED and p in _spec_paths_with_json_200('put', '/settings')]
@@ -483,21 +489,23 @@ def test_delete_pattern_audio_matches_spec(seeded):
     db.delete_ad_pattern(pid)
 
 
-def test_delete_listening_matches_spec(seeded):
+def test_delete_profile_listening_matches_spec(seeded):
     from api import get_database
     client, headers = seeded
     db = get_database()
     db.create_podcast('conformance-listening', 'https://example.com/listening.xml', title='Listening')
     try:
         db.upsert_episode('conformance-listening', EPISODE_ID, title='Episode')
+        profile_id = db.first_profile_id()
         listening_sync.sync(db, listening_sync.validate_request({
             'deviceId': 'conformance', 'clientTime': 1, 'progress': [{
                 'slug': 'conformance-listening', 'episodeId': EPISODE_ID, 'positionSeconds': 5.0,
-                'played': False, 'changedAt': 1}]}), 1)
-        assert_response_conforms('delete', '/listening', client.delete(
-            '/api/v1/listening?slug=conformance-listening', headers=headers))
-        assert_response_conforms('delete', '/listening', client.delete(
-            '/api/v1/listening?slug=missing-feed', headers=headers), status=404)
+                'played': False, 'changedAt': 1}]}), 1, profile_id=profile_id)
+        template = '/profiles/{profileId}/listening'
+        resp = client.delete(f'/api/v1/profiles/{profile_id}/listening', headers=headers)
+        assert resp.status_code == 204 and not resp.data
+        assert_response_conforms('delete', template, client.delete(
+            '/api/v1/profiles/999999/listening', headers=headers), status=404)
     finally:
         db.delete_podcast('conformance-listening')
 
@@ -507,6 +515,12 @@ def test_put_echoing_current_settings_matches_spec(seeded, template):
     client, headers = seeded
     current = client.get(f'/api/v1{template}', headers=headers).get_json()
     assert_response_conforms('put', template, client.put(f'/api/v1{template}', json=current, headers=headers))
+
+
+def test_put_media_address_matches_spec(seeded):
+    client, headers = seeded
+    assert_response_conforms('put', '/settings/media-address', client.put(
+        '/api/v1/settings/media-address', json={'mediaAddress': None, 'sendFeedKeys': False}, headers=headers))
 
 
 @pytest.mark.parametrize('value', ['oldest_first', 'newest_first', 'queued', None])

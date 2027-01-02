@@ -4,9 +4,9 @@ Export global settings and feed configuration as JSON for import into the same o
 
 The JSON export includes configured provider and SMTP credentials, webhook secrets, the global feed-auth key, and private feed source URLs. Protect the file like a password store.
 
-Listening data synced by playback apps is included. If the file would exceed 10 MiB, the export omits shared items, then statistics if it is still too large. It lists them under `omitted` and omits `libraryId`, so the apps resend their data to the server that imports the file.
+Listening data synced by playback apps is included per profile, in a `listening` section that holds one entry for each username. Importing a 2.x export, which has a single listening section, adds that data to the first profile. If the file would exceed 10 MiB, the export omits shared items, then statistics if it is still too large. It lists them under `omitted` and omits `libraryId`, so the apps resend their data to the server that imports the file.
 
-Not included: the administrator sign-in password, subscriber keys, encryption salt, runtime state, and media assets. The AdSieve choice, instance ID, server state, and schedule slot belong to the instance and are not exported. So are the [Culvert](culvert.md) settings: the on/off switch, the relay server, the address values, and any pending secret rotation. An import never enables Culvert or moves an address between installs. Files that a setting may reference, such as locally stored media, are not copied.
+Not included: the administrator sign-in password, subscriber keys, encryption salt, runtime state, and media assets. The AdSieve choice, instance ID, server state, and schedule slot belong to the instance and are not exported. Neither are the [Culvert](culvert.md) settings: the on/off switch, the relay server, the address values, and any pending secret rotation. An import never enables Culvert or moves an address between installs. Files that a setting may reference, such as locally stored media, are not copied. The [media address](security-and-storage.md#media-address-and-feed-keys), the switch that sends it feed keys, and the origin that the switch was enabled for belong to this instance's delivery layer. An export omits them, and an import never sets them. A feed's `mediaAddressOverride` is exported and imported with the feed. The secret of a device feed key is never exported.
 
 Import re-encrypts provider and SMTP credentials with the destination installation's encryption key. An unreadable source credential or unavailable destination encryption prevents import.
 
@@ -19,9 +19,9 @@ Import offers three scopes: global settings and feeds, global settings only, or 
 
 gPodder sync and Audiobookshelf sync are always disabled, and a warning is shown if the file had one enabled. If the imported gPodder server or username differs from the destination and the file contains no password, the saved gPodder password is removed with a warning. The same applies to the Audiobookshelf server and API key. Audiobookshelf's per-feed exclude switch is part of each feed's configuration.
 
-An import that moves a provider, Whisper, System One, or SMTP server, or the AdSieve server, to a different host (scheme, host name, or port; a path-only change does not count) without a new key for it removes the saved key and returns a warning. The preview marks each such setting with `clearsCredential: true`, and the UI shows "stored key will be cleared". For the AdSieve server, the saved instance ID is removed, and contribute consent drops to receive only.
+An import can move a provider, Whisper, System One, or SMTP server, or the AdSieve server, to a different host. Without a new key for it, the import removes the saved key and returns a warning. A host differs in scheme, host name, or port; a path-only change does not count. The preview marks each such setting with `clearsCredential: true`, and the UI shows "stored key will be cleared". For the AdSieve server, the saved instance ID is removed, and contribute consent drops to receive only.
 
-A key that comes from an environment variable cannot be removed. When such a key would follow the move (`OPENAI_API_KEY`, `OLLAMA_API_KEY`, `SYSTEMONE_API_KEY`, or `WHISPER_API_KEY`) and the file does not supply its own, the server setting is left as it was, and a warning is shown. The preview marks it with `blockedByEnvCredential: true`. A server that comes from an environment variable is compared as it is in use, so an import of the same host changes nothing.
+A key that comes from an environment variable cannot be removed. When such a key would follow the move (`OPENAI_API_KEY`, `OLLAMA_API_KEY`, `SYSTEMONE_API_KEY`, or `WHISPER_API_KEY`) and the file does not supply its own, the server setting is left as it was. A warning is shown. The preview marks it with `blockedByEnvCredential: true`. A server that comes from an environment variable is compared as it is in use, so an import of the same host changes nothing.
 
 The file format is versioned independently of the MinusPod application version. Newer unsupported file formats are rejected. Unknown setting names are shown in the preview and skipped, including the retired `community_sync_cron`.
 
@@ -47,6 +47,14 @@ System One tuning profiles are imported as partial field updates.
 - Fields for the System One reviewer tuning removed in 2.103.1 are accepted in older exports and ignored.
 
 See [System One](system-one.md#independent-tuning-profiles).
+
+Each feed exports its processing mode flags, including `direct_enabled` for [Direct mode](workflows.md#processing-modes), and `device_added`, the marker of a feed that a paired device added. Follows are not exported.
+
+- Import sets `direct_enabled` like the other mode flags. Only a subscribed feed can be direct, and any other feed type stops the import.
+- A feed with `device_added` set is created with the marker, so it retains the public-only fetch rules. See [Feeds that a paired device adds](security-and-storage.md#feeds-that-a-paired-device-adds).
+- An export without `device_added`, including a file from 2.x, imports as a feed that an administrator added.
+- An import never removes the marker from a feed that has it. An administrator lifts it by changing the feed's source address.
+- A feed that an import adds is followed by the first profile, as a feed added in the web UI is.
 
 YouTube feeds export with feed type `youtube`. Their feed settings are `youtube_source_kind`, `youtube_source_id`, and `youtube_include_shorts`, along with the overrides `yt_process_delay_minutes_override`, `yt_probe_attempts_override`, `yt_probe_interval_minutes_override`, `yt_llm_fallback_override`, `yt_ceiling_llm_fallback_override`, `yt_llm_on_top_override`, `yt_captions_override`, `yt_hide_private_override`, and `yt_transcribe_override`.
 

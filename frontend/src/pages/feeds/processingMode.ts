@@ -27,6 +27,11 @@ export const PROCESSING_MODE_HINTS: Record<ProcessingMode, { text: string; warni
       + 'keep their original audio until you reprocess them.',
     warning: true,
   },
+  direct: {
+    text: 'The server lists this feed\'s episodes and processes nothing. Podcast apps play the '
+      + 'publisher\'s own audio, so no ads are cut.',
+    warning: true,
+  },
   cue_only: {
     text: 'Cuts come only from this feed\'s ad-break start and end cue templates: no '
       + 'model call, no verification pass, and no LLM redetection. Needs one enabled '
@@ -40,13 +45,31 @@ export const PROCESSING_MODE_LABELS: Record<ProcessingMode, string> = {
   keep_content: 'Keep content only (experimental)',
   skip_detection: 'Skip ad detection (transcripts and chapters only)',
   passthrough: 'Pass-through (serve upstream audio untouched)',
+  direct: 'Direct (list episodes, serve publisher audio)',
   cue_only: 'Cue-only (cut from audio cue templates, no LLM) (experimental)',
 };
 
-export const PROCESSING_MODE_ORDER: ProcessingMode[] = ['standard', 'keep_content', 'skip_detection', 'passthrough', 'cue_only'];
+export const PROCESSING_MODE_ORDER: ProcessingMode[] = ['standard', 'keep_content', 'skip_detection', 'passthrough', 'direct', 'cue_only'];
 
 // cue_only needs cue templates, which a feed only has after creation.
 export const CREATE_PROCESSING_MODES = PROCESSING_MODE_ORDER.filter((m) => m !== 'cue_only');
+
+// What the UI may offer for a feed. A direct feed is never processed, so the server
+// answers 409 to every processing action; directModeAllowed comes from the server.
+export function feedCapabilities(
+  feed?: { processingMode?: ProcessingMode; directModeAllowed?: boolean } | null,
+) {
+  const direct = feed?.processingMode === 'direct';
+  return {
+    canProcess: !direct,
+    canPickDirect: feed?.directModeAllowed === true,
+    blockedReason: direct ? DIRECT_ACTION_TOOLTIP : null,
+    isPassthrough: feed?.processingMode === 'passthrough',
+  };
+}
+
+export const DIRECT_FEED_NOTE = 'This feed is in direct mode, so its episodes are not processed.';
+export const DIRECT_ACTION_TOOLTIP = 'Not available: this feed is in direct mode.';
 
 const KEEP_CONTENT_NONE_NOTE = 'Keep content runs as Standard while the LLM provider is set to None.';
 const STANDARD_NONE_TEXT = 'Cuts ads found by text patterns, audio fingerprints and SponsorBlock marks. Cues and cross-fetch only assist.';

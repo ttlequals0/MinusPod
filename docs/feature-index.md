@@ -112,6 +112,7 @@
 | Skip ad detection | Creates transcripts and chapters without cutting ads | [Skip ad detection](how-it-works.md#skip-ad-detection) |
 | Cue-only mode | Cuts from cue pairs and learned patterns with no LLM call | [Cue-only mode](how-it-works.md#cue-only-mode) |
 | Pass-through mode | Relays episodes with no transcription or ad removal | [Pass-through mode](configuration.md#pass-through-mode) |
+| Direct mode | Lists a feed's episodes and leaves the audio with the publisher | [Processing modes](workflows.md#processing-modes) |
 | Publisher transcript and chapters | Reuses the publisher's transcript and chapters on a Skip ad detection feed | [Global feed defaults](configuration.md#global-feed-defaults) |
 | Reprocess modes | Reruns detection with patterns, LLM only, from the saved transcript, or as a recut | [Reprocessing](configuration.md#reprocessing) |
 | Bulk episode actions | Processes, reprocesses, re-detects, deletes, or sets pass-through on up to 500 episodes | [Bulk actions](web-interface.md#bulk-actions) |

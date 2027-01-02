@@ -7,6 +7,7 @@ import logging
 from contextlib import contextmanager
 from pathlib import Path
 
+from database import write_generation
 from database.schema import SchemaMixin
 from database.podcasts import PodcastMixin
 from database.episodes import EpisodeMixin
@@ -22,6 +23,14 @@ from database.cue_detections import CueDetectionMixin
 from database.queue import QueueMixin
 from database.search import SearchMixin
 from database.api_tokens import ApiTokenMixin
+from database.profiles import ProfileMixin
+from database.follows import FollowMixin
+from database.library import LibraryMixin
+from database.client_discovery import ClientDiscoveryMixin
+from database.client_requests import ClientRequestMixin
+from database.client_events import ClientEventMixin
+from database.device_tokens import DeviceTokenMixin
+from database.pairing_codes import PairingCodeMixin
 from database.auth_lockout import AuthLockoutMixin
 from database.podping_hosts import PodpingHostMixin
 from database.feed_subscribers import FeedSubscriberMixin
@@ -39,6 +48,9 @@ from database.community_sponsors import CommunitySponsorMixin
 from database.audiobookshelf import AudiobookshelfMixin
 from database.gpodder import GpodderMixin
 from database.listening import ListeningMixin
+from database.listening_sessions import ListeningSessionMixin
+from database.listening_stats import ListeningStatsMixin
+from database.playback import PlaybackMixin
 from database.patterns import SYNC_GUARD_DROP_SQL, SYNC_GUARD_SQL
 from database.pattern_cleanup import PatternCleanupMixin
 from database.sponsor_cleanup import SponsorCleanupMixin
@@ -98,6 +110,7 @@ class TracedConnection(sqlite3.Connection):
 
     def _traced(self, run, sql, *args):
         was_in_tx = self.in_transaction
+        changes = self.total_changes
         started = time.monotonic()
         try:
             return run(sql, *args)
@@ -108,6 +121,8 @@ class TracedConnection(sqlite3.Connection):
                 super().rollback()
             raise
         finally:
+            if self.total_changes != changes and not self.in_transaction:
+                write_generation.bump()  # autocommitted write
             self._note_statement(sql, started, was_in_tx)
 
     def commit(self):
@@ -120,6 +135,7 @@ class TracedConnection(sqlite3.Connection):
             _record_sqlite_metric('failedCommits')
             raise
         else:
+            write_generation.bump()
             _record_sqlite_metric('commit', (time.monotonic() - started) * 1000)
             self._note_transaction_end('commit', tx_started, tx_opener)
 
@@ -498,10 +514,10 @@ class Database(SchemaMixin, PodcastMixin, EpisodeMixin, SettingsMixin,
                PatternMixin, SponsorMixin, StatsMixin, MaintenanceMixin,
                FingerprintMixin, FingerprintMatchMixin, CueTemplateMixin,
                CueDetectionMixin, QueueMixin, SearchMixin, AuthLockoutMixin, PodpingHostMixin,
-               FeedSubscriberMixin, ApiTokenMixin, ProviderAdmissionMixin,
+               FeedSubscriberMixin, ApiTokenMixin, ProfileMixin, FollowMixin, LibraryMixin, ClientDiscoveryMixin, DeviceTokenMixin, PairingCodeMixin, ProviderAdmissionMixin,
                UploadReservationMixin, FailoverEventsMixin, PatternCleanupMixin, SponsorCleanupMixin,
                DownloadHistoryMixin, YouTubeMixin, AdScopeMixin, CommunitySnapshotMixin,
-               CommunityOutboxMixin, CommunityStatsMixin, CommunitySponsorMixin, GpodderMixin, ListeningMixin, AudiobookshelfMixin, SponsorBlockStatsMixin,
+               CommunityOutboxMixin, CommunityStatsMixin, CommunitySponsorMixin, GpodderMixin, ListeningMixin, ListeningSessionMixin, ListeningStatsMixin, PlaybackMixin, ClientRequestMixin, ClientEventMixin, AudiobookshelfMixin, SponsorBlockStatsMixin,
                StreamListenerMixin, StreamRunMixin):
     """SQLite database manager with thread-safe connections."""
 

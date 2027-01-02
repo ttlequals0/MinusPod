@@ -25,12 +25,13 @@ from config import (
     resolve_episode_log_retention_days, resolve_processing_mode, resolve_refresh_floor_seconds,
     resolve_skip_transcription, episode_matches_feed_filters,
 )
-from database.queue import AUTO_PROCESS_DORMANT, PENDING_QUEUE_LIMIT
+from database.client_settings import client_limit
+from database.queue import AUTO_PROCESS_DIRECT, AUTO_PROCESS_DORMANT, PENDING_QUEUE_LIMIT
 from database.search import FULL_REBUILD_SETTING
 from db_backup_service import backup_in_progress
 from processing_schedule import is_schedule_closed
 from utils.constants import CANCELED_ERROR_MESSAGE, EpisodeStatus
-from utils.time import parse_iso_utc
+from utils.time import now_ms, parse_iso_utc
 from transcriber import local as transcriber_local
 from transcriber.settings import active_whisper_settings
 from whisper_pool import get_pool
@@ -336,6 +337,27 @@ def run_cleanup():
     except Exception as e:
         refresh_logger.error(f"Auth failure cleanup failed: {e}")
 
+    # Client data past the change feed retention; it is read each run so a changed setting applies.
+    try:
+        days = client_limit(db, 'eventRetentionDays')
+    except Exception as e:
+        refresh_logger.error(f"Client data cleanup could not read its retention: {e}")
+    else:
+        # The events purge records its horizon for resync.
+        for noun, cleanup, purge in (
+            ('listening deletion marker', 'listening marker cleanup', lambda: db.listening_purge_markers(now_ms(), days)),
+            ('processing request record', 'processing request cleanup', lambda: db.purge_client_requests(days)),
+            ('new feed count', 'new feed count cleanup', db.purge_new_feed_additions),
+            ('change feed event', 'change feed cleanup', lambda: db.purge_client_events(days)),
+        ):
+            try:
+                removed = purge()
+                if removed:
+                    refresh_logger.info(f"Cleanup: removed {removed} {noun}(s)")
+            except Exception as e:
+                refresh_logger.error(f"{cleanup.capitalize()} failed: {e}")
+                db.clear_leaked_transaction(refresh_logger, cleanup)
+
     # Download history: drop rows past retention (geo lookup runs on the 5-minute tick).
     if time.time() - _DOWNLOAD_STATE['last_prune'] > DOWNLOAD_PRUNE_INTERVAL_SECONDS:
         try:
@@ -522,6 +544,15 @@ def _run_claimed_episode(queued: dict, running: set, lane: str) -> ClaimResult:
             episode_row = db.get_episode(slug, episode_id)
         feed_filtered = episode_matches_feed_filters(
             {**(episode_row or {}), 'title': title, 'description': description}, podcast)
+
+        # A direct feed processes nothing, whoever asked; its audio stays with the publisher.
+        if auto_block == AUTO_PROCESS_DIRECT:
+            db.close_claimed_queue_row(queue_id, 'completed', 'skipped: direct feed')
+            stale = db.get_episode(slug, episode_id)
+            if stale and stale.get('status') == EpisodeStatus.PENDING:
+                db.upsert_episode(slug, episode_id, status=EpisodeStatus.DISCOVERED.value)
+            refresh_logger.info(f"[{slug}:{episode_id}] Skipped - direct feed")
+            return 'skipped'
 
         # An explicit user reprocess bypasses both gates below; only
         # fetched when a gate would otherwise skip this claim.

@@ -329,6 +329,15 @@ def test_log_redaction_covers_token_and_bearer_shapes():
     assert jwt not in redact_log_text(f'Authorization: Bearer {jwt}')
 
 
+def test_log_redaction_covers_device_tokens_and_feed_keys():
+    device = 'mpd_' + 'x' * 43
+    feed_key = 'a1b2c3d4e5f60718.' + 'ab' * 32
+    for text in (f'sent {device} here', f'Authorization: Bearer {device}', f'key={device}'):
+        assert device not in redact_log_text(text)
+    assert feed_key not in redact_log_text(f'key {feed_key} used')
+    assert redact_log_text('amp_x and temp_value stay') == 'amp_x and temp_value stay'
+
+
 @pytest.mark.parametrize('key', ['abc123XYZ9', 'k3y-with.19chars_x', 'AbCdEfGh12345678', 'token-s3cr3tvalue99', 'auth.s3cr3tvalue99'])
 def test_log_redaction_covers_short_bearer_keys(key):
     assert key not in redact_log_text(f'Authorization: Bearer {key}')
@@ -352,8 +361,9 @@ EXPECTED_SESSION_ONLY = {
     'api.preview_runtime_config_import', 'api.apply_runtime_config_import',
     'api.update_db_backup_settings',
     'api.get_encryption_key', 'api.acknowledge_encryption_key', 'api.update_base_url',
+    'api.update_media_address',
     'api.enable_culvert', 'api.disable_culvert', 'api.set_culvert_server_url', 'api.reset_culvert_address',
-    'api.rotate_culvert_secret',
+    'api.rotate_culvert_secret', 'api.start_profile_pairing',
 }
 
 

@@ -23,10 +23,19 @@ export function sharedStub(p: string, patternTotal = 1): unknown {
     case '/community-patterns/network-sponsors': return { status: 'sync_off', fetchedAt: null, sponsors: [] };
     case '/community-patterns/network-stats': return { status: 'sync_off', fetchedAt: null, stats: null };
     case '/settings/culvert': return culvertOff;
+    case '/settings/media-address': return { mediaAddress: { value: null, source: 'none' }, sendFeedKeys: false };
     case '/status': return { currentJob: null, queueLength: 0, queuedEpisodes: [], feedRefreshes: [], lastUpdated: 1 };
     default: return undefined;
   }
 }
+
+// A subscribed feed as GET /feeds and GET /feeds/{slug} return it; placeholder data only.
+export const exampleFeed = (over: Record<string, unknown> = {}) => ({
+  slug: 'example-podcast', title: 'Example Podcast', sourceUrl: 'https://example.com/rss',
+  feedUrl: 'https://example.com/feeds/example-podcast', feedType: 'subscribed', processingMode: 'standard', directModeAllowed: true,
+  episodeCount: 3, processedCount: 1, followerCount: 0, lastRefreshed: '2026-12-01T00:00:00Z', createdAt: '2026-11-01T00:00:00Z',
+  ...over,
+});
 
 export const processingTimeouts = { softTimeoutSeconds: 3600, hardTimeoutSeconds: 7200, defaults: { softTimeoutSeconds: 3600, hardTimeoutSeconds: 7200 }, limits: { softMin: 300, hardMax: 86400 } };
 

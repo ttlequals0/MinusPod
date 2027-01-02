@@ -51,7 +51,7 @@ The lists come from each app's documentation and source code. They were not test
 
 Things that stop a device-fetching app from reaching a private address:
 
-- **The phone is off the network.** The app can refresh and download only on the home Wi-Fi or while the VPN is connected.
+- **The phone is off the network.** The app can refresh and download only on the home Wi-Fi or when the VPN is connected.
 - **Plain HTTP.** Android 9 and later [blocks plain `http://` unless the app allows it](https://developer.android.com/privacy-and-security/security-config), and iOS has a similar rule. If an app rejects an `http://` feed, serve MinusPod over HTTPS through a reverse proxy.
 - **iOS Local Network permission.** An iOS app requires this permission to reach a LAN address or a `.local` name. Allow it under Settings > Privacy & Security > Local Network. [VPN addresses are not covered by it](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy).
 
@@ -91,7 +91,23 @@ Point the tunnel to `http://minuspod:8010`. The tunnel service reaches it over t
 - Health checks remain on the main port.
 - Cookies: with the feed port set and `SESSION_COOKIE_SECURE` unset or `auto`, the session and CSRF cookies are Secure only when the request itself is HTTPS. `BASE_URL` does not affect it. A public `https://` feed address plus the UI on plain LAN HTTP can therefore sign in. An explicit `true` or `false` still takes precedence. When the web UI is behind a TLS-terminating reverse proxy, set `MINUSPOD_TRUSTED_PROXY_COUNT` or `SESSION_COOKIE_SECURE=true`. The cookie is Secure only when MinusPod sees the request as HTTPS.
 - Set `BASE_URL` to the public feed host and `UI_BASE_URL` to the LAN address of the UI, so links that open the UI do not point to the feed host.
-- What remains required: `MINUSPOD_TRUSTED_PROXY_COUNT` (rate limits on the feed port require the real client IP) and feed keys, which are the real control against unauthorized fetching. The User-Agent filter in the WAF example remains optional. Keep a password set, because the main port is still reachable on your LAN.
+- What remains required: `MINUSPOD_TRUSTED_PROXY_COUNT` (rate limits on the feed port require the real client IP) and feed keys, which are the real control against unauthorized fetching. The User-Agent filter in the WAF example remains optional. Keep a password set because the main port is still reachable on your LAN.
+
+### Client port
+
+Set `MINUSPOD_CLIENT_PORT` to make MinusPod listen on a third TCP port for listening apps. It is off when unset. See [API and webhooks](api-and-webhooks.md#client-api) for the client path.
+
+| Port | Serves |
+|---|---|
+| Main (`MINUSPOD_PORT`) | Everything |
+| Feed-only (`MINUSPOD_FEED_PORT`) | GET and HEAD of the feed routes |
+| Client (`MINUSPOD_CLIENT_PORT`) | The feed routes, plus the client path (`/api/v1/client`) |
+
+- Neither extra port serves the admin API or the web UI. Everything else on them returns an empty 404.
+- The client port must differ from the main port and the feed-only port. With `GUNICORN_BIND` set, list an address on it there, as for the feed-only port.
+- The client path is not served via Culvert, and a Culvert address is never in a client's address list.
+- A device token is required on the client path, even on an instance with no password. Device tokens are stored hashed (SHA-256), and the plaintext is returned once.
+- An address in the client address list outside the loopback and private ranges must use `https`. The server rejects one that does not.
 
 ### Culvert (feed relay)
 
@@ -117,7 +133,7 @@ The login lockout blocks an address for 15 minutes after 5 failed logins within 
 **Leaving `MINUSPOD_TRUSTED_PROXY_COUNT=0` on a proxy-fronted deployment has the following effects:**
 
 1. **Login lockout never fires.** Every failed login appears to come from the proxy's private or loopback IP (Cloudflare tunnel loopback, Docker bridge gateway, nginx on `127.0.0.1`). The lockout excludes private IPs on purpose. Attackers can brute-force with no rate limit.
-2. **Per-IP rate limits degrade to per-proxy.** `POST /feeds` (3/min), `POST /system/cleanup` (1/h), `DELETE /system/queue` (6/h), and the rest key on the proxy as a single client, so one user can exhaust them for everyone.
+2. **Per-IP rate limits degrade to per-proxy.** `POST /feeds` (3/min), `POST /system/cleanup` (1/h), `DELETE /system/queue` (6/h), and the rest key on the proxy as a single client. One user can exhaust them for everyone.
 3. **Audit logs contain the incorrect IP.** Every `[ip]` bracket in the access log is the proxy hop.
 4. **Auth-failure webhooks send the incorrect IP** in the `clientIp` field.
 
@@ -155,7 +171,7 @@ MinusPod includes the rest by default: CSRF, login lockout, SSRF guards, artwork
 
 Compose requires a password before normal API use.
 
-- First-time setup: from a direct connection (no `X-Forwarded-For`, `Forwarded`, `X-Forwarded-Proto`, `X-Forwarded-Host`, `X-Forwarded-Port`, `X-Real-IP`, or `Via` header, and a `Host` of `localhost` or a loopback IP such as `127.0.0.1` or `[::1]`) on loopback, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, `::1`, `fc00::/7`, or `fe80::/10`, the page requires no token. Open it and set a password. A setup token is required when the page is reached via a reverse proxy, by a LAN or public host name, or from any other address, including the `100.64.0.0/10` range that Tailscale uses, or when `MINUSPOD_SETUP_TOKEN_REQUIRED=true`. Enter it on the setup page or send it in the `X-MinusPod-Setup-Token` header.
+- First-time setup: from a direct connection (no `X-Forwarded-For`, `Forwarded`, `X-Forwarded-Proto`, `X-Forwarded-Host`, `X-Forwarded-Port`, `X-Real-IP`, or `Via` header, and a `Host` of `localhost` or a loopback IP such as `127.0.0.1` or `[::1]`) on loopback, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, `::1`, `fc00::/7`, or `fe80::/10`, the page requires no token. Open it and set a password. A setup token is required when the page is reached via a reverse proxy, by a LAN or public host name, or from any other address, including the `100.64.0.0/10` range that Tailscale uses. It is also required when `MINUSPOD_SETUP_TOKEN_REQUIRED=true`. Enter it on the setup page or send it in the `X-MinusPod-Setup-Token` header.
   - With no `MINUSPOD_SETUP_TOKEN` set, MinusPod generates a one-time token when auth is required and no password exists. It logs the token once per start, so read it with `docker compose logs minuspod` (macOS app: Show Log in the menu bar item; CPU file: `docker compose -f docker-compose.cpu.yml logs minuspod`). The token is deleted once the password is set.
   - `MINUSPOD_SETUP_TOKEN` in the environment still works and takes precedence over the generated one. When it is set, the token is required from every caller except a direct loopback connection, even if `MINUSPOD_REQUIRE_AUTH` is off. Remove it after setup.
   - Until a password is set, anyone who can reach the page on the local network can set it, so set one immediately after the first start. With Docker Desktop, a port forwarded from the internet looks like a local connection, so do not expose port 8000 before the password is set.
@@ -165,7 +181,7 @@ Compose requires a password before normal API use.
 - A normal session lasts a number of hours from its last use (Default: 24). A sign-in that selects "Remember me" lasts a number of days from its last use (Default: 30). Set both lengths in Settings > Data and security > Security. Leave "Remember me" unselected on a shared device.
 - Setting or changing a password revokes older sessions and signs the caller into a new one. Removing it revokes every session, including the caller's.
 - Signing out clears the session in this browser only, and a copied cookie remains usable until its idle limit. Changing the password signs out every device and every copy of a cookie.
-- Increasing a session length can make a session that exceeded the old limit valid again while it is within the new one.
+- Increasing a session length can make a session that exceeded the old limit valid again when it is within the new one.
 
 **Cloudflare WAF example.** Allow only Pocket Casts on the feed host and block admin paths. The path-blocking part is not required for a hostname that reaches only the [feed-only port](#feed-only-port); the User-Agent part remains optional:
 
@@ -212,7 +228,7 @@ The resolved address is pinned: a hostname is resolved once per hop, every retur
 - If a connect fails, the remaining validated addresses are tried, each at most once.
 - TLS trust is unchanged: the URL, `Host` header, SNI, and certificate verification remain on the original hostname.
 - With an outbound HTTP proxy configured, the proxy resolves the name and the pin does not apply.
-- Set `SSRF_IP_PINNING=false` to disable the pin while isolating a fetch failure.
+- Set `SSRF_IP_PINNING=false` to disable the pin when isolating a fetch failure.
 
 LLM completion traffic is the exception. A configured base URL is checked when you save it and on the calls MinusPod makes directly, but the provider SDKs' own connections are not pinned. Point base URLs to hosts that you control.
 
@@ -255,14 +271,67 @@ Enabling or rotating the global key changes every global URL, so podcast apps us
 
 Request and gunicorn access logs omit query strings. Source URLs shown in the UI or written to logs also drop user information and query strings. Legacy credential-bearing artwork paths are redacted, and public feed responses use `Referrer-Policy: no-referrer`. `LOG_DOWNLOAD_QUERY=true` (Default: `false`) is a diagnostic override and can expose signed CDN or listener tokens.
 
+### Device feed keys
+
+A paired app receives a device feed key in the pairing claim, alongside its device token. See [API and webhooks > Device feed keys](api-and-webhooks.md#device-feed-keys).
+
+- The key is valid for every feed on the server, as the global key is. It has the scoped form: a 16-character key ID, a dot, and a 64-character secret.
+- It can fetch feeds, audio, transcripts, chapters, and covers, and the original audio of the client path. It cannot sync, report, read settings, or reach the admin API.
+- An app that casts to a Chromecast gives the receiver a URL with the key because the receiver fetches the audio itself. The key is exposed to that receiver. Removing the device revokes it.
+- The secret is stored encrypted, so that the server can build keyed links for the app. A SHA-256 hash of the secret is what a request is checked against. The secret is shown once, in the claim.
+- Removing the device, or deleting its profile, revokes the key immediately. Rotating the global key does not affect it.
+- An incorrect key does not count toward the lockout, as for every feed key.
+- With Authenticated feeds disabled, a feed needs no key. A valid device key still attributes the request to its device.
+
+### Media address and feed keys
+
+The media address is a second base URL for episode file links. Set it under Settings > Authenticated feeds > Media address, or with `MEDIA_BASE_URL`. A proxy or CDN that you run responds on it and forwards to the feed routes. See [Deployment](DEPLOYMENT.md#media-address-for-a-proxy-or-cdn).
+
+- With Authenticated feeds enabled, every file link contains a feed key. Keys remain on the feed address unless **Send feed keys to the media address** is enabled. A feed that requires a key then retains its file links on the feed address.
+- Enabling the switch sends every feed key in the links it serves to the media host. Enable it only for a host that you control. The settings page and the confirmation dialog say so.
+- The switch applies to the address origin (scheme, host, and port) that it was enabled for. Changing the address to a different origin, or clearing it, turns the switch off. Saving a path-only change retains it.
+- A `MEDIA_BASE_URL` that changes to another origin turns the switch off at the next read, for the same reason.
+- The decision is made for each link from what the link contains. A link with a key remains on the feed address when the switch is off, and a link without a key moves. A feed override of disabled retains that feed's links on the feed address.
+- The server responds with 503 instead of serving a feed if a key would reach the media address when the switch is off. It never sends the key there in that case.
+- A feed served via Culvert retains its relay links. The media address does not apply to it.
+- The save route accepts a browser session only, and an API token receives 403. The media address, the switch, and the origin are not part of a configuration export. See [Configuration import and export](configuration-import-export.md).
+- The **Test media address** button sends a feed key only when the switch is enabled.
+
+### Daily request limit
+
+A paired app can request processing of episodes. Each profile has a daily request limit, which is the cost control per profile alongside the provider spend cap.
+
+- The limit is one number for the server, 50 by default, in Settings > Device management > Limits > Requests per profile per day. It counts each episode that a request would start, across all devices of the profile.
+- A request over the limit is rejected as a whole with 429 and the time of the reset. The count resets at midnight in the server's time zone.
+- An audio request with a device feed key that would start processing counts in the same way. Global and subscriber keys are not counted.
+- An administrator can reset one profile's count from the profile list. The provider spend cap remains the limit on spend.
+
+### Export and erase of a profile's data
+
+A paired app can export the data of its profile and erase it. An erase removes the listening progress, Up Next, shared items, daily listening counters, follows, and change-feed events of that profile. It keeps the profile, its devices, its limit counters, and every feed and episode. The export of a profile includes the publisher addresses of the shows that it follows, so an export file can hold the address of a private feed, and paired devices are trusted with it. See [API and webhooks](api-and-webhooks.md#client-api).
+
+### Feeds that a paired device adds
+
+A paired app can follow a show that the server does not hold. The server then fetches the address once and adds the feed. See [API and webhooks > The library](api-and-webhooks.md#the-library).
+
+- The server fetches a device's address, and every later fetch of that feed, under the strict tier: public addresses only. This covers the refresh, the scheduled refresh, each redirect hop, audio requests, and the redirect of a direct feed's audio.
+- `MINUSPOD_ALLOW_PRIVATE_FEED_HOSTS` and `MINUSPOD_PRIVATE_FEED_HOSTS` apply to feeds that an administrator adds. They never open a loopback, private, or link-local host for a feed that a device added.
+- The show's key is derived from the address that the device sent. A `podcast:guid`, a redirect, or a moved-feed notice in the fetched feed cannot give it another key, so a device cannot take over the key of another show. Two addresses that no permanent redirect joins, and whose audio links differ, are two feeds.
+- Before the server creates a feed from a device's address, it joins the address to an existing feed that serves the same audio: at least 3 distinct audio links among the fetched feed's 10 latest episodes are the same as those of one existing feed, or every link when it has fewer than 3. The existing feed can be one that another paired device added, so a paired device is trusted not to add a copy of a show.
+- Each profile adds at most `newFeedsPerDay` new feeds each day, 50 by default. An address that the server already holds never counts. A library match of a profile first uses a lifetime allowance of 500 new feeds that sits outside the daily limit, and nothing resets it. Settings > Device management > Limits sets it.
+- A device-added marker remains on the feed in the database. It survives the deletion of the profile that added the feed, and it is included in a configuration export. An import never removes it from a feed that has it.
+- An administrator lifts the marker by changing the feed's source address, in the web UI or with `sourceUrl` on `PATCH /api/v1/feeds/{slug}`. The server then fetches the new address under the operator's rules.
+- A feed address is returned to an app as `publisherFeedUrl` only if the server judges it public. An address with a token or key, a private host, or a non-default port is never returned, and neither is a share link that would expose one.
+- A preview of an address that a device sends uses the same public-only rules and stores nothing.
+
 ### Provider admission controls
 
 Queue Control > Provider admission can reserve a daily allowance and limit concurrent provider runs.
 
-- Workers cannot both claim the final slot. An expired lease still holds its concurrency slot while its run has a live owner.
+- Workers cannot both claim the final slot. An expired lease still holds its concurrency slot when its run has a live owner.
 - Unknown-cost requests can be denied, admitted without a reservation, or charged a fixed reservation.
 - A timed-out or lost response remains charged as uncertain until a subsequent result reconciles it.
-- This is an admission limit, not a guaranteed provider spending cap, because a final charge can exceed its estimate.
+- This is an admission limit, not a guaranteed provider spending cap because a final charge can exceed its estimate.
 
 Custom model prices apply when completed calls are added to usage and cost history. Admission still uses the unknown-cost policy because there is no token estimate before provider work starts.
 
@@ -276,7 +345,7 @@ Compose deployments disable unauthenticated just-in-time processing (`MINUSPOD_A
 
 ### Getting the feeds into an app
 
-The OPML export controls (Settings > Data and security > Data management) save an `.opml` file that you import from your device, for modified feeds (MinusPod ad-free URLs) or original feeds (upstream source URLs). Both require a signed-in session. The feed domain serves no OPML address, so a feed key cannot fetch your feed list.
+The OPML export controls (Settings > Data and security > Data management) save an `.opml` file that you import from your device. The file lists modified feeds (MinusPod ad-free URLs) or original feeds (upstream source URLs). Both require a signed-in session. The feed domain serves no OPML address, so a feed key cannot fetch your feed list.
 
 With the Cloudflare WAF rule above, key-gated fetching is unaffected: the cover URL still ends in `.jpg`, and query strings are not part of the matched path.
 
@@ -330,7 +399,7 @@ Encrypted downloads use the versioned `MPBK02` envelope, which contains its own 
 
 Scheduled backups copy the SQLite database to a directory you choose, on a cron schedule, for recovery after a bad upgrade or a lost volume. The feature starts disabled (Default: off). Configure it in **Settings > Data and security > Scheduled backups**, or via `GET/PUT /api/v1/settings/db-backup`. "Back up now" (`POST /api/v1/system/db-backup/run`) runs one immediately whether or not scheduling is enabled.
 
-Copies remain consistent while the app is running, and each snapshot is a single file with no `-wal` or `-shm` sidecars. Keep count controls the filenames:
+Copies remain consistent when the app is running, and each snapshot is a single file with no `-wal` or `-shm` sidecars. Keep count controls the filenames:
 
 - Keep 1 (overwrite): one fixed file, `minuspod-backup.db`, replaced on each run.
 - Keep 2 or more (rotate): timestamped files named `minuspod-backup-auto-YYYYMMDD-HHMMSS.db`, with the oldest pruned once the count is exceeded. The `-auto-` prefix keeps scheduler files distinct from operator-saved downloads (`minuspod-backup-YYYYMMDD-HHMMSS.db`), so a download parked in the same directory is never pruned.
@@ -343,7 +412,7 @@ Staging uses private directories and atomic publication, so a temporary-file sym
 
 ### Restore and passphrase rotation
 
-Prepare a new database file while MinusPod is stopped:
+Prepare a new database file when MinusPod is stopped:
 
 ```bash
 MINUSPOD_MASTER_PASSPHRASE=your-passphrase \
@@ -371,7 +440,7 @@ Rotate the provider-key passphrase offline:
 python scripts/rotate_master_passphrase.py
 ```
 
-The script refuses to run while an application worker is running, and it prompts for the current passphrase unless the install uses a generated key. It snapshots the database first, then re-encrypts and verifies every encrypted value with the new passphrase. Update `MINUSPOD_MASTER_PASSPHRASE` in the deployment before restarting all workers together.
+The script stops with an error when an application worker is running, and it prompts for the current passphrase unless the install uses a generated key. It snapshots the database first, then re-encrypts and verifies every encrypted value with the new passphrase. Update `MINUSPOD_MASTER_PASSPHRASE` in the deployment before restarting all workers together.
 
 ### Decrypting a backup
 

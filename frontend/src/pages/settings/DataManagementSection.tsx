@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Check, Database, FileDown, X } from 'lucide-react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import LoadingSpinner from '../../components/LoadingSpinner';
 import CollapsibleSection from '../../components/CollapsibleSection';
 import ConfirmResetButton from './ConfirmResetButton';
@@ -10,14 +10,14 @@ import NumberInput from '../../components/NumberInput';
 import { useCulvertActive } from '../../hooks/useCulvertSettings';
 import AddressSelect from '../../components/AddressSelect';
 import { exportOpml, downloadBackup } from '../../api/settings';
-import { clearListening } from '../../api/listening';
+import { listProfiles, clearProfileListening, profileLabel, PROFILES_QUERY_KEY, type ClientProfile } from '../../api/clientAdmin';
 import { clearSavedListening } from '../../hooks/useListeningProgress';
 import { getErrorMessage } from '../../api/client';
 import { useTransientState } from '../../hooks/useTransientState';
 import { BYTES_PER_MB, formatStorage } from './settingsUtils';
 import ConfigurationTransferSection from './ConfigurationTransferSection';
 import { btnBase, btnDestructiveOutline, btnLg, btnSecondary } from '../../components/buttonStyles';
-import { labelBase } from '../../components/fieldStyles';
+import { labelBase, selectBase } from '../../components/fieldStyles';
 import { subHeading, subCard } from '../../components/pageStyles';
 import { useIsMacApp } from '../../hooks/useIsMacApp';
 import { plural } from '../../utils/format';
@@ -41,7 +41,6 @@ function DataManagementSection({
   onMaxRssBytesChange,
 }: DataManagementSectionProps) {
   const isMacApp = useIsMacApp();
-  const queryClient = useQueryClient();
   // 'loading' is set with ms=null (persists until the request settles);
   // 'success' auto-resets after the 3s default, 'error' after 5s.
   const [opmlStatus, setOpmlStatus] = useTransientState<ActionStatus>('idle', 3000);
@@ -49,19 +48,27 @@ function DataManagementSection({
   const [backupStatus, setBackupStatus] = useTransientState<ActionStatus>('idle', 3000);
   const [backupError, setBackupError] = useState('');
   const [confirmClearListening, setConfirmClearListening] = useState(false);
-  const [clearListeningResult, setClearListeningResult] = useState<number | null>(null);
+  const [clearedProfile, setClearedProfile] = useState<string | null>(null);
   const [clearListeningError, setClearListeningError] = useState<string | null>(null);
+  const [profileChoice, setProfileChoice] = useState('');
+  const [positionsCleared, setPositionsCleared] = useTransientState<boolean>(false, 3000);
+
+  const profilesQuery = useQuery({ queryKey: PROFILES_QUERY_KEY, queryFn: listProfiles, enabled: confirmClearListening });
+  const profiles = profilesQuery.data;
+  // One profile is preselected; with several, the choice is explicit.
+  const selectedId = profileChoice || (profiles?.length === 1 ? String(profiles[0].id) : '');
+  const selectedProfile = profiles?.find((profile) => String(profile.id) === selectedId);
+
+  const closeClearListening = () => { setConfirmClearListening(false); setClearListeningError(null); setProfileChoice(''); };
 
   const clearListeningMutation = useMutation({
-    mutationFn: () => clearListening(),
+    mutationFn: (profile: ClientProfile) => clearProfileListening(profile.id),
     onMutate: () => setClearListeningError(null),
-    onSuccess: ({ cleared }) => {
-      clearSavedListening();
-      setClearListeningResult(cleared);
-      setConfirmClearListening(false);
-      queryClient.invalidateQueries({ queryKey: ['episode'] });
+    onSuccess: (_, profile) => {
+      setClearedProfile(profileLabel(profile));
+      closeClearListening();
     },
-    onError: (err) => setClearListeningError(getErrorMessage(err, 'Could not clear listening progress.')),
+    onError: (err) => setClearListeningError(getErrorMessage(err, 'Could not clear listening data.')),
   });
 
   // The address choice exists only while Culvert is active; it applies to the modified export.
@@ -127,7 +134,7 @@ function DataManagementSection({
   };
 
   return (
-    <CollapsibleSection title="Data management" storageKey="settings-section-data-management">
+    <CollapsibleSection title="Data management" storageKey="settings-section-data-management" anchorId="data-management">
       <div className="grid grid-cols-1 sm:grid-cols-2 items-start gap-4">
         {/* OPML Export Card */}
         <div className={`${subCard} p-4 flex flex-col`}>
@@ -245,35 +252,68 @@ function DataManagementSection({
         <DemoDisabled>
           <button
             type="button"
-            onClick={() => { setClearListeningError(null); setConfirmClearListening(true); }}
+            onClick={() => { setClearListeningError(null); setClearedProfile(null); setConfirmClearListening(true); }}
             disabled={clearListeningMutation.isPending}
             className={`${btnLg} ${btnDestructiveOutline}`}
           >
-            {clearListeningMutation.isPending ? 'Clearing...' : 'Clear listening progress'}
+            {clearListeningMutation.isPending ? 'Clearing...' : 'Clear profile listening data'}
           </button>
         </DemoDisabled>
+        <button
+          type="button"
+          onClick={() => { clearSavedListening(); setPositionsCleared(true); }}
+          className={`${btnLg} ${btnDestructiveOutline}`}
+        >
+          Clear web player positions
+        </button>
         {resetData && (
           <span role="status" className="text-sm text-muted-foreground">
             Reset {plural(resetData.episodesRemoved, 'episode')}, freed {formatStorage(resetData.spaceFreedMb ?? 0)}.
           </span>
         )}
-        {clearListeningResult !== null && (
-          <span role="status" className="text-sm text-muted-foreground">
-            Cleared {plural(clearListeningResult, 'listening entry', 'listening entries')}.
-          </span>
+        {clearedProfile !== null && (
+          <span role="status" className="text-sm text-muted-foreground">Cleared listening data for {clearedProfile}.</span>
+        )}
+        {positionsCleared && (
+          <span role="status" className="text-sm text-muted-foreground">Cleared the positions saved in this browser.</span>
         )}
       </div>
+      <p className="mt-2 text-sm text-muted-foreground">
+        Profile data is what paired apps sync: progress, Up next, and statistics. The web player does not sync and saves its resume positions only in this browser.
+      </p>
 
       {confirmClearListening && (
         <ConfirmModal
-          title="Clear listening progress?"
-          confirmLabel="Clear listening progress"
+          title="Clear listening data?"
+          confirmLabel="Clear listening data"
           busyLabel="Clearing..."
           pending={clearListeningMutation.isPending}
-          onCancel={() => { setConfirmClearListening(false); setClearListeningError(null); }}
-          onConfirm={() => clearListeningMutation.mutate()}
+          confirmDisabled={!selectedProfile}
+          onCancel={closeClearListening}
+          onConfirm={() => { if (selectedProfile) clearListeningMutation.mutate(selectedProfile); }}
         >
-          <p>Clears all stored playback positions, Up next items, statistics, and synced app data. Connected apps learn of this on their next sync.</p>
+          <p>Deletes the selected profile's progress, Up next, items, and statistics on the server. Paired apps lose them at their next sync.</p>
+          {profilesQuery.isPending && <p role="status" className="text-muted-foreground">Loading profiles...</p>}
+          {profilesQuery.isError && <p role="alert" className="text-destructive">Could not load profiles.</p>}
+          {profiles && profiles.length === 0 && <p className="text-muted-foreground">No profiles exist.</p>}
+          {profiles && profiles.length > 0 && (
+            <div>
+              <label htmlFor="clear-listening-profile" className={labelBase}>Profile</label>
+              <select
+                id="clear-listening-profile"
+                value={selectedId}
+                onChange={(event) => setProfileChoice(event.target.value)}
+                className={`${selectBase} w-full min-w-0`}
+              >
+                {profiles.length > 1 && <option value="">Choose a profile</option>}
+                {profiles.map((profile) => (
+                  <option key={profile.id} value={String(profile.id)}>
+                    {profile.displayName ? `${profile.displayName} (${profile.username})` : profile.username}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           {clearListeningError && <p role="alert" className="text-sm text-destructive">{clearListeningError}</p>}
         </ConfirmModal>
       )}

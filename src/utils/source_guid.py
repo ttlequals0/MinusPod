@@ -160,6 +160,19 @@ def private_reason(url: str | None, *, blocked: bool = False, public_hosts=()) -
     return None
 
 
+def listed_public_hosts(db) -> list:
+    """The host signatures of the ad platforms whose feed addresses are known to be public."""
+    return [sig for _, sigs in db.get_ad_scope_signatures('platforms') for sig in sigs]
+
+
+def address_is_public(podcast: dict, public_hosts: list) -> bool:
+    """Whether the publisher address may be shown: no status that says otherwise, and the current address passes the private check."""
+    status = podcast.get('source_guid_status')
+    if status and status not in (STATUS_DECLARED, STATUS_DERIVED):
+        return False
+    return private_reason(podcast.get('source_url'), public_hosts=public_hosts) is None
+
+
 def _normalized(url: str) -> str:
     """The URL with a lowercase host and no explicit default port, so spelling variants derive one guid."""
     parts = urlsplit(url)
@@ -167,6 +180,16 @@ def _normalized(url: str) -> str:
     port = parts.port
     netloc = host if port is None or port == _DEFAULT_PORTS.get(parts.scheme) else f'{host}:{port}'
     return urlunsplit((parts.scheme, netloc, parts.path, parts.query, ''))
+
+
+def derived_guid(url: str | None) -> str | None:
+    """The guid derived from a feed address, for a feed that has no shareable source guid."""
+    return compute_feed_guid(_normalized(url)) if url else None
+
+
+def show_key(podcast: dict) -> str | None:
+    """The source guid, else the one derived from the feed address as for a private feed."""
+    return podcast.get('source_guid') or derived_guid(podcast.get('source_url'))
 
 
 def declared_guid(raw: str | None) -> str | None:
@@ -201,3 +224,10 @@ def resolve_source_guid(feed_url: str, *, permanent_url: str | None = None, move
     if not guid or guid == served_guid:
         return None, STATUS_SELF
     return guid, status
+
+
+def device_feed_identity(feed_url: str, resolved_status: str) -> tuple[str | None, str]:
+    """(stored guid, status) of a feed a device added: the key of its own address when the resolver judged it shareable, else no key and the resolver's status."""
+    if resolved_status in (STATUS_DECLARED, STATUS_DERIVED):
+        return derived_guid(feed_url), STATUS_DERIVED
+    return None, resolved_status

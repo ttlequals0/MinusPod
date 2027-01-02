@@ -3,7 +3,7 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ConfigurationTransferSection from './ConfigurationTransferSection';
-import { rememberSaved, savedHere } from '../../hooks/useListeningProgress';
+import { LISTENING_STORAGE_KEY, rememberSaved, readSaved } from '../../hooks/useListeningProgress';
 
 const mocks = vi.hoisted(() => ({
   apply: vi.fn(),
@@ -175,8 +175,8 @@ describe('ConfigurationTransferSection', () => {
     expect(screen.getByText(/Listening entries skipped \(1 position, Up next\)/)).toBeDefined();
   });
 
-  it('deduplicates feed slugs, ignores non-array listening fields, and clears saved listening on apply', async () => {
-    rememberSaved('example-feed/ep-1', { positionSeconds: 90, durationSeconds: 600, played: false, changedAt: 10 });
+  it('deduplicates feed slugs, ignores non-array listening fields, and keeps the browser positions on apply', async () => {
+    rememberSaved('example-feed/ep-1', { positionSeconds: 90, durationSeconds: 600, played: false, mediaVersion: null, savedAt: 10 });
     const dupDoc = {
       ...document,
       feeds: [
@@ -195,6 +195,40 @@ describe('ConfigurationTransferSection', () => {
     expect(await screen.findByText(/3 changed settings, 1 new feed/)).toBeDefined();
     await userEvent.click(screen.getByRole('button', { name: 'Apply import' }));
     await waitFor(() => expect(mocks.apply).toHaveBeenCalledOnce());
-    expect(savedHere.size).toBe(0);
+    expect(readSaved('example-feed/ep-1')?.positionSeconds).toBe(90);
+    expect(localStorage.getItem(LISTENING_STORAGE_KEY)).not.toBeNull();
+  });
+
+  it('summarizes a 3.0 file per username and groups skipped entries by username', async () => {
+    const doc = {
+      ...document,
+      listening: {
+        profiles: {
+          owner: { progress: [{}, {}], upNext: { items: [{}] } },
+          'alex-k': { progress: [{}], statistics: [{}, {}, {}] },
+        },
+      },
+    };
+    mocks.preview.mockResolvedValue({
+      ...preview,
+      skippedUnknownSettings: ['listening.profiles.alex-k.progress[3]', 'listening.profiles.alex-k.upNext.items[0]', 'listening.profiles.owner.libraryId', 'listening.profiles.a.b.items[1]'],
+    });
+    renderSection();
+    await userEvent.upload(screen.getByLabelText('Import configuration JSON'), new File([JSON.stringify(doc)], 'v3.json', { type: 'application/json' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Preview import' }));
+    expect(await screen.findByText('Listening for owner: 2 listening positions, 1 Up next item')).toBeDefined();
+    expect(screen.getByText('Listening for alex-k: 1 listening position, 3 statistics days')).toBeDefined();
+    expect(screen.getByText(/Listening entries skipped for alex-k \(1 position, Up next\)/)).toBeDefined();
+    expect(screen.getByText(/Listening entries skipped for owner \(1 other field\)/)).toBeDefined();
+    expect(screen.getByText(/Listening entries skipped for a\.b \(1 shared item\)/)).toBeDefined();
+    expect(screen.queryByText(/first profile/)).toBeNull();
+  });
+
+  it('states that a 2.x listening section imports into the first profile', async () => {
+    const doc = { ...document, listening: { progress: [{}] } };
+    renderSection();
+    await userEvent.upload(screen.getByLabelText('Import configuration JSON'), new File([JSON.stringify(doc)], 'v2.json', { type: 'application/json' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Preview import' }));
+    expect(await screen.findByText(/which imports into the first profile/)).toBeDefined();
   });
 });

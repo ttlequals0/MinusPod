@@ -27,6 +27,7 @@ def rebuild_youtube_feed(slug: str, podcast: dict | None = None) -> bool:
         xml = build_local_feed_xml(podcast, episodes, storage=storage, db=db, channel_link=source_link(podcast),
                                    prefix_authors=oneoffs_title_prefix_enabled(podcast))
         storage.save_rss(slug, xml)
+        db.clear_unmarked_repair(slug)
         db.update_podcast(slug, last_checked_at=utc_now_iso())
         invalidate_episode_lookup_cache(slug)
         return True

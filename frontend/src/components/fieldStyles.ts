@@ -12,7 +12,8 @@ export const selectBase = inputBase;
 // Textareas size by rows, so no min-height.
 export const textareaBase = fieldChrome;
 // Attribute variants outrank the field chrome's border and ring, so an invalid field reads red with or without focus.
-export const invalidField = 'aria-invalid:border-destructive aria-invalid:ring-2 aria-invalid:ring-destructive aria-invalid:focus-visible:ring-destructive';
+export const invalidFieldBase = 'aria-invalid:border-destructive aria-invalid:ring-2 aria-invalid:ring-destructive';
+export const invalidField = `${invalidFieldBase} aria-invalid:focus-visible:ring-destructive`;
 // Error banner under a centered card form.
 export const formErrorBox = 'p-3 rounded-lg bg-destructive/10 text-destructive-on-tint text-sm text-center [text-wrap:balance]';
 export const labelBase = 'block text-sm font-medium text-foreground mb-1.5';

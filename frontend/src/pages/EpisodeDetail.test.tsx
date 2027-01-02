@@ -821,6 +821,17 @@ describe('Pass-through toggle', () => {
     expect(item.getAttribute('title')).toBe('This feed already runs in pass-through mode');
   });
 
+  it('hides the reprocess menu and says so when the feed is in direct mode', async () => {
+    setupEpisodeMock(makeEpisode({ passthroughEnabled: false }));
+    (getFeed as ReturnType<typeof vi.fn>).mockResolvedValue({
+      slug: 'test-feed', title: 'Feed', artworkUrl: null, processingMode: 'direct',
+    });
+    render(<QueryClientProvider client={makeClient()}><EpisodeDetail /></QueryClientProvider>);
+    expect(await screen.findByText('This feed is in direct mode, so its episodes are not processed.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Reprocess' })).toBeNull();
+    expect(screen.queryByText('Set pass-through')).toBeNull();
+  });
+
   it('notes that a reprocess processes the episode on a pass-through feed', async () => {
     setupEpisodeMock(makeEpisode({ passthroughEnabled: false }));
     (getFeed as ReturnType<typeof vi.fn>).mockResolvedValue({

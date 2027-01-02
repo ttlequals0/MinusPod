@@ -41,7 +41,8 @@ import PodcastAdDistributionPanel from './feeds/PodcastAdDistributionPanel';
 import RecentsFeedPanel from './feeds/RecentsFeedPanel';
 import CueTemplatesPanel from './feeds/CueTemplatesPanel';
 import { formatStorage } from './settings/settingsUtils';
-import { formatDateTime, plural } from '../utils/format';
+import { followerLabel, formatDateTime, plural } from '../utils/format';
+import { DIRECT_FEED_NOTE, feedCapabilities } from './feeds/processingMode';
 import QueryError from '../components/QueryError';
 import RichText from '../components/RichText';
 import { Modal, ConfirmModal, dialogFooterBtn } from '../components/Modal';
@@ -469,8 +470,10 @@ function FeedDetail() {
     ['completed', 'failed', 'permanently_failed', 'deferred', 'streamed'].includes(ep.status)
   ).length;
   const hasSelection = effectiveSelectedIds.size > 0;
+  const { canProcess, isPassthrough } = feedCapabilities(feed);
+  const followers = followerLabel(feed?.followerCount);
   const requestBulkReprocess = (action: BulkAction) => {
-    if (feed?.processingMode === 'passthrough') setReprocessConfirm(action);
+    if (isPassthrough) setReprocessConfirm(action);
     else bulkMutation.mutate({ action });
   };
   const selectionOverLimit = effectiveSelectedIds.size > 500;
@@ -721,8 +724,10 @@ function FeedDetail() {
                 </button>
               </div>
             )}
+            {!canProcess && <p className="mt-4 text-sm text-muted-foreground">{DIRECT_FEED_NOTE}</p>}
             <div className="mt-4 flex flex-wrap gap-4 text-sm text-muted-foreground">
               <span>{feed.episodeCount} episodes</span>
+              {followers && <span>{followers}</span>}
               {feed.lastRefreshed && (
                 <span>Updated {formatDateTime(feed.lastRefreshed)}</span>
               )}
@@ -951,53 +956,57 @@ function FeedDetail() {
               </button>
             </div>
             <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
-              {discoveredCount + pendingCount > 0 && (
-                <button
-                  onClick={() => bulkMutation.mutate({ action: 'process' })}
-                  disabled={selectionBusy}
-                  className={`${btnBase} ${btnPrimary} col-span-2 sm:col-auto`}
-                >
-                  {bulkMutation.isPending ? 'Processing...' : `Process now (${discoveredCount + pendingCount})`}
-                </button>
+              {canProcess && (
+                <>
+                  {discoveredCount + pendingCount > 0 && (
+                    <button
+                      onClick={() => bulkMutation.mutate({ action: 'process' })}
+                      disabled={selectionBusy}
+                      className={`${btnBase} ${btnPrimary} col-span-2 sm:col-auto`}
+                    >
+                      {bulkMutation.isPending ? 'Processing...' : `Process now (${discoveredCount + pendingCount})`}
+                    </button>
+                  )}
+                  {processedCount > 0 && (
+                    <DropdownMenu
+                      triggerLabel={`Reprocess (${processedCount})`}
+                      triggerClassName={`${btnBase} ${btnPrimary} w-full sm:w-auto`}
+                      disabled={selectionBusy}
+                      items={[
+                        { title: 'Reprocess', onClick: () => requestBulkReprocess('reprocess') },
+                        { title: fullReprocessTitle(feedType, llmEnabled), onClick: () => requestBulkReprocess('reprocess_full') },
+                        {
+                          title: 'Re-detect ads',
+                          subtitle: 'Uses existing transcripts',
+                          tooltip: 'Re-detect ads using existing transcripts (skips re-transcription)',
+                          onClick: () => requestBulkReprocess('reprocess_llm'),
+                        },
+                      ]}
+                    />
+                  )}
+                  {/* Pass-through applies regardless of episode status; only actively
+                      processing rows are excluded from selection in the first place. */}
+                  <DropdownMenu
+                    triggerLabel={`Pass-through (${effectiveSelectedIds.size})`}
+                    triggerClassName={`${btnBase} ${btnSecondary} w-full sm:w-auto`}
+                    disabled={selectionBusy}
+                    items={[
+                      {
+                        title: 'Set pass-through',
+                        subtitle: 'Serve these episodes unmodified',
+                        tooltip: 'Serve these episodes unmodified, with no ad processing',
+                        onClick: () => passthroughMutation.mutate({ enabled: true }),
+                      },
+                      {
+                        title: 'Clear pass-through',
+                        subtitle: 'Resume normal ad processing',
+                        tooltip: 'Resume normal ad processing for these episodes',
+                        onClick: () => passthroughMutation.mutate({ enabled: false }),
+                      },
+                    ]}
+                  />
+                </>
               )}
-              {processedCount > 0 && (
-                <DropdownMenu
-                  triggerLabel={`Reprocess (${processedCount})`}
-                  triggerClassName={`${btnBase} ${btnPrimary} w-full sm:w-auto`}
-                  disabled={selectionBusy}
-                  items={[
-                    { title: 'Reprocess', onClick: () => requestBulkReprocess('reprocess') },
-                    { title: fullReprocessTitle(feedType, llmEnabled), onClick: () => requestBulkReprocess('reprocess_full') },
-                    {
-                      title: 'Re-detect ads',
-                      subtitle: 'Uses existing transcripts',
-                      tooltip: 'Re-detect ads using existing transcripts (skips re-transcription)',
-                      onClick: () => requestBulkReprocess('reprocess_llm'),
-                    },
-                  ]}
-                />
-              )}
-              {/* Pass-through applies regardless of episode status; only actively
-                  processing rows are excluded from selection in the first place. */}
-              <DropdownMenu
-                triggerLabel={`Pass-through (${effectiveSelectedIds.size})`}
-                triggerClassName={`${btnBase} ${btnSecondary} w-full sm:w-auto`}
-                disabled={selectionBusy}
-                items={[
-                  {
-                    title: 'Set pass-through',
-                    subtitle: 'Serve these episodes unmodified',
-                    tooltip: 'Serve these episodes unmodified, with no ad processing',
-                    onClick: () => passthroughMutation.mutate({ enabled: true }),
-                  },
-                  {
-                    title: 'Clear pass-through',
-                    subtitle: 'Resume normal ad processing',
-                    tooltip: 'Resume normal ad processing for these episodes',
-                    onClick: () => passthroughMutation.mutate({ enabled: false }),
-                  },
-                ]}
-              />
             </div>
             {(bulkDeleteRemovesEpisodes ? effectiveSelectedIds.size > 0 : processedCount > 0) && (
               <button

@@ -202,6 +202,18 @@ describe('FeedSettingsPanel streaming override', () => {
     await waitFor(() => expect(mockUpdateFeed).toHaveBeenCalledWith('test-feed', { streamJitOverride: null }));
   });
 
+  it('saves the media address override as on, off and inherit', async () => {
+    const user = userEvent.setup();
+    renderPanel(makeFeed({ mediaAddressOverride: null }));
+    const select = await screen.findByLabelText('Media address');
+    await user.selectOptions(select, 'off');
+    await waitFor(() => expect(mockUpdateFeed).toHaveBeenCalledWith('test-feed', { mediaAddressOverride: false }));
+    await user.selectOptions(select, 'on');
+    await waitFor(() => expect(mockUpdateFeed).toHaveBeenCalledWith('test-feed', { mediaAddressOverride: true }));
+    await user.selectOptions(select, '');
+    await waitFor(() => expect(mockUpdateFeed).toHaveBeenCalledWith('test-feed', { mediaAddressOverride: null }));
+  });
+
   it('shows the global follow-up value, defaulting on, and saves on, off and inherit', async () => {
     const user = userEvent.setup();
     renderPanel(makeFeed({ streamFollowupOverride: null }));
@@ -2521,5 +2533,29 @@ describe('FeedSettingsPanel speech-free gaps override', () => {
   it('renders an explicit feed override', () => {
     renderPanel(makeFeed({ vadGapCutSpeechlessOverride: false }));
     expect((screen.getByRole('combobox', { name: SELECT }) as HTMLSelectElement).value).toBe('keep');
+  });
+});
+
+describe('Direct processing mode', () => {
+  it('offers Direct for a subscribed feed and shows its help text when selected', async () => {
+    renderPanel(makeFeed({ feedType: 'subscribed', processingMode: 'direct', directModeAllowed: true }));
+    const select = await screen.findByLabelText('Processing mode') as HTMLSelectElement;
+    expect(select.value).toBe('direct');
+    expect(within(select).getByRole('option', { name: 'Direct (list episodes, serve publisher audio)' })).toBeDefined();
+    expect(screen.getByText(/lists this feed's episodes and processes nothing/)).toBeDefined();
+  });
+
+  it('sends direct when chosen', async () => {
+    mockUpdateFeed.mockResolvedValue(makeFeed());
+    const user = userEvent.setup();
+    renderPanel(makeFeed({ processingMode: 'standard', directModeAllowed: true }));
+    await user.selectOptions(await screen.findByLabelText('Processing mode'), 'direct');
+    await waitFor(() => expect(mockUpdateFeed).toHaveBeenCalledWith('test-feed', { processingMode: 'direct' }));
+  });
+
+  it.each([false, undefined])('does not offer Direct when the server reports directModeAllowed %s', async (directModeAllowed) => {
+    renderPanel(makeFeed({ feedType: 'subscribed', processingMode: 'standard', directModeAllowed }));
+    const select = await screen.findByLabelText('Processing mode');
+    expect(within(select).queryByRole('option', { name: /^Direct/ })).toBeNull();
   });
 });

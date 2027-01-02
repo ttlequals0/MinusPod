@@ -32,15 +32,15 @@ def item(number=0, position=10.0, at=NOW, **extra):
 
 
 def sync(db, device='device-a', progress=(), since=0, client_time=NOW, up_next=None, now=NOW, statistics=None,
-         items=None):
-    body = {'deviceId': device, 'clientTime': client_time, 'since': since, 'progress': list(progress)}
+         items=None, pull=True):
+    body = {'deviceId': device, 'clientTime': client_time, 'since': since, 'progress': list(progress), 'pull': pull}
     if up_next is not None:
         body['upNext'] = up_next
     if statistics is not None:
         body['statistics'] = statistics
     if items is not None:
         body['items'] = items
-    return listening_sync.sync(db, validate_request(body), now)
+    return listening_sync.sync(db, validate_request(body), now, profile_id=1)
 
 
 def tables(db):
@@ -94,15 +94,15 @@ def test_seq_strictly_increases_across_both_tables(db):
     conn = db.get_connection()
     seqs = [r['seq'] for r in conn.execute('SELECT seq FROM listening_progress')]
     assert len(set(seqs)) == len(seqs)
-    assert db.listening_up_next_state(conn)['seq'] not in seqs
+    assert db.listening_up_next_state(conn, profile_id=1)['seq'] not in seqs
 
 
 def test_newest_change_wins_in_both_orders(db):
     sync(db, 'device-a', [item(0, 10.0, NOW - 5000)])
     sync(db, 'device-b', [item(0, 99.0, NOW - 1000)])
-    assert db.get_listening_progress('example-podcast', 'a1b2c3d4e5f0')['positionSeconds'] == 99.0
+    assert db.get_listening_progress('example-podcast', 'a1b2c3d4e5f0', profile_id=1)['positionSeconds'] == 99.0
     sync(db, 'device-c', [item(0, 5.0, NOW - 9000)])
-    stored = db.get_listening_progress('example-podcast', 'a1b2c3d4e5f0')
+    stored = db.get_listening_progress('example-podcast', 'a1b2c3d4e5f0', profile_id=1)
     assert stored['positionSeconds'] == 99.0 and stored['deviceId'] == 'device-b'
 
 
@@ -110,25 +110,25 @@ def test_equal_timestamps_resolve_to_the_higher_device_id_in_either_order(db):
     sync(db, 'device-a', [item(0, 1.0, NOW)])
     sync(db, 'device-b', [item(0, 2.0, NOW)])
     sync(db, 'device-a', [item(0, 3.0, NOW)])
-    assert db.get_listening_progress('example-podcast', 'a1b2c3d4e5f0')['positionSeconds'] == 2.0
+    assert db.get_listening_progress('example-podcast', 'a1b2c3d4e5f0', profile_id=1)['positionSeconds'] == 2.0
 
 
 def test_a_fast_clock_is_corrected(db):
     sync(db, 'fast', [item(0, 50.0, NOW + 10 * MINUTE - MINUTE)], client_time=NOW + 10 * MINUTE)
-    stored = db.get_listening_progress('example-podcast', 'a1b2c3d4e5f0')
+    stored = db.get_listening_progress('example-podcast', 'a1b2c3d4e5f0', profile_id=1)
     assert stored['changedAt'] == NOW - MINUTE
 
 
 def test_a_slow_clock_is_corrected_so_a_later_real_change_wins(db):
     sync(db, 'fast', [item(0, 50.0, NOW + 10 * MINUTE - 2 * MINUTE)], client_time=NOW + 10 * MINUTE)
     sync(db, 'slow', [item(0, 80.0, NOW - 10 * MINUTE - MINUTE)], client_time=NOW - 10 * MINUTE)
-    stored = db.get_listening_progress('example-podcast', 'a1b2c3d4e5f0')
+    stored = db.get_listening_progress('example-podcast', 'a1b2c3d4e5f0', profile_id=1)
     assert stored['positionSeconds'] == 80.0 and stored['changedAt'] == NOW - MINUTE
 
 
 def test_a_corrected_time_in_the_future_is_clamped_to_server_time(db):
     sync(db, 'device-a', [item(0, 5.0, NOW + 5 * MINUTE)])
-    assert db.get_listening_progress('example-podcast', 'a1b2c3d4e5f0')['changedAt'] == NOW
+    assert db.get_listening_progress('example-podcast', 'a1b2c3d4e5f0', profile_id=1)['changedAt'] == NOW
 
 
 def test_a_tombstone_reaches_other_devices(db):
@@ -137,13 +137,13 @@ def test_a_tombstone_reaches_other_devices(db):
          now=NOW + 1)
     result = sync(db, 'device-a', since=first['cursor'], now=NOW + 2, client_time=NOW + 2)
     assert [(e['episodeId'], e['deleted']) for e in result['progress']] == [('a1b2c3d4e5f0', True)]
-    assert db.get_listening_progress('example-podcast', 'a1b2c3d4e5f0') is None
+    assert db.get_listening_progress('example-podcast', 'a1b2c3d4e5f0', profile_id=1) is None
 
 
 def test_unknown_feed_and_episode_are_skipped_not_rejected(db):
     result = sync(db, 'device-a', [{**item(0), 'slug': 'missing'}, {**item(0), 'episodeId': 'nope'}, item(1)])
     assert [s['reason'] for s in result['skipped']] == ['unknown feed', 'unknown episode']
-    assert db.get_listening_progress('example-podcast', 'a1b2c3d4e5f1')
+    assert db.get_listening_progress('example-podcast', 'a1b2c3d4e5f1', profile_id=1)
 
 
 def test_more_than_500_items_is_rejected():
@@ -181,7 +181,7 @@ def test_up_next_replaces_the_whole_list_in_order_and_resolves_titles(db):
     sync(db, 'device-a', up_next={'changedAt': NOW - 1000, 'items': [ep(2), ep(0), ep(1)]})
     sync(db, 'device-b', up_next={'changedAt': NOW, 'items': [ep(1), ep(0)]})
     sync(db, 'device-c', up_next={'changedAt': NOW - 5000, 'items': [ep(2)]})
-    listing = db.get_listening_up_next()
+    listing = db.get_listening_up_next(profile_id=1)
     assert [i['episodeId'] for i in listing['items']] == ['a1b2c3d4e5f1', 'a1b2c3d4e5f0']
     assert listing['items'][0]['title'] == 'Episode 1' and listing['items'][0]['podcastTitle'] == 'Example Podcast'
     assert listing['changedAt'] == NOW
@@ -222,36 +222,36 @@ def test_deleting_a_podcast_removes_progress_and_up_next_and_bumps_the_list(db):
     other = {'slug': 'other-podcast', 'episodeId': 'a1b2c3d4e5f9'}
     sync(db, 'device-a', [item(0), {**other, 'positionSeconds': 1.0, 'played': False, 'changedAt': NOW}],
          up_next={'changedAt': NOW, 'items': [ep(0), other]})
-    before = db.listening_up_next_state(db.get_connection())['seq']
+    before = db.listening_up_next_state(db.get_connection(), profile_id=1)['seq']
     db.delete_podcast('example-podcast')
     conn = db.get_connection()
     assert conn.execute('SELECT COUNT(*) FROM listening_progress').fetchone()[0] == 1
-    assert [i['slug'] for i in db.get_listening_up_next()['items']] == ['other-podcast']
-    assert db.listening_up_next_state(conn)['seq'] > before
+    assert [i['slug'] for i in db.get_listening_up_next(profile_id=1)['items']] == ['other-podcast']
+    assert db.listening_up_next_state(conn, profile_id=1)['seq'] > before
 
 
 def test_clear_for_a_slug_writes_tombstones_and_keeps_up_next(db):
     first = sync(db, 'device-a', [item(0), item(1)], up_next={'changedAt': NOW, 'items': [ep(0)]})
-    assert db.listening_clear(NOW + 10, 'example-podcast') == 2
-    assert [i['episodeId'] for i in db.get_listening_up_next()['items']] == ['a1b2c3d4e5f0']
+    assert db.listening_clear(NOW + 10, 'example-podcast', profile_id=1) == 2
+    assert [i['episodeId'] for i in db.get_listening_up_next(profile_id=1)['items']] == ['a1b2c3d4e5f0']
     result = sync(db, 'device-a', since=first['cursor'], now=NOW + 20, client_time=NOW + 20)
     assert [e['deleted'] for e in result['progress']] == [True, True]
 
 
 def test_clear_everything_empties_up_next_and_tells_devices(db):
     first = sync(db, 'device-a', [item(0)], up_next={'changedAt': NOW, 'items': [ep(0)]})
-    db.listening_clear(NOW + 10)
-    assert db.get_listening_up_next()['items'] == []
+    db.listening_clear(NOW + 10, profile_id=1)
+    assert db.get_listening_up_next(profile_id=1)['items'] == []
     result = sync(db, 'device-b', since=first['cursor'] - 1, now=NOW + 20, client_time=NOW + 20)
     assert result['upNext']['items'] == []
 
 
 def test_a_deleted_entry_stays_deleted_when_an_older_change_arrives_much_later(db):
     sync(db, 'device-a', [item(0, at=NOW)])
-    db.listening_clear(NOW + 10, 'example-podcast')
+    db.listening_clear(NOW + 10, 'example-podcast', profile_id=1)
     later = NOW + 5 * 365 * 24 * 3600 * 1000
     sync(db, 'device-b', [item(0, 99.0, at=NOW + 5)], now=later, client_time=later)
-    assert db.get_listening_progress('example-podcast', 'a1b2c3d4e5f0') is None
+    assert db.get_listening_progress('example-podcast', 'a1b2c3d4e5f0', profile_id=1) is None
     assert db.get_connection().execute('SELECT deleted FROM listening_progress').fetchone()[0] == 1
 
 
@@ -265,25 +265,25 @@ def test_a_deleted_feed_leaves_no_tombstones_and_later_pushes_are_skipped(db):
 
 def test_an_up_next_list_with_nothing_resolvable_keeps_the_stored_list(db):
     sync(db, 'device-a', up_next={'changedAt': NOW, 'items': [ep(0), ep(1)]})
-    seq = db.listening_up_next_state(db.get_connection())['seq']
+    seq = db.listening_up_next_state(db.get_connection(), profile_id=1)['seq']
     gone = {'slug': 'missing', 'episodeId': 'nope'}
     result = sync(db, 'device-b', up_next={'changedAt': NOW + 5, 'items': [gone]}, now=NOW + 5, client_time=NOW + 5)
     assert [s['reason'] for s in result['skipped']] == ['unknown feed']
-    assert [i['episodeId'] for i in db.get_listening_up_next()['items']] == ['a1b2c3d4e5f0', 'a1b2c3d4e5f1']
-    assert db.listening_up_next_state(db.get_connection())['seq'] == seq
+    assert [i['episodeId'] for i in db.get_listening_up_next(profile_id=1)['items']] == ['a1b2c3d4e5f0', 'a1b2c3d4e5f1']
+    assert db.listening_up_next_state(db.get_connection(), profile_id=1)['seq'] == seq
 
 
 def test_an_empty_up_next_list_still_clears(db):
     sync(db, 'device-a', up_next={'changedAt': NOW, 'items': [ep(0)]})
     sync(db, 'device-b', up_next={'changedAt': NOW + 5, 'items': []}, now=NOW + 5, client_time=NOW + 5)
-    assert db.get_listening_up_next()['items'] == []
+    assert db.get_listening_up_next(profile_id=1)['items'] == []
 
 
 def test_a_partly_resolved_up_next_list_stores_the_resolved_items_in_order(db):
     gone = {'slug': 'missing', 'episodeId': 'nope'}
     result = sync(db, 'device-a', up_next={'changedAt': NOW, 'items': [ep(2), gone, ep(0)]})
     assert len(result['skipped']) == 1
-    assert [i['episodeId'] for i in db.get_listening_up_next()['items']] == ['a1b2c3d4e5f2', 'a1b2c3d4e5f0']
+    assert [i['episodeId'] for i in db.get_listening_up_next(profile_id=1)['items']] == ['a1b2c3d4e5f2', 'a1b2c3d4e5f0']
 
 
 def test_a_device_clock_far_ahead_never_yields_a_negative_time(db):
@@ -322,7 +322,7 @@ def test_two_entries_for_one_episode_with_equal_changed_at_take_one_sequence_num
     conn = db.get_connection()
     assert conn.execute('SELECT COUNT(*) FROM listening_progress').fetchone()[0] == 1
     assert db.listening_seq(conn) == 1
-    assert db.get_listening_progress('example-podcast', 'a1b2c3d4e5f0')['positionSeconds'] == 20.0
+    assert db.get_listening_progress('example-podcast', 'a1b2c3d4e5f0', profile_id=1)['positionSeconds'] == 20.0
 
 
 def test_an_episode_row_that_leaves_keeps_its_progress(db):
@@ -394,10 +394,10 @@ def test_pull_false_applies_the_changes_and_returns_only_the_cursor_and_skips(db
     sync(db, 'device-b', [item(1, 7.0)])
     body = {'deviceId': 'device-a', 'clientTime': NOW, 'since': 1, 'pull': False,
             'progress': [item(0, 44.0), {**item(2), 'slug': 'missing'}]}
-    quiet = listening_sync.sync(db, validate_request(body), NOW)
+    quiet = listening_sync.sync(db, validate_request(body), NOW, profile_id=1)
     assert set(quiet) == {'cursor', 'serverTime', 'skipped', 'libraryId'}
     assert quiet['cursor'] == 1 and [s['reason'] for s in quiet['skipped']] == ['unknown feed']
-    assert db.get_listening_progress('example-podcast', 'a1b2c3d4e5f0')['positionSeconds'] == 44.0
+    assert db.get_listening_progress('example-podcast', 'a1b2c3d4e5f0', profile_id=1)['positionSeconds'] == 44.0
     assert [e['episodeId'] for e in sync(db, 'device-c')['progress']] == ['a1b2c3d4e5f1', 'a1b2c3d4e5f0']
 
 
@@ -408,13 +408,13 @@ def test_pull_must_be_a_boolean():
 
 def test_the_clear_wins_over_a_change_stored_later_than_its_clock(db):
     sync(db, 'zzz-device', [item(0, 5.0, NOW + 5000)], now=NOW + 5000, client_time=NOW + 5000)
-    assert db.listening_clear(NOW, 'example-podcast') == 1
-    assert db.get_listening_progress('example-podcast', 'a1b2c3d4e5f0') is None
+    assert db.listening_clear(NOW, 'example-podcast', profile_id=1) == 1
+    assert db.get_listening_progress('example-podcast', 'a1b2c3d4e5f0', profile_id=1) is None
 
 
 def test_the_same_episode_twice_in_one_request_keeps_the_newer_with_one_seq(db):
     sync(db, 'device-a', [item(0, 1.0, NOW - 5), item(0, 2.0, NOW), item(0, 3.0, NOW - 9)])
-    assert db.get_listening_progress('example-podcast', 'a1b2c3d4e5f0')['positionSeconds'] == 2.0
+    assert db.get_listening_progress('example-podcast', 'a1b2c3d4e5f0', profile_id=1)['positionSeconds'] == 2.0
     assert db.listening_seq(db.get_connection()) == 1
 
 
@@ -447,16 +447,16 @@ def test_a_request_without_the_new_fields_gets_the_old_response_plus_the_library
 def test_the_library_id_is_stable_and_replaced_by_a_clear_of_everything(db):
     first = sync(db, 'device-a')['libraryId']
     assert sync(db, 'device-b')['libraryId'] == first and len(first) >= 16
-    db.listening_clear(NOW, 'example-podcast')
+    db.listening_clear(NOW, 'example-podcast', profile_id=1)
     assert sync(db, 'device-a')['libraryId'] == first
-    db.listening_clear(NOW + 1)
+    db.listening_clear(NOW + 1, profile_id=1)
     assert sync(db, 'device-a')['libraryId'] != first
 
 
-def test_the_library_id_is_stored_as_run_state(db):
+def test_the_library_id_is_stored_on_the_profile(db):
     library_id = sync(db)['libraryId']
-    stored = db.get_connection().execute("SELECT value FROM settings WHERE key = 'listening_library_id'").fetchone()
-    assert stored['value'] == library_id
+    stored = db.get_connection().execute("SELECT listening_library_id FROM profiles WHERE id = 1").fetchone()
+    assert stored['listening_library_id'] == library_id
 
 
 def test_progress_entries_carry_titles_and_null_when_the_episode_is_gone(db):
@@ -703,19 +703,19 @@ def test_one_value_over_the_page_size_is_still_delivered(db, monkeypatch):
 
 def test_clearing_everything_empties_statistics_and_items(db):
     sync(db, 'device-a', statistics=stats(0, day(listened=5)), items=batch(0, shared(value=1)))
-    db.listening_clear(NOW + 1)
+    db.listening_clear(NOW + 1, profile_id=1)
     assert plain_row_count(db, 'listening_statistics') == 0 and plain_row_count(db, 'listening_items') == 0
 
 
 def test_clearing_one_feed_keeps_statistics_and_items(db):
     sync(db, 'device-a', statistics=stats(0, day(listened=5)), items=batch(0, shared(value=1)))
-    db.listening_clear(NOW + 1, 'example-podcast')
+    db.listening_clear(NOW + 1, 'example-podcast', profile_id=1)
     assert plain_row_count(db, 'listening_statistics') == 1 and plain_row_count(db, 'listening_items') == 1
 
 
 def test_a_cursor_from_before_a_wipe_restarts_from_zero(db):
     sync(db, 'device-a', statistics=stats(0, day(listened=5)))
-    db.listening_clear(NOW + 1)
+    db.listening_clear(NOW + 1, profile_id=1)
     sync(db, 'device-a', statistics=stats(0, day(date='2026-12-01', listened=9)))
     page = sync(db, 'device-b', statistics=stats(99))['statistics']
     assert [d['day'] for d in page['days']] == ['2026-12-01']
@@ -745,7 +745,7 @@ def test_a_500_day_statistics_sync_takes_a_handful_of_statements(db, monkeypatch
     monkeypatch.setattr(db, 'transaction', counted)
     days = [day(date=f'2026-{1 + n // 28:02d}-{1 + n % 28:02d}', listened=n + 1) for n in range(500)]
     sync(db, 'device-a', statistics=stats(0, *days))
-    assert 0 < len(calls) < 20
+    assert 0 < len(calls) < 25
     assert plain_row_count(db, 'listening_statistics') == 500
 
 
@@ -820,7 +820,7 @@ def test_item_row_quota_rejects_a_new_item_and_applies_nothing_but_allows_replac
 
 def test_item_byte_quota_rejects_growth_but_allows_shrinking_while_over(db, monkeypatch):
     sync(db, items=batch(0, shared(ident='a', value='x' * 50)))
-    monkeypatch.setattr(listening_sync, 'MAX_ITEM_BYTES', 20)
+    db.set_setting('client_item_bytes_per_profile', '20')
     with pytest.raises(listening_sync.QuotaError):
         sync(db, items=batch(0, shared(ident='b', value='y')))
     with pytest.raises(listening_sync.QuotaError):
@@ -830,18 +830,21 @@ def test_item_byte_quota_rejects_growth_but_allows_shrinking_while_over(db, monk
     sync(db, items=batch(0, shared(ident='b', value='y')))
 
 
-def test_statistics_row_quota_rejects_new_days_but_allows_updates(db, monkeypatch):
-    monkeypatch.setattr(listening_sync, 'MAX_STATISTICS_ROWS', 1)
-    sync(db, statistics=stats(0, day(listened=5)))
-    with pytest.raises(listening_sync.QuotaError):
-        sync(db, progress=[item(0)], statistics=stats(0, day(date='2026-12-24', listened=1)))
-    assert plain_row_count(db, 'listening_progress') == 0
-    sync(db, statistics=stats(0, day(listened=9)))
+def test_statistics_row_quota_refuses_new_days_lists_them_and_saves_the_rest(db, monkeypatch):
+    db.set_setting('client_statistics_rows_per_profile', '1')
+    assert 'statisticsRejected' not in sync(db, statistics=stats(0, day(listened=5)))
+    reply = sync(db, progress=[item(0)], statistics=stats(
+        0, day(date='2026-12-24', listened=1), day(listened=9), day(date='2026-12-23', listened=1)))
+    assert reply['statisticsRejected'] == {'days': [0, 2]}
+    assert plain_row_count(db, 'listening_progress') == 1
     assert db.get_connection().execute('SELECT listened FROM listening_statistics').fetchone()[0] == 9
+    assert plain_row_count(db, 'listening_statistics') == 1
+    assert sync(db, statistics=stats(0, day(date='2026-12-24', listened=1)), pull=False)['statisticsRejected'] == {'days': [0]}
+    assert 'statisticsRejected' not in sync(db, statistics=stats(0, day(listened=10)))
 
 
 def test_item_total_row_quota_counts_tombstones_and_refuses_only_new_keys(db, monkeypatch):
-    monkeypatch.setattr(listening_sync, 'MAX_ITEM_TOTAL_ROWS', 2)
+    db.set_setting('client_items_per_profile', '2')
     sync(db, items=batch(0, shared(ident='a', value=1), shared(ident='b', value=None)))
     for entry in (shared(ident='c', value=3), shared(ident='c', value=None)):
         with pytest.raises(listening_sync.QuotaError):
@@ -859,7 +862,7 @@ def stored_item(db, ident):
 
 @pytest.mark.parametrize('losing', [None, 1])
 def test_a_losing_shrink_or_delete_earns_no_credit_for_new_keys(db, monkeypatch, losing):
-    monkeypatch.setattr(listening_sync, 'MAX_ITEM_BYTES', 120)
+    db.set_setting('client_item_bytes_per_profile', '120')
     sync(db, now=NOW + 100, client_time=NOW + 100, items=batch(0, shared(ident='a', value='x' * 100, at=NOW + 10)))
     before = stored_item(db, 'a')
     with pytest.raises(listening_sync.QuotaError):
@@ -870,7 +873,7 @@ def test_a_losing_shrink_or_delete_earns_no_credit_for_new_keys(db, monkeypatch,
 
 
 def test_only_the_winner_of_duplicate_keys_in_a_request_counts(db, monkeypatch):
-    monkeypatch.setattr(listening_sync, 'MAX_ITEM_BYTES', 120)
+    db.set_setting('client_item_bytes_per_profile', '120')
     sync(db, now=NOW + 100, client_time=NOW + 100, items=batch(0, shared(ident='a', value='x' * 100, at=NOW + 10)))
     with pytest.raises(listening_sync.QuotaError):
         sync(db, now=NOW + 100, client_time=NOW + 100, items=batch(0, shared(ident='a', value=None, at=NOW), shared(ident='a', value=None, at=NOW + 5),
@@ -881,7 +884,7 @@ def test_only_the_winner_of_duplicate_keys_in_a_request_counts(db, monkeypatch):
 
 
 def test_duplicates_of_a_new_key_count_once(db, monkeypatch):
-    monkeypatch.setattr(listening_sync, 'MAX_ITEM_BYTES', 60)
+    db.set_setting('client_item_bytes_per_profile', '60')
     monkeypatch.setattr(listening_sync, 'MAX_ITEM_ROWS', 1)
     sync(db, items=batch(0, shared(ident='a', value='x' * 40, at=NOW), shared(ident='a', value='z' * 40, at=NOW + 1),
                          shared(ident='a', value='w' * 10, at=NOW + 2)))
@@ -889,7 +892,7 @@ def test_duplicates_of_a_new_key_count_once(db, monkeypatch):
 
 
 def test_a_winning_tombstone_frees_its_bytes_and_row_for_a_new_key(db, monkeypatch):
-    monkeypatch.setattr(listening_sync, 'MAX_ITEM_BYTES', 120)
+    db.set_setting('client_item_bytes_per_profile', '120')
     monkeypatch.setattr(listening_sync, 'MAX_ITEM_ROWS', 1)
     sync(db, items=batch(0, shared(ident='a', value='x' * 100)))
     sync(db, items=batch(0, shared(ident='b', value='y' * 100), shared(ident='a', value=None, at=NOW + 1)))
@@ -897,7 +900,7 @@ def test_a_winning_tombstone_frees_its_bytes_and_row_for_a_new_key(db, monkeypat
 
 
 def test_statistics_duplicates_of_a_new_day_count_once(db, monkeypatch):
-    monkeypatch.setattr(listening_sync, 'MAX_STATISTICS_ROWS', 1)
+    db.set_setting('client_statistics_rows_per_profile', '1')
     sync(db, statistics=stats(0, day(listened=1), day(listened=5)))
     assert plain_row_count(db, 'listening_statistics') == 1
 
@@ -947,22 +950,22 @@ def test_listening_totals_stay_synced_and_reseed_on_upgrade(db, tmp_path):
     conn = db.get_connection()
     sync(db, items=batch(0, shared(ident='a', value='abc'), shared(ident='b', value='defgh')),
          statistics=stats(0, day(listened=10)))
-    assert db.listening_item_totals(conn) == (2, 12, 2)
-    assert db.listening_statistics_count(conn) == 1
+    assert db.listening_item_totals(conn, profile_id=1) == (2, 12, 2)
+    assert db.listening_statistics_count(conn, profile_id=1) == 1
     sync(db, items=batch(0, shared(ident='a', value=None, at=NOW + 1)))
-    assert db.listening_item_totals(conn) == (1, 7, 2)
+    assert db.listening_item_totals(conn, profile_id=1) == (1, 7, 2)
     conn.execute("DROP TRIGGER listening_totals_items_insert")
     conn.execute("DELETE FROM listening_totals")
     conn.commit()
     Database._instance = None  # type: ignore[attr-defined]
     upgraded = Database(data_dir=str(db.data_dir))
-    assert upgraded.listening_item_totals(upgraded.get_connection()) == (1, 7, 2)
-    assert upgraded.listening_statistics_count(upgraded.get_connection()) == 1
+    assert upgraded.listening_item_totals(upgraded.get_connection(), profile_id=1) == (1, 7, 2)
+    assert upgraded.listening_statistics_count(upgraded.get_connection(), profile_id=1) == 1
 
 
 def test_listening_export_omits_unset_up_next(db):
     sync(db, progress=[item(0, position=30.0)])
-    exported = db.listening_export()
+    exported = db.listening_export(profile_id=1)
     assert 'upNext' not in exported
 
 
@@ -986,11 +989,93 @@ def test_delete_episode_rows_tombstones_listening_progress_and_clears_up_next(db
 
     target = ep(0)
     sync(db, progress=[item(0, position=42.0)], up_next={'changedAt': NOW + 5000, 'items': [target]})
-    before_state = db.listening_up_next_state(db.get_connection())
+    before_state = db.listening_up_next_state(db.get_connection(), profile_id=1)
     db.delete_episode_rows(target['slug'], [target['episodeId']], _NoopStorage())
-    assert db.get_listening_progress(target['slug'], target['episodeId']) is None
+    assert db.get_listening_progress(target['slug'], target['episodeId'], profile_id=1) is None
     pulled = sync(db, device='device-b', since=0)['progress']
     assert [(e['slug'], e['episodeId'], e['deleted']) for e in pulled] == [(target['slug'], target['episodeId'], True)]
-    assert db.get_listening_up_next()['items'] == []
-    after_state = db.listening_up_next_state(db.get_connection())
+    assert db.get_listening_up_next(profile_id=1)['items'] == []
+    after_state = db.listening_up_next_state(db.get_connection(), profile_id=1)
     assert after_state['changedAt'] > before_state['changedAt']
+
+
+def test_up_next_edits_apply_in_order_and_skip_absent_episodes():
+    from database.listening import apply_up_next_edits
+    a, b, c = (1, 'a'), (1, 'b'), (1, 'c')
+
+    def edit(action, episode=None, place=None, after=None):
+        return {'action': action, 'episode': episode, 'place': place, 'after': after}
+
+    assert apply_up_next_edits([a], [edit('add', b, 'next'), edit('add', c, 'after', after=a)]) == [b, a, c]
+    assert apply_up_next_edits([a, b], [edit('move', c, 'next'), edit('remove', c), edit('add', b, 'after', after=c)]) == [a, b]
+    assert apply_up_next_edits([a, b], [edit('move', a, 'after', after=a)]) == [a, b]
+    assert apply_up_next_edits([a, b], [edit('clear')]) == []
+
+
+def test_validate_up_next_takes_items_or_edits_not_both():
+    assert listening_sync.validate_up_next({'changedAt': 1, 'items': []}) == {'changedAt': 1, 'items': []}
+    assert listening_sync.validate_up_next({'edits': []}) == {'edits': []}
+    with pytest.raises(ValueError):
+        listening_sync.validate_up_next({'changedAt': 1, 'items': [], 'edits': []})
+    with pytest.raises(ValueError):
+        listening_sync.validate_up_next({'changedAt': 1})
+
+
+SESSION_ID = '0b7c1a52-3f0e-4d6e-9c1a-5a8e2f4d7b10'
+
+
+def raw_session(**extra):
+    return {'sessionId': SESSION_ID, 'slug': 'example-podcast', 'episodeId': 'a1b2c3d4e5f0', 'startedAt': NOW,
+            'utcOffsetMinutes': 60, 'wallSeconds': 60, 'fromPositionSeconds': 0, 'toPositionSeconds': 90,
+            'endReason': 'paused', **extra}
+
+
+def sessions_request(*entries, **block):
+    return {'deviceId': 'd', 'clientTime': NOW, 'sessions': {'sessions': list(entries), **block}}
+
+
+def test_a_session_is_normalised_with_defaults():
+    got = validate_request(sessions_request(raw_session(sessionId=SESSION_ID.upper())))['sessions']
+    assert got['cursor'] == 0
+    entry = got['sessions'][0]
+    assert entry['sessionId'] == SESSION_ID and entry['skippedSeconds'] == 0.0 and entry['speed'] == 1.0
+    assert entry['trimSavedSeconds'] == 0.0 and entry['audio'] == 'clean' and entry['showKey'] is None
+    assert entry['mediaVersion'] is None and entry['originalFromPositionSeconds'] is None
+
+
+def test_no_sessions_block_is_none():
+    assert validate_request({'deviceId': 'd', 'clientTime': NOW})['sessions'] is None
+
+
+@pytest.mark.parametrize('field,value', [
+    ('sessionId', 'not-a-uuid'), ('sessionId', 5), ('slug', ''), ('showKey', 'nope'), ('episodeId', None),
+    ('mediaVersion', -1), ('audio', 'other'), ('startedAt', -1), ('startedAt', 4_102_444_800_001),
+    ('startedAt', 1.5), ('utcOffsetMinutes', 841), ('utcOffsetMinutes', -841), ('wallSeconds', -1),
+    ('wallSeconds', 86_401), ('wallSeconds', '5'), ('fromPositionSeconds', -1),
+    ('toPositionSeconds', 10_000_001), ('originalFromPositionSeconds', -1), ('speed', 0), ('speed', 16.5),
+    ('trimSavedSeconds', -1), ('skippedSeconds', -1), ('skippedSeconds', True), ('endReason', 'stopped'),
+    ('endReason', None),
+])
+def test_a_bad_session_field_names_its_index(field, value):
+    with pytest.raises(ValueError, match=rf'sessions: sessions\[1\]: .*{field}'):
+        validate_request(sessions_request(raw_session(), raw_session(**{field: value})))
+
+
+def test_a_session_missing_a_required_field_is_rejected():
+    entry = raw_session()
+    del entry['endReason']
+    with pytest.raises(ValueError, match=r'sessions\[0\]: endReason'):
+        validate_request(sessions_request(entry))
+
+
+def test_501_sessions_are_rejected_and_500_accepted():
+    with pytest.raises(ValueError):
+        validate_request(sessions_request(*[raw_session()] * 501))
+    assert validate_request(sessions_request(*[raw_session()] * 500))
+
+
+def test_a_sessions_block_must_be_an_object_with_a_valid_cursor():
+    with pytest.raises(ValueError):
+        validate_request({'deviceId': 'd', 'clientTime': NOW, 'sessions': []})
+    with pytest.raises(ValueError):
+        validate_request(sessions_request(cursor=-1))

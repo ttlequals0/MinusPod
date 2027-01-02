@@ -1,5 +1,5 @@
 import { ReactNode, type SyntheticEvent, useEffect, useId, useRef } from 'react';
-import { btnBase, btnDestructive, btnOutline, btnPrimary } from './buttonStyles';
+import { btnBase, btnDestructive, btnOutline, btnPrimary, btnSecondary } from './buttonStyles';
 import CloseButton from './CloseButton';
 import { focusRing } from './fieldStyles';
 
@@ -191,13 +191,16 @@ interface ConfirmModalProps {
   busyLabel?: string;
   destructive?: boolean;
   pending?: boolean;
+  confirmDisabled?: boolean;
+  // A third choice between Cancel and the confirm button.
+  alternate?: { label: string; onClick: () => void };
   onCancel: () => void;
   onConfirm: () => void;
 }
 
 export function ConfirmModal({
   title, children, confirmLabel = 'Delete', busyLabel = 'Deleting...',
-  destructive = true, pending = false, onCancel, onConfirm,
+  destructive = true, pending = false, confirmDisabled = false, alternate, onCancel, onConfirm,
 }: ConfirmModalProps) {
   const titleId = useId();
   return (
@@ -207,7 +210,7 @@ export function ConfirmModal({
         <h2 id={titleId} className="min-w-0 break-words text-lg font-semibold text-foreground">{title}</h2>
       )}
       footer={(
-        <div className="flex w-full justify-end gap-2 max-sm:[&>*]:flex-auto">
+        <div className={`flex w-full ${alternate ? 'flex-wrap ' : ''}justify-end gap-2 max-sm:[&>*]:flex-auto`}>
           <button
             type="button"
             onClick={onCancel}
@@ -216,10 +219,15 @@ export function ConfirmModal({
           >
             Cancel
           </button>
+          {alternate && (
+            <button type="button" onClick={alternate.onClick} disabled={pending} className={`${dialogFooterBtn} ${btnSecondary}`}>
+              {alternate.label}
+            </button>
+          )}
           <button
             type="button"
             onClick={onConfirm}
-            disabled={pending}
+            disabled={pending || confirmDisabled}
             className={`${dialogFooterBtn} ${destructive ? btnDestructive : btnPrimary}`}
           >
             {pending ? busyLabel : confirmLabel}

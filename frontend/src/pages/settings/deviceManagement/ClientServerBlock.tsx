@@ -1,0 +1,169 @@
+import { useId, useState, type FormEvent } from 'react';
+import { ArrowDown, ArrowUp, X } from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { DemoDisabled } from '../../../components/DemoDisabled';
+import { btnBase, btnGhost, btnOutline, btnPrimary, touchTarget } from '../../../components/buttonStyles';
+import { focusRing, inputBase, invalidFieldBase, labelBase } from '../../../components/fieldStyles';
+import { tableBody, tableCard } from '../../../components/tableStyles';
+import { useUnsavedChanges } from '../../../hooks/useUnsavedChanges';
+import { getErrorMessage } from '../../../api/client';
+import { CLIENT_SETTINGS_QUERY_KEY, getClientSettings, updateClientSettings, type ClientSettings } from '../../../api/clientAdmin';
+
+const MAX_NAME_LENGTH = 64;
+
+const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((v, i) => v === b[i]);
+
+const storedAddresses = (s: ClientSettings) => (s.addressesAreDefault ? [] : s.addresses);
+
+function ClientServerBlock({ enabled = true }: { enabled?: boolean }) {
+  const { data: settings, isError } = useQuery({ queryKey: CLIENT_SETTINGS_QUERY_KEY, queryFn: getClientSettings, enabled });
+  return (
+    <div className="space-y-4">
+      {isError ? (
+        <p role="alert" className="text-sm text-destructive">Could not load server settings.</p>
+      ) : settings && <ServerForm settings={settings} />}
+    </div>
+  );
+}
+
+function ServerForm({ settings }: { settings: ClientSettings }) {
+  const queryClient = useQueryClient();
+  const nameId = useId();
+  const addressId = useId();
+  // Edits overlay the stored values; null means unedited.
+  const [nameEdit, setNameEdit] = useState<string | null>(null);
+  const [listEdit, setListEdit] = useState<string[] | null>(null);
+  const [draft, setDraft] = useState('');
+  const [nameError, setNameError] = useState<string | null>(null);
+  const [addressError, setAddressError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+
+  const name = nameEdit ?? settings.serverName;
+  const stored = storedAddresses(settings);
+  const list = listEdit ?? stored;
+  const feedAddress = settings.addressesAreDefault ? (settings.addresses[0] ?? null) : null;
+
+  const dirty = name.trim() !== settings.serverName || !sameList(list, stored) || draft.trim() !== '';
+  useUnsavedChanges(dirty);
+
+  const mutation = useMutation({
+    mutationFn: (addresses: string[]) => updateClientSettings({ serverName: name.trim(), addresses }),
+    onSuccess: (next) => {
+      setNameError(null);
+      setAddressError(null);
+      setNameEdit(null);
+      setListEdit(null);
+      setDraft('');
+      setSaved(true);
+      queryClient.setQueryData(CLIENT_SETTINGS_QUERY_KEY, next);
+    },
+    onError: (e) => {
+      const message = getErrorMessage(e, 'Could not save the server settings.');
+      const addressProblem = /address/i.test(message);
+      setNameError(addressProblem ? null : message);
+      setAddressError(addressProblem ? message : null);
+    },
+  });
+
+  const edit = (next: string[]) => { setListEdit(next); setAddressError(null); setSaved(false); };
+  const move = (i: number, by: number) => {
+    const next = [...list];
+    [next[i], next[i + by]] = [next[i + by], next[i]];
+    edit(next);
+  };
+  const add = () => {
+    const value = draft.trim().replace(/\/+$/, '');
+    if (!value) return;
+    if (!list.includes(value)) edit([...list, value]);
+    setDraft('');
+  };
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (mutation.isPending) return;
+    if (!name.trim() || name.trim().length > MAX_NAME_LENGTH) {
+      setNameError(`Enter 1 to ${MAX_NAME_LENGTH} characters.`);
+      return;
+    }
+    const pending = draft.trim().replace(/\/+$/, '');
+    mutation.mutate(pending && !list.includes(pending) ? [...list, pending] : list);
+  };
+
+  return (
+    <form onSubmit={submit} noValidate className="space-y-4">
+      <div>
+        <label htmlFor={nameId} className={labelBase}>Server name</label>
+        <input
+          id={nameId}
+          type="text"
+          value={name}
+          maxLength={MAX_NAME_LENGTH}
+          onChange={(e) => { setNameEdit(e.target.value); setNameError(null); setSaved(false); }}
+          aria-invalid={nameError ? true : undefined}
+          aria-describedby={`${nameId}-help${nameError ? ` ${nameId}-error` : ''}`}
+          className={`${inputBase} ${invalidFieldBase} w-full`}
+        />
+        <p id={`${nameId}-help`} className="mt-1 text-sm text-muted-foreground">Apps show this name for the server.</p>
+        {nameError && <p id={`${nameId}-error`} role="alert" className="mt-1 text-sm text-destructive">{nameError}</p>}
+      </div>
+
+      <div>
+        <h4 className="text-sm font-medium text-foreground mb-1">Addresses</h4>
+        <p id={`${addressId}-rule`} className="text-sm text-muted-foreground mb-2">
+          Apps try these in order and use the first that responds. An address outside the local network must use https.
+        </p>
+        {list.length === 0 ? (
+          <div className="mb-2 space-y-1 text-sm text-muted-foreground">
+            <p>The server uses its feed address until an address is added.</p>
+            {feedAddress && <p className="break-all font-mono text-foreground">{feedAddress}</p>}
+          </div>
+        ) : (
+          <ul aria-label="Addresses in order of use" className={`${tableCard} ${tableBody} mb-2`}>
+            {list.map((address, i) => (
+              <li key={address} className="flex flex-col gap-1 px-3 py-2 sm:flex-row sm:items-center sm:py-1">
+                <span className="min-w-0 flex-1 break-all font-mono text-sm text-foreground">{address}</span>
+                <span className="flex shrink-0 justify-end gap-1">
+                <button type="button" disabled={i === 0} onClick={() => move(i, -1)} aria-label={`Move ${address} up`}
+                  className={`${btnBase} ${btnGhost} ${touchTarget} shrink-0 justify-center`}><ArrowUp className="h-4 w-4" aria-hidden="true" /></button>
+                <button type="button" disabled={i === list.length - 1} onClick={() => move(i, 1)} aria-label={`Move ${address} down`}
+                  className={`${btnBase} ${btnGhost} ${touchTarget} shrink-0 justify-center`}><ArrowDown className="h-4 w-4" aria-hidden="true" /></button>
+                <button type="button" onClick={() => edit(list.filter((a) => a !== address))} aria-label={`Remove ${address}`}
+                  className={`${btnBase} ${btnGhost} ${touchTarget} shrink-0 justify-center`}><X className="h-4 w-4" aria-hidden="true" /></button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <label htmlFor={addressId} className={labelBase}>New address</label>
+        <div className="flex flex-wrap items-stretch gap-2">
+          <input
+            id={addressId}
+            type="url"
+            value={draft}
+            inputMode="url"
+            autoCapitalize="none"
+            spellCheck={false}
+            onChange={(e) => { setDraft(e.target.value); setAddressError(null); }}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } }}
+            placeholder="https://minuspod.example.com"
+            aria-invalid={addressError ? true : undefined}
+            aria-describedby={`${addressId}-rule${addressError ? ` ${addressId}-error` : ''}`}
+            className={`${inputBase} min-w-0 flex-1 basis-48 ${invalidFieldBase}`}
+          />
+          <button type="button" onClick={add} disabled={!draft.trim()} className={`${btnBase} ${btnOutline} ${focusRing}`}>Add address</button>
+        </div>
+        {addressError && <p id={`${addressId}-error`} role="alert" className="mt-1 text-sm text-destructive">{addressError}</p>}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3">
+        <DemoDisabled>
+          <button type="submit" disabled={mutation.isPending} className={`${btnBase} ${btnPrimary}`}>
+            {mutation.isPending ? 'Saving...' : 'Save server settings'}
+          </button>
+        </DemoDisabled>
+        {saved && !dirty && <span role="status" className="text-sm text-success">Server settings saved.</span>}
+      </div>
+    </form>
+  );
+}
+
+export default ClientServerBlock;

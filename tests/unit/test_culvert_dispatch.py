@@ -8,6 +8,7 @@ import pytest
 from flask import Response, request
 
 from tests.app_bootstrap import bootstrap
+from tests.client_helpers import issue_device
 from utils.episode_paths import episode_relative_path
 
 _test_data_dir = bootstrap('culvert_dispatch_test_', passphrase='culvert-dispatch-pass')
@@ -20,6 +21,9 @@ import secrets_crypto  # noqa: E402
 from culvert_identity import IDENTITY_KEYS  # noqa: E402
 from main_app import app, db, storage  # noqa: E402
 from main_app.routes import FEED_LISTENER_ENDPOINTS  # noqa: E402
+from base_url import get_base_url  # noqa: E402
+from main_app.feed_auth import active_feed_key  # noqa: E402
+from rss_parser import RSS_RENDER_VERSION, render_marker  # noqa: E402
 from utils.feed_listener import is_culvert_request, is_feed_listener_request  # noqa: E402
 
 SLUG_KEY = 'ab' * 32
@@ -75,7 +79,9 @@ def world(tmp_path):
     path.write_bytes(AUDIO)
 
     def refresh(slug, url, force=False, lock_timeout=None):
-        storage.save_rss(slug, RSS)
+        prologue = (f'\n<!-- minuspod-rss-render-version:{RSS_RENDER_VERSION} -->\n'
+                    f'{render_marker(get_base_url(), active_feed_key(db))}\n')
+        storage.save_rss(slug, RSS.replace('<rss', prologue + '<rss', 1))
 
     with patch('main_app.routes.get_feed_map', side_effect=feed_map), \
          patch('main_app.feeds.refresh_rss_feed', side_effect=refresh), \
@@ -148,7 +154,8 @@ def test_translation_of_every_route_shape(remote, local):
     f'/{SLUG}', f'/episodes/{SLUG}/{EP}.mp3', f'/api/v1/feeds/{SLUG}/artwork', f'/{SLUG}/cover-minuspod.jpg',
     '/' + '0' * 16, f'/episodes/{"0" * 16}/{EP}.mp3',
     f'/{h("recents")}', '/episodes/recents/' + EP + '.mp3', '/api/v1/feeds/recents/artwork', '/recents/other',
-    '/api/v1/feeds', '/api/v1/auth/login', '/ui/', '/health', '/favicon.ico', '/', f'/{h(SLUG)}/',
+    '/api/v1/feeds', '/api/v1/auth/login', '/api/v1/client/ping', '/api/v1/client/me', '/api/v1/client/events',
+    '/api/v1/client/pair/claim', f'/api/v1/client/feeds/{SLUG}/episodes/{EP}/original.mp3', '/ui/', '/health', '/favicon.ico', '/', f'/{h(SLUG)}/',
     f'/{h(SLUG)}/../health', f'/episodes/{h(SLUG)}/{EP}.mp3%0a', 'no-leading-slash', f'/{h(SLUG)}\x00',
 ])
 def test_remote_namespace_serves_hashes_only(remote):
@@ -479,6 +486,30 @@ def test_valid_global_and_scoped_keys_work_through_culvert(public):
         assert call(f'/{h(SLUG)}', query=f'key={token}').status == 200
         assert call(f'/episodes/{h(SLUG)}/{EP}.mp3', query=f'key={token}', headers={'Range': 'bytes=0-1'}).status == 206
     assert call(f'/{h(OTHER)}', query=f'key={scoped}').status == 401
+
+
+def _device_key():
+    db.get_connection().execute("DELETE FROM device_tokens")
+    db.get_connection().commit()
+    return issue_device(db, db.list_profiles()[0]['id'], 'phone-1')
+
+
+@pytest.mark.parametrize('auth', [True, False])
+def test_device_key_works_through_culvert_and_is_personalised(auth):
+    _set_settings(auth, True)
+    issued = _device_key()
+    key = issued['feed_key']
+    assert call(f'/{h(SLUG)}', query=f'key={key}').status == 200
+    assert call(f'/{h(OTHER)}', query=f'key={key}').status == 200
+    assert call(f'/episodes/{h(SLUG)}/{EP}.mp3', query=f'key={key}', headers={'Range': 'bytes=0-1'}).status == 206
+    db.revoke_device(issued['profile_id'], 'phone-1')
+    assert call(f'/{h(SLUG)}', query=f'key={key}').status == 401
+
+
+def test_culvert_device_key_rejected_when_wrong():
+    _set_settings(True, True)
+    key_id = _device_key()['feed_key'].split('.')[0]
+    assert call(f'/{h(SLUG)}', query=f'key={key_id}.{"0" * 64}').status == 401
 
 
 def test_culvert_with_feed_auth_off_still_needs_a_stored_valid_key():

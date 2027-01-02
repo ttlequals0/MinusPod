@@ -59,6 +59,7 @@ function ClientIp({ ip }: { ip: string }) {
 }
 
 function SubscriberCell({ row }: { row: DownloadHistoryEntry }) {
+  if (row.device) return <>{row.device.name} ({row.device.profileUsername})</>;
   if (!row.subscriberLabel) return <>-</>;
   return (
     <>

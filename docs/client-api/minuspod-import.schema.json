@@ -1,0 +1,367 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://minuspod.app/schemas/client/minuspod-import.schema.json",
+  "title": "MinusPod import format, version 1",
+  "description": "One file that an importer produces from another app's export, and that POST /import accepts with source minuspod. GET /client/me/export returns the same format. Every row has a sourceId that is stable for the source, so importing one file twice writes each row once.",
+  "type": "object",
+  "required": [
+    "format",
+    "version",
+    "source",
+    "shows"
+  ],
+  "properties": {
+    "format": {
+      "const": "minuspod-import"
+    },
+    "version": {
+      "const": 1
+    },
+    "source": {
+      "type": "object",
+      "required": [
+        "app"
+      ],
+      "properties": {
+        "app": {
+          "type": "string",
+          "examples": [
+            "pocketcasts",
+            "minuspod"
+          ]
+        },
+        "appVersion": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "exportedAt": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "accountId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "An opaque value that makes sourceId values unique per account. Never an email address."
+        }
+      }
+    },
+    "profile": {
+      "type": "object",
+      "description": "The profile that the file was exported from. An import ignores it.",
+      "properties": {
+        "username": {
+          "type": "string",
+          "pattern": "^[a-z0-9._-]{5,32}$",
+          "description": "Unique on the server. Compared without regard to case."
+        }
+      }
+    },
+    "shows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "sourceId",
+          "title"
+        ],
+        "properties": {
+          "sourceId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "feedUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uri"
+          },
+          "podcastGuid": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "author": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "subscribed": {
+            "type": "boolean",
+            "default": true
+          },
+          "route": {
+            "type": "string",
+            "enum": [
+              "direct",
+              "minuspod"
+            ],
+            "description": "The route that the listener chose for the show. An import applies it when present."
+          }
+        }
+      }
+    },
+    "episodes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "sourceId",
+          "showSourceId"
+        ],
+        "description": "itemGuid or enclosureUrl is required to match an episode. Without either, the entry is matched by title and date, and may remain unmatched.",
+        "properties": {
+          "sourceId": {
+            "type": "string"
+          },
+          "showSourceId": {
+            "type": "string"
+          },
+          "itemGuid": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "enclosureUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uri"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "publishedAt": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "positionSeconds": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "durationSeconds": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "played": {
+            "type": "boolean"
+          },
+          "starred": {
+            "type": "boolean"
+          },
+          "archived": {
+            "type": "boolean"
+          },
+          "audio": {
+            "type": "string",
+            "enum": [
+              "publisher",
+              "clean"
+            ],
+            "default": "publisher",
+            "description": "Which audio the position was measured on. publisher for every other app."
+          },
+          "mediaVersion": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "changedAt": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "sessions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "sourceId",
+          "showSourceId",
+          "startedAt",
+          "wallSeconds"
+        ],
+        "properties": {
+          "sourceId": {
+            "type": "string"
+          },
+          "showSourceId": {
+            "type": "string"
+          },
+          "episodeSourceId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "startedAt": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Milliseconds since the epoch, UTC."
+          },
+          "utcOffsetMinutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": -840,
+            "maximum": 840,
+            "description": "Null when the source does not record it. The day is then the UTC day."
+          },
+          "wallSeconds": {
+            "type": "number",
+            "minimum": 0
+          },
+          "fromPositionSeconds": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "toPositionSeconds": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "speed": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "skippedSeconds": {
+            "type": "number",
+            "minimum": 0,
+            "default": 0
+          }
+        }
+      }
+    },
+    "rollups": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "sourceId",
+          "month",
+          "listenedSeconds"
+        ],
+        "properties": {
+          "sourceId": {
+            "type": "string"
+          },
+          "showSourceId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Null for a total that names no show."
+          },
+          "month": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}$"
+          },
+          "listenedSeconds": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "savedBySpeedSeconds": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "savedByTrimmingSeconds": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "skippedSeconds": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "savedByAdCutsSeconds": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "sessions": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "episodesFinished": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "upNext": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "episodeSourceId"
+        ],
+        "properties": {
+          "episodeSourceId": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "items": {
+      "type": "array",
+      "description": "Shared sync items, in the shapes of item-kinds.schema.json, with showSourceId and episodeSourceId in place of keys where the importer does not know the keys.",
+      "items": {
+        "type": "object",
+        "required": [
+          "kind",
+          "id",
+          "value"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "pattern": "^[a-z0-9_-]{1,64}$"
+          },
+          "id": {
+            "type": "string"
+          },
+          "value": {},
+          "changedAt": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

@@ -12,11 +12,12 @@ from typing import NamedTuple
 from audio_processor import get_replacement_duration
 from chapter_notes import compose_item_description
 from review_links import append_review_links
+from server_links import is_server_link
 from datetime import datetime, timezone
 from email.utils import format_datetime, parsedate_to_datetime
 import requests
 
-from urllib.parse import urlparse
+from urllib.parse import quote, unquote, urlparse
 
 from config import (
     HTTP_MAX_REDIRECTS_FEED, MAX_RSS_BYTES_MIN,
@@ -308,8 +309,7 @@ def _best_upstream_transcript_tag(tags):
     return best
 
 
-_ENCLOSURE_PREFIX_RE = re.compile(r'<enclosure url="([^"]+)/episodes/')
-RSS_RENDER_VERSION = 8
+RSS_RENDER_VERSION = 11
 
 _EPISODE_TYPES = frozenset({'full', 'bonus', 'trailer'})
 
@@ -369,22 +369,66 @@ def content_encoded_line(raw, *, slug, episode_id, cuts, notes, replacement_dura
         processing_summary=processing_summary)
     return f'  <content:encoded><![CDATA[{RSSParser._escape_cdata(html)}]]></content:encoded>'
 _RENDER_VERSION_RE = re.compile(r'<!-- minuspod-rss-render-version:(\d+) -->')
-_ENCLOSURE_KEY_RE = re.compile(
-    r'<enclosure url="[^"]+/episodes/[^"]*\?key=([0-9a-f]{64})"')
-# Cover fallback so episode-less feeds (no enclosures) still self-heal: the
-# badged cover embeds the key in its path token.
-_COVER_KEY_RE = re.compile(
-    r'/cover-minuspod-(?:[0-9a-f]{8}-)?([0-9a-f]{64})\.jpg')
+# Only the server-written prologue is trusted: XML declaration, version comment, then the marker.
+_LEGACY_PROLOGUE = r'\A<\?xml[^>]*\?>\s*<!-- minuspod-rss-render-version:\d+ -->\s*'
+_LEGACY_PROLOGUE_RE = re.compile(_LEGACY_PROLOGUE)
+_PROLOGUE_RE = re.compile(
+    _LEGACY_PROLOGUE + r'(?P<marker><!-- minuspod-rss-render: base=(?P<base>\S+) key=(?P<key>none|[0-9a-f]{16})(?P<mode> mode=direct)? -->)\s*')
+
+
+# The salt is fixed on purpose: every worker and every restart must compute the same fingerprint.
+_KEY_STATE_SALT = b'minuspod-feed-key-state'
+_KEY_STATE_ITERATIONS = 100_000
+
+
+@lru_cache(maxsize=8)
+def _key_fingerprint(key: str) -> str:
+    return hashlib.pbkdf2_hmac('sha256', key.encode(), _KEY_STATE_SALT, _KEY_STATE_ITERATIONS).hex()[:16]
+
+
+def feed_key_id(key: str | None) -> str:
+    """A short fingerprint of the feed auth key, or 'none'; names the key state without holding the key."""
+    return _key_fingerprint(key) if key else 'none'
+
+
+def render_marker(base_url: str, feed_auth_key: str | None, direct: bool = False) -> str:
+    """The comment stating the base address, key state and mode a feed was rendered with; the only thing read back for them."""
+    base = quote(base_url.rstrip('/'), safe=':/').replace('-', '%2D')
+    return f'<!-- minuspod-rss-render: base={base} key={feed_key_id(feed_auth_key)}{" mode=direct" if direct else ""} -->'
 
 
 def extract_cached_base_url(cached_rss: str) -> str | None:
-    """Return the BASE_URL prefix used to render a cached RSS, or None.
+    """The base address a cached feed was rendered with, from its prologue marker only; None without one.
 
-    serve_rss uses this to detect a BASE_URL change since the cache was written (issue #193).
-    Lives here so enclosure format changes stay next to the rendering code.
+    serve_rss compares it to the current base (issue #193). Anything else in the feed never counts.
     """
-    m = _ENCLOSURE_PREFIX_RE.search(cached_rss)
-    return m.group(1) if m else None
+    m = _PROLOGUE_RE.match(cached_rss)
+    return unquote(m.group('base')) if m else None
+
+
+def extract_cached_direct(cached_rss: str) -> bool:
+    """True when the prologue marker says the feed was rendered in direct mode; an unmarked or plain marker is standard."""
+    m = _PROLOGUE_RE.match(cached_rss)
+    return bool(m and m.group('mode'))
+
+
+def with_render_marker(rss: str, base_url: str, feed_auth_key: str | None) -> str | None:
+    """The feed with its prologue marker set to this base and key state, added if absent; None without a server prologue.
+
+    The render mode is the document's own, so an existing marker keeps it and a new one is standard.
+    """
+    found = _PROLOGUE_RE.match(rss)
+    marker = render_marker(base_url, feed_auth_key, bool(found and found.group('mode')))
+    if found:
+        return rss[:found.start('marker')] + marker + rss[found.end('marker'):]
+    legacy = _LEGACY_PROLOGUE_RE.match(rss)
+    return rss[:legacy.end()] + marker + '\n' + rss[legacy.end():] if legacy else None
+
+
+def strip_render_marker(rss: str) -> str:
+    """The feed without its marker, for a copy that must not name the local address."""
+    m = _PROLOGUE_RE.match(rss)
+    return rss[:m.start('marker')] + rss[m.end():] if m else rss
 
 
 def extract_cached_render_version(cached_rss: str) -> int | None:
@@ -393,15 +437,13 @@ def extract_cached_render_version(cached_rss: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
-def extract_cached_feed_auth_key(cached_rss: str) -> str | None:
-    """Return the feed auth key embedded in a cached RSS, or None.
+def extract_cached_feed_key_id(cached_rss: str) -> str | None:
+    """The key fingerprint a cached feed was rendered with ('none' for no key), from its prologue marker only.
 
-    serve_rss compares this to the active key so enabling, disabling or rotating it refreshes the
-    cached feed instead of serving stale keyed URLs. Checks enclosures, then the badged cover
-    token, so feeds with no episodes still report their key state.
+    serve_rss compares it to feed_key_id(active key) so enabling, disabling or rotating the key re-renders the feed.
     """
-    m = _ENCLOSURE_KEY_RE.search(cached_rss) or _COVER_KEY_RE.search(cached_rss)
-    return m.group(1) if m else None
+    m = _PROLOGUE_RE.match(cached_rss)
+    return m.group('key') if m else None
 
 
 def effective_channel_text(override, source, *, sanitize=False):
@@ -470,6 +512,13 @@ class RSSParser:
             return self._explicit_base_url
         return get_base_url()
 
+    def _is_own_url(self, url, slug: str) -> bool:
+        """True for a publisher value that is exactly a link the renderer writes for this feed; the renderer drops it, so every such link in a feed is its own.
+
+        Any other URL under this server's address, such as images it hosts elsewhere on the domain, is kept.
+        """
+        return isinstance(url, str) and is_server_link(url, self._resolved_base_url().rstrip('/') + '/', slug)
+
     @staticmethod
     def _skip_for_capacity(url, exc, breaker, probe_token, meta=None):
         """A local stall budget refusal: no breaker failure, and meta flags it so the refresh counts no feed failure."""
@@ -495,7 +544,7 @@ class RSSParser:
             # Some feed hosts (e.g. feeds.podcastindex.org) 403 the default python-requests UA.
             response = safe_get(
                 url,
-                trust=feed_trust(),
+                trust=feed_trust(podcast),
                 timeout=timeout,
                 max_redirects=HTTP_MAX_REDIRECTS_FEED,
                 stream=True,
@@ -533,7 +582,7 @@ class RSSParser:
             try:
                 response = safe_get(
                     url,
-                    trust=feed_trust(),
+                    trust=feed_trust(podcast),
                     timeout=timeout,
                     max_redirects=HTTP_MAX_REDIRECTS_FEED,
                     stream=True,
@@ -571,7 +620,8 @@ class RSSParser:
 
     def fetch_feed_conditional(self, url: str, etag: str = None,
                                last_modified: str = None, timeout: int = 30,
-                               podcast=None, meta: dict | None = None, bypass_breaker: bool = False):
+                               podcast=None, meta: dict | None = None, bypass_breaker: bool = False,
+                               deadline_seconds: float | None = None):
         """Fetch RSS feed with conditional GET support.
 
         Sends If-None-Match / If-Modified-Since to skip unchanged feeds. etag and last_modified are
@@ -579,6 +629,8 @@ class RSSParser:
 
         meta, when given, is cleared and filled with this fetch's status, max-age, Retry-After and failure class.
         bypass_breaker: an explicit user refresh takes one probe through an open host breaker.
+        deadline_seconds: a shorter total time for the fetch, connect through the last body byte, than FEED_FETCH_DEADLINE_S.
+        A device-added feed's blocked target is logged without its resolved address.
 
         Returns (content, new_etag, new_last_modified); on 304 (None, etag, last_modified);
         on error (None, None, None).
@@ -600,11 +652,11 @@ class RSSParser:
             meta.update(kind='connection', detail='Paused after repeated failures')
             return None, None, None
 
-        deadline = time.monotonic() + FEED_FETCH_DEADLINE_S
+        deadline = time.monotonic() + min(deadline_seconds or FEED_FETCH_DEADLINE_S, FEED_FETCH_DEADLINE_S)
         try:
             response = safe_get(
                 url,
-                trust=feed_trust(),
+                trust=feed_trust(podcast),
                 timeout=timeout,
                 max_redirects=HTTP_MAX_REDIRECTS_FEED,
                 stream=True,
@@ -645,7 +697,7 @@ class RSSParser:
         except SSRFError as e:
             breaker.release_probe(probe_token)
             _note_exception_meta(e, meta)
-            log_ssrf_failure(logger, 'fetch_feed_conditional', e, url)
+            log_ssrf_failure(logger, 'fetch_feed_conditional', e, url, with_reason=not (podcast or {}).get('device_added'))
             return None, None, None
 
         except requests.exceptions.ContentDecodingError as e:
@@ -657,7 +709,7 @@ class RSSParser:
             try:
                 response = safe_get(
                     url,
-                    trust=feed_trust(),
+                    trust=feed_trust(podcast),
                     timeout=timeout,
                     max_redirects=HTTP_MAX_REDIRECTS_FEED,
                     stream=True,
@@ -1214,7 +1266,8 @@ class RSSParser:
                     itunes_block: bool = False,
                     podcasting2_flags: dict[str, tuple[bool, bool]] | None = None,
                     podcast_row: dict | None = None,
-                    declared_sizes: dict[str, int] | None = None) -> str:
+                    declared_sizes: dict[str, int] | None = None,
+                    direct: bool = False) -> str:
         """Modify RSS feed to use our server URLs.
 
         Args:
@@ -1248,6 +1301,7 @@ class RSSParser:
                 (isPermaLink="false") instead of upstream entry ids (#598), matching DB-appended items.
             hide_filters: Feed filter row (title_skip_action 'hide'); entries it filters, upstream
                 and DB-appended, are dropped from the served feed.
+            direct: Direct feed: each enclosure keeps the publisher's own URL, type and length.
         """
         feed = (parsed_feed if parsed_feed is not None
                 else self.parse_feed(feed_content, source=slug))
@@ -1258,6 +1312,7 @@ class RSSParser:
         lines = []
         lines.append('<?xml version="1.0" encoding="UTF-8"?>')
         lines.append(f'<!-- minuspod-rss-render-version:{RSS_RENDER_VERSION} -->')
+        lines.append(render_marker(self._resolved_base_url(), feed_auth_key, direct))
         registry = fp.NamespaceRegistry(feed_content)
         root_index = len(lines)
         lines.append('')
@@ -1291,7 +1346,7 @@ class RSSParser:
         # Channel artwork comes from raw XML (feedparser's feed.image.href is corrupted by
         # per-episode overrides); emit both the <image> block and the preferred <itunes:image>.
         artwork_candidates = self.extract_podcast_artwork_url(feed_content, channel=channel_elem)
-        artwork_url = artwork_candidates[0] if artwork_candidates else None
+        artwork_url = next((url for url in artwork_candidates if not self._is_own_url(url, slug)), None)
         # With the watermark on and the cover cached, point the channel image at the badged
         # variant (issue #420) via the podcast-level path; a stable /episodes/ alias still
         # serves apps that cached the old URL. Falls back to upstream when the cover is not cached.
@@ -1432,7 +1487,11 @@ class RSSParser:
                 else:
                     upstream_length = self._upstream_enclosure_length(enclosure)
                     length_attr = f' length="{upstream_length}"' if upstream_length else ''
-            lines.append(f'  <enclosure url="{modified_url}" type="audio/mpeg"{length_attr} />')
+            if direct:
+                enclosure_type = self._escape_xml(enclosure.get('type') or 'audio/mpeg')
+                lines.append(f'  <enclosure url="{self._escape_xml(episode_url)}" type="{enclosure_type}"{length_attr} />')
+            else:
+                lines.append(f'  <enclosure url="{modified_url}" type="audio/mpeg"{length_attr} />')
 
             # Processed enclosures need the duration of the served file.
             processed_duration = (processed_ep or {}).get('new_duration')
@@ -1471,7 +1530,7 @@ class RSSParser:
                 artwork_url = entry.image.href
             elif 'itunes_image' in entry:
                 artwork_url = entry.itunes_image.get('href')
-            if artwork_url:
+            if artwork_url and not self._is_own_url(artwork_url, slug):
                 lines.append(f'  <itunes:image href="{self._escape_xml(artwork_url)}" />')
 
             # Podcasting 2.0 tags (transcript and chapters). Emits a
@@ -1638,7 +1697,7 @@ class RSSParser:
         explicit = explicit_line(ep.get('itunes_explicit'))
         if explicit:
             lines.append(explicit)
-        if ep.get('artwork_url'):
+        if ep.get('artwork_url') and not self._is_own_url(ep['artwork_url'], slug):
             lines.append(f'  <itunes:image href="{self._escape_xml(ep["artwork_url"])}" />')
         self._append_podcasting2_tags(lines, slug, ep_id, storage, feed_auth_key,
                                       **self._flags_for(podcasting2_flags, ep_id))
@@ -2091,6 +2150,7 @@ class RSSParser:
                     'season_number': season_number,
                     'itunes_explicit': explicit,
                     'item_extras': extras_json,
+                    'item_link': entry.get('link'),
                     'rss_duration': rss_duration,
                     'upstream_chapters_url': upstream_chapters_url,
                     'upstream_transcript_url': upstream_transcript_url,

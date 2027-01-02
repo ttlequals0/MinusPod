@@ -16,6 +16,8 @@ import ui_preferences  # noqa: E402
 from main_app import feeds as main_feeds  # noqa: E402
 from utils.feed_guid import compute_feed_guid  # noqa: E402
 from config_transfer import ConfigTransferError  # noqa: E402
+from tests.client_helpers import issue_device, profile_by_username  # noqa: E402
+from tests.conftest import _new_isolated_database  # noqa: E402
 from fx_rates import FxRate, FxRateError  # noqa: E402
 from rate_limit_hold import active_held_pairs, record_hold_until  # noqa: E402
 from utils.secret_writes import set_or_clear_secret  # noqa: E402
@@ -1469,7 +1471,7 @@ def test_run_state_settings_are_declared_once_in_the_registry():
         'sync_cursor', 'sync_full_pending', 'sync_last_success_at', 'sync_last_changed', 'sync_retry_at',
         'ad_scopes_version', 'sync_languages', 'server_reachable', 'server_checked_at', 'server_contract',
         'server_contract_checked_at', 'server_hold_until', 'server_hold_since', 'server_changed')}
-    expected |= {'listening_seq', 'listening_library_id', 'system_jobs_state'}
+    expected |= {'listening_seq', 'system_jobs_state', 'client_server_id', 'client_events_purged_id'}
     expected |= {'culvert_status', 'culvert_rotate_request', 'culvert_reconnect_request'}
     assert config_transfer.RUN_STATE_SETTINGS == expected
     assert expected <= config_transfer.EXCLUDED_SETTINGS and not expected & config_transfer.PORTABLE_SETTINGS
@@ -1662,16 +1664,25 @@ def _listening_db(temp_db):
     request = {'deviceId': 'phone', 'clientTime': 1_800_000_000_000, 'progress': [
         {**ref, 'positionSeconds': 33.0, 'played': True, 'changedAt': 1_800_000_000_000}],
         'upNext': {'changedAt': 1_800_000_000_000, 'items': [ref]}}
-    listening_sync.sync(temp_db, listening_sync.validate_request(request), 1_800_000_000_000)
+    listening_sync.sync(temp_db, listening_sync.validate_request(request), 1_800_000_000_000, profile_id=1)
     return ref
+
+
+def _legacy_export(temp_db):
+    """An export as 2.x wrote it: one listening section with no profile keys."""
+    document = config_transfer.export_config(temp_db, '2.107.0')
+    document['listening'] = document['listening']['profiles']['owner']
+    return document
 
 
 def test_listening_progress_and_up_next_round_trip(temp_db, monkeypatch):
     monkeypatch.setattr(config_transfer, 'now_ms', lambda: 1_800_000_000_100)
     ref = _listening_db(temp_db)
-    document = config_transfer.export_config(temp_db, '2.98.2')
-    assert document['listening']['progress'][0]['positionSeconds'] == 33.0
-    assert document['listening']['upNext']['items'] == [ref]
+    document = config_transfer.export_config(temp_db, '3.0.0')
+    section = document['listening']['profiles']['owner']
+    assert set(document['listening']) == {'profiles'}
+    assert section['progress'][0]['positionSeconds'] == 33.0
+    assert section['upNext']['items'] == [ref]
     conn = temp_db.get_connection()
     for statement in ('DELETE FROM listening_progress', 'DELETE FROM listening_up_next',
                       "DELETE FROM settings WHERE key LIKE 'listening_%'"):
@@ -1683,14 +1694,44 @@ def test_listening_progress_and_up_next_round_trip(temp_db, monkeypatch):
 
     config_transfer.apply_config(temp_db, document, 'everything', None, preview['previewToken'])
 
-    stored = temp_db.get_listening_progress('example-podcast', 'a1b2c3d4e5f6')
+    stored = temp_db.get_listening_progress('example-podcast', 'a1b2c3d4e5f6', profile_id=1)
     assert stored['positionSeconds'] == 33.0 and stored['played'] is True
-    assert temp_db.get_listening_up_next()['items'][0]['episodeId'] == 'a1b2c3d4e5f6'
+    assert temp_db.get_listening_up_next(profile_id=1)['items'][0]['episodeId'] == 'a1b2c3d4e5f6'
+
+
+def test_listening_original_position_fields_round_trip_and_an_older_export_imports(temp_db, monkeypatch):
+    monkeypatch.setattr(config_transfer, 'now_ms', lambda: 1_800_000_000_100)
+    ref = _listening_db(temp_db)
+    request = {'deviceId': 'phone', 'clientTime': 1_800_000_000_000, 'progress': [
+        {**ref, 'positionSeconds': 9.0, 'played': False, 'changedAt': 1_800_000_000_050, 'audio': 'publisher',
+         'originalPositionSeconds': 12.5, 'chapterOriginalStartSeconds': 4.0}]}
+    listening_sync.sync(temp_db, listening_sync.validate_request(request), 1_800_000_000_000, profile_id=1)
+    document = config_transfer.export_config(temp_db, '3.0.0')
+    exported = document['listening']['profiles']['owner']['progress'][0]
+    assert (exported['originalPositionSeconds'], exported['audio'], exported['chapterOriginalStartSeconds']) == (12.5, 'publisher', 4.0)
+    conn = temp_db.get_connection()
+    conn.execute('DELETE FROM listening_progress')
+    conn.commit()
+    monkeypatch.setattr(config_transfer, '_after_feed_commit', lambda *_args: [])
+    preview = config_transfer.build_preview(temp_db, document, 'everything')
+    config_transfer.apply_config(temp_db, document, 'everything', None, preview['previewToken'])
+    row = conn.execute('SELECT original_position_seconds, audio, chapter_original_start FROM listening_progress').fetchone()
+    assert tuple(row) == (12.5, 'publisher', 4.0)
+    older = config_transfer.export_config(temp_db, '2.107.0')
+    for entry in older['listening']['profiles']['owner']['progress']:
+        for key in ('originalPositionSeconds', 'audio', 'chapterOriginalStartSeconds'):
+            entry.pop(key, None)
+    conn.execute('DELETE FROM listening_progress')
+    conn.commit()
+    preview = config_transfer.build_preview(temp_db, older, 'everything')
+    config_transfer.apply_config(temp_db, older, 'everything', None, preview['previewToken'])
+    row = conn.execute('SELECT position_seconds, original_position_seconds, audio FROM listening_progress').fetchone()
+    assert tuple(row) == (9.0, None, None)
 
 
 def test_listening_import_clamps_future_stamps_so_clear_still_works(temp_db, monkeypatch):
     _listening_db(temp_db)
-    document = config_transfer.export_config(temp_db, '2.107.0')
+    document = _legacy_export(temp_db)
     top = 9_223_372_036_854_775_807
     document['listening']['progress'][0]['changedAt'] = top
     document['listening']['upNext']['changedAt'] = top
@@ -1704,9 +1745,9 @@ def test_listening_import_clamps_future_stamps_so_clear_still_works(temp_db, mon
 
     conn = temp_db.get_connection()
     assert conn.execute('SELECT MAX(changed_at) FROM listening_progress').fetchone()[0] <= now
-    assert temp_db.listening_up_next_state(conn)['changedAt'] <= now
+    assert temp_db.listening_up_next_state(conn, profile_id=1)['changedAt'] <= now
     assert conn.execute('SELECT MAX(changed_at) FROM listening_items').fetchone()[0] <= now
-    assert temp_db.listening_clear(now) == 1
+    assert temp_db.listening_clear(now, profile_id=1) == 1
 
 
 def test_listening_statistics_items_and_library_id_round_trip(temp_db, monkeypatch):
@@ -1717,14 +1758,15 @@ def test_listening_statistics_items_and_library_id_round_trip(temp_db, monkeypat
                                         'listened': 90, 'savedByAdCuts': 4}]},
                'items': {'items': [{'kind': 'star', 'id': 'a', 'value': {'n': 1}, 'changedAt': 1_800_000_000_000},
                                    {'kind': 'star', 'id': 'b', 'value': None, 'changedAt': 1_800_000_000_001}]}}
-    library_id = listening_sync.sync(temp_db, listening_sync.validate_request(request), 1_800_000_000_002)['libraryId']
-    document = config_transfer.export_config(temp_db, '2.107.0')
-    assert document['listening']['libraryId'] == library_id
-    assert document['listening']['statistics'][0]['listened'] == 90
-    assert {i['id']: i['value'] for i in document['listening']['items']} == {'a': {'n': 1}, 'b': None}
+    library_id = listening_sync.sync(temp_db, listening_sync.validate_request(request), 1_800_000_000_002, profile_id=1)['libraryId']
+    document = config_transfer.export_config(temp_db, '3.0.0')
+    section = document['listening']['profiles']['owner']
+    assert section['libraryId'] == library_id
+    assert section['statistics'][0]['listened'] == 90
+    assert {i['id']: i['value'] for i in section['items']} == {'a': {'n': 1}, 'b': None}
     conn = temp_db.get_connection()
     for statement in ('DELETE FROM listening_statistics', 'DELETE FROM listening_items',
-                      "DELETE FROM settings WHERE key = 'listening_library_id'"):
+                      "UPDATE profiles SET listening_library_id = NULL"):
         conn.execute(statement)
     conn.commit()
     preview = config_transfer.build_preview(temp_db, document, 'everything')
@@ -1733,14 +1775,13 @@ def test_listening_statistics_items_and_library_id_round_trip(temp_db, monkeypat
 
     config_transfer.apply_config(temp_db, document, 'everything', None, preview['previewToken'])
 
-    assert config_transfer.export_config(temp_db, '2.107.0')['listening'] == {
-        **document['listening'], 'progress': document['listening']['progress']}
-    assert temp_db.listening_library_id(temp_db.get_connection()) == library_id
+    assert config_transfer.export_config(temp_db, '3.0.0')['listening'] == document['listening']
+    assert temp_db.listening_library_id(temp_db.get_connection(), profile_id=1) == library_id
 
 
 def test_listening_import_skips_malformed_statistics_and_items(temp_db):
     _listening_db(temp_db)
-    document = config_transfer.export_config(temp_db, '2.107.0')
+    document = _legacy_export(temp_db)
     document['listening'].update(
         statistics=[{'deviceId': 'p', 'day': 'x', 'slug': 's'}], items=[{'kind': 'BAD', 'id': 'i', 'value': 1,
                                                                         'changedAt': 1, 'deviceId': 'p'}],
@@ -1752,7 +1793,7 @@ def test_listening_import_skips_malformed_statistics_and_items(temp_db):
 
 def test_listening_import_skips_an_item_value_that_cannot_be_encoded_and_applies_the_rest(temp_db, monkeypatch):
     _listening_db(temp_db)
-    document = config_transfer.export_config(temp_db, '2.107.0')
+    document = _legacy_export(temp_db)
     document['listening']['items'] = [
         {'kind': 'star', 'id': 'deep', 'value': 'unencodable', 'changedAt': 1, 'deviceId': 'p'},
         {'kind': 'star', 'id': 'ok', 'value': {'n': 1}, 'changedAt': 1, 'deviceId': 'p'}]
@@ -1772,9 +1813,15 @@ def test_listening_import_skips_an_item_value_that_cannot_be_encoded_and_applies
     assert [r['id'] for r in stored] == ['ok']
 
 
+def _lower_limit(monkeypatch, name, value):
+    """Lower one per-profile listening limit without putting an out-of-range value in the exported settings."""
+    real = listening_sync.client_limit
+    monkeypatch.setattr(listening_sync, 'client_limit', lambda db, key: value if key == name else real(db, key))
+
+
 def _import_items(temp_db, monkeypatch, entries):
     _listening_db(temp_db)
-    document = config_transfer.export_config(temp_db, '2.107.0')
+    document = _legacy_export(temp_db)
     document['listening']['items'] = [
         {'kind': 'star', 'id': ident, 'value': value, 'changedAt': 1, 'deviceId': 'p'} for ident, value in entries]
     preview = config_transfer.build_preview(temp_db, document, 'everything')
@@ -1803,8 +1850,8 @@ def test_listening_import_skips_items_and_days_that_do_not_fit_the_quotas(temp_d
 
 def test_listening_import_skips_statistics_days_past_the_row_quota(temp_db, monkeypatch):
     _listening_db(temp_db)
-    monkeypatch.setattr(listening_sync, 'MAX_STATISTICS_ROWS', 1)
-    document = config_transfer.export_config(temp_db, '2.107.0')
+    _lower_limit(monkeypatch, 'statisticsRowsPerProfile', 1)
+    document = _legacy_export(temp_db)
     document['listening']['statistics'] = [
         {'deviceId': 'p', 'day': f'2026-12-2{n}', 'slug': 's', 'listened': 1} for n in range(5, 7)]
     preview = config_transfer.build_preview(temp_db, document, 'everything')
@@ -1813,27 +1860,27 @@ def test_listening_import_skips_statistics_days_past_the_row_quota(temp_db, monk
 
 def test_listening_export_is_read_only_and_omits_a_library_id_that_does_not_exist_yet(temp_db):
     conn = temp_db.get_connection()
-    assert 'libraryId' not in temp_db.listening_export()
-    assert conn.execute("SELECT 1 FROM settings WHERE key = 'listening_library_id'").fetchone() is None
+    assert 'libraryId' not in temp_db.listening_export(profile_id=1)
+    assert conn.execute("SELECT listening_library_id FROM profiles WHERE id = 1").fetchone()[0] is None
     _listening_db(temp_db)
-    exported = temp_db.listening_export()
-    assert exported['libraryId'] == temp_db.listening_library_id(conn)
+    exported = temp_db.listening_export(profile_id=1)
+    assert exported['libraryId'] == temp_db.listening_library_id(conn, profile_id=1)
 
 
 def test_listening_import_without_a_library_id_keeps_the_targets_own(temp_db, monkeypatch):
     _listening_db(temp_db)
-    own = temp_db.listening_library_id(temp_db.get_connection())
-    document = config_transfer.export_config(temp_db, '2.107.0')
+    own = temp_db.listening_library_id(temp_db.get_connection(), profile_id=1)
+    document = _legacy_export(temp_db)
     del document['listening']['libraryId']
     preview = config_transfer.build_preview(temp_db, document, 'everything')
     monkeypatch.setattr(config_transfer, '_after_feed_commit', lambda *_args: [])
     config_transfer.apply_config(temp_db, document, 'everything', None, preview['previewToken'])
-    assert temp_db.listening_library_id(temp_db.get_connection()) == own
+    assert temp_db.listening_library_id(temp_db.get_connection(), profile_id=1) == own
 
 
 def test_listening_import_skips_unknown_and_malformed_entries(temp_db):
     _listening_db(temp_db)
-    document = config_transfer.export_config(temp_db, '2.98.2')
+    document = _legacy_export(temp_db)
     good = document['listening']['progress'][0]
     document['listening']['progress'] = [
         good, {**good, 'slug': 'missing-podcast'}, {**good, 'positionSeconds': -1}, {**good, 'deviceId': ''}]
@@ -1850,7 +1897,7 @@ def test_listening_section_must_be_an_object():
 
 
 def test_listening_import_skips_new_keys_past_the_total_row_quota(temp_db, monkeypatch):
-    monkeypatch.setattr(listening_sync, 'MAX_ITEM_TOTAL_ROWS', 2)
+    _lower_limit(monkeypatch, 'itemsPerProfile', 2)
     skipped, stored = _import_items(temp_db, monkeypatch, [('a', 1), ('b', None), ('c', 3), ('d', None)])
     assert skipped == ['listening.items[2]', 'listening.items[3]'] and stored == ['a', 'b']
 
@@ -1862,13 +1909,13 @@ def _export_with_listening_data(temp_db):
                'statistics': {'days': [{'deviceId': 'phone', 'day': '2026-12-25', 'slug': 'example-podcast',
                                         'listened': 9}]},
                'items': {'items': [{'kind': 'star', 'id': 'a', 'value': 'x' * 2000, 'changedAt': 1_800_000_000_000}]}}
-    listening_sync.sync(temp_db, listening_sync.validate_request(request), 1_800_000_000_001)
+    listening_sync.sync(temp_db, listening_sync.validate_request(request), 1_800_000_000_001, profile_id=1)
     return conn
 
 
 def test_export_under_the_limit_has_every_block_and_no_omitted(temp_db):
     _export_with_listening_data(temp_db)
-    section = config_transfer.export_config(temp_db, '2.107.0')['listening']
+    section = config_transfer.export_config(temp_db, '2.107.0')['listening']['profiles']['owner']
     assert 'omitted' not in section and section['items'] and section['statistics'] and section['progress']
     assert section['libraryId']
 
@@ -1879,18 +1926,18 @@ def test_an_oversize_export_leaves_out_items_then_statistics_and_keeps_the_rest(
     selected = [f['slug'] for f in full['feeds']]
 
     def size_without(*omitted):
-        section = {k: v for k, v in full['listening'].items() if k not in omitted}
-        return config_transfer._envelope_size({**full, 'listening': {**section, 'omitted': list(omitted)}},
-                                              'everything', selected)
+        section = {k: v for k, v in full['listening']['profiles']['owner'].items() if k not in omitted}
+        return config_transfer._envelope_size(
+            {**full, 'listening': {'profiles': {'owner': {**section, 'omitted': list(omitted)}}}}, 'everything', selected)
 
     monkeypatch.setattr(config_transfer, 'MAX_CONFIG_REQUEST_BYTES', size_without('items') + 150)
     items_out = config_transfer.export_config(temp_db, '2.107.0')
-    section = items_out['listening']
+    section = items_out['listening']['profiles']['owner']
     assert section['omitted'] == ['items'] and 'items' not in section
     assert section['statistics'] and section['progress'] and 'libraryId' not in section
     assert items_out['feeds'] == full['feeds'] and items_out['settings'] == full['settings']
     monkeypatch.setattr(config_transfer, 'MAX_CONFIG_REQUEST_BYTES', size_without('items', 'statistics'))
-    both = config_transfer.export_config(temp_db, '2.107.0')['listening']
+    both = config_transfer.export_config(temp_db, '2.107.0')['listening']['profiles']['owner']
     assert both['omitted'] == ['items', 'statistics'] and 'statistics' not in both and 'items' not in both
     assert both['progress'] and 'libraryId' not in both
 
@@ -1905,7 +1952,7 @@ def test_an_export_that_cannot_fit_even_without_the_optional_blocks_is_413(temp_
 
 def test_import_of_an_export_with_omitted_blocks_warns_once_and_keeps_the_targets_data(temp_db, monkeypatch):
     conn = _export_with_listening_data(temp_db)
-    document = config_transfer.export_config(temp_db, '2.107.0')
+    document = _legacy_export(temp_db)
     document['listening'].pop('items'), document['listening'].pop('statistics')
     document['listening']['omitted'] = ['items', 'statistics', 'bogus']
     preview = config_transfer.build_preview(temp_db, document, 'everything')
@@ -1923,9 +1970,10 @@ def test_listening_import_gives_a_losing_entry_no_credit(temp_db, monkeypatch):
     monkeypatch.setattr(listening_sync, 'MAX_ITEM_ROWS', 1)
     _listening_db(temp_db)
     temp_db.get_connection().execute(
-        "INSERT INTO listening_items (kind, id, value, changed_at, device_id, seq) VALUES ('star', 'a', '1', 10, 'p', 1)")
+        "INSERT INTO listening_items (profile_id, kind, id, value, changed_at, device_id, seq) "
+        "VALUES (1, 'star', 'a', '1', 10, 'p', 1)")
     temp_db.get_connection().commit()
-    document = config_transfer.export_config(temp_db, '2.107.0')
+    document = _legacy_export(temp_db)
     document['listening']['items'] = [
         {'kind': 'star', 'id': 'a', 'value': None, 'changedAt': 5, 'deviceId': 'p'},
         {'kind': 'star', 'id': 'b', 'value': 2, 'changedAt': 5, 'deviceId': 'p'}]
@@ -1939,17 +1987,17 @@ def test_listening_import_gives_a_losing_entry_no_credit(temp_db, monkeypatch):
 
 def test_importing_an_export_with_omitted_blocks_keeps_the_destinations_library_id(temp_db, monkeypatch):
     conn = _export_with_listening_data(temp_db)
-    source_id = temp_db.listening_library_id(conn)
-    document = config_transfer.export_config(temp_db, '2.107.0')
+    source_id = temp_db.listening_library_id(conn, profile_id=1)
+    document = _legacy_export(temp_db)
     document['listening'].pop('items'), document['listening'].pop('statistics')
     document['listening'].update(omitted=['items', 'statistics'])
     document['listening'].pop('libraryId', None)
-    conn.execute("UPDATE settings SET value = 'destination-id' WHERE key = 'listening_library_id'")
+    conn.execute("UPDATE profiles SET listening_library_id = 'destination-id' WHERE id = 1")
     conn.commit()
     preview = config_transfer.build_preview(temp_db, document, 'everything')
     monkeypatch.setattr(config_transfer, '_after_feed_commit', lambda *_args: [])
     config_transfer.apply_config(temp_db, document, 'everything', None, preview['previewToken'])
-    assert temp_db.listening_library_id(conn) == 'destination-id' != source_id
+    assert temp_db.listening_library_id(conn, profile_id=1) == 'destination-id' != source_id
 
 
 def test_job_run_requested_prefix_is_rejected():
@@ -1961,7 +2009,7 @@ def test_job_run_requested_prefix_is_rejected():
 
 def test_legacy_unset_up_next_is_accepted_without_skip(temp_db):
     _listening_db(temp_db)
-    document = config_transfer.export_config(temp_db, '2.107.0')
+    document = _legacy_export(temp_db)
     document['listening']['upNext'] = {'changedAt': 0, 'deviceId': '', 'items': []}
     preview = config_transfer.build_preview(temp_db, document, 'everything')
     assert 'listening.upNext' not in preview['skippedUnknownSettings']
@@ -1969,7 +2017,7 @@ def test_legacy_unset_up_next_is_accepted_without_skip(temp_db):
 
 def test_unresolved_up_next_preserves_destination_list(temp_db, monkeypatch):
     _listening_db(temp_db)
-    document = config_transfer.export_config(temp_db, '2.107.0')
+    document = _legacy_export(temp_db)
     document['listening']['upNext'] = {
         'changedAt': 1_900_000_000_000,
         'deviceId': 'other',
@@ -1979,26 +2027,26 @@ def test_unresolved_up_next_preserves_destination_list(temp_db, monkeypatch):
     assert 'listening.upNext.items[0]' in preview['skippedUnknownSettings']
     monkeypatch.setattr(config_transfer, '_after_feed_commit', lambda *_args: [])
     config_transfer.apply_config(temp_db, document, 'everything', None, preview['previewToken'])
-    assert len(temp_db.get_listening_up_next()['items']) == 1
+    assert len(temp_db.get_listening_up_next(profile_id=1)['items']) == 1
 
 
 def test_omitted_listening_ignores_supplied_library_id(temp_db, monkeypatch):
     conn = _export_with_listening_data(temp_db)
-    document = config_transfer.export_config(temp_db, '2.107.0')
+    document = _legacy_export(temp_db)
     document['listening'].pop('items', None)
     document['listening']['omitted'] = ['items']
     document['listening']['libraryId'] = 'foreign-library-id'
-    conn.execute("UPDATE settings SET value = 'destination-id' WHERE key = 'listening_library_id'")
+    conn.execute("UPDATE profiles SET listening_library_id = 'destination-id' WHERE id = 1")
     conn.commit()
     preview = config_transfer.build_preview(temp_db, document, 'everything')
     monkeypatch.setattr(config_transfer, '_after_feed_commit', lambda *_args: [])
     config_transfer.apply_config(temp_db, document, 'everything', None, preview['previewToken'])
-    assert temp_db.listening_library_id(conn) == 'destination-id'
+    assert temp_db.listening_library_id(conn, profile_id=1) == 'destination-id'
 
 
 def test_listening_skipped_indexes_match_input_positions(temp_db):
     _listening_db(temp_db)
-    document = config_transfer.export_config(temp_db, '2.107.0')
+    document = _legacy_export(temp_db)
     good = document['listening']['progress'][0]
     document['listening']['progress'] = [
         {**good, 'positionSeconds': -1},
@@ -2006,6 +2054,151 @@ def test_listening_skipped_indexes_match_input_positions(temp_db):
     ]
     preview = config_transfer.build_preview(temp_db, document, 'everything')
     assert preview['skippedUnknownSettings'] == ['listening.progress[0]', 'listening.progress[1]']
+
+
+def _two_profile_source(temp_db):
+    """A database where 'owner' and 'second-listener' each hold distinct listening data."""
+    _listening_db(temp_db)
+    second = temp_db.create_profile('second-listener', 'Second')['id']
+    ref = {'slug': 'example-podcast', 'episodeId': 'a1b2c3d4e5f6'}
+    request = {'deviceId': 'tablet', 'clientTime': 1_800_000_000_000, 'progress': [
+        {**ref, 'positionSeconds': 77.0, 'played': False, 'changedAt': 1_800_000_000_000}],
+        'upNext': {'changedAt': 1_800_000_000_000, 'items': [ref]},
+        'statistics': {'days': [{'deviceId': 'tablet', 'day': '2026-12-25', 'slug': 'example-podcast', 'listened': 5}]},
+        'items': {'items': [{'kind': 'star', 'id': 'second-item', 'value': {'n': 2}, 'changedAt': 1_800_000_000_000}]}}
+    listening_sync.sync(temp_db, listening_sync.validate_request(request), 1_800_000_000_000, profile_id=second)
+    return second
+
+
+@pytest.fixture
+def fresh_db(tmp_path):
+    db = _new_isolated_database(str(tmp_path / 'fresh'))
+    db.create_podcast('example-podcast', 'local://example-podcast', 'Example', feed_type='local')
+    db.upsert_episode('example-podcast', 'a1b2c3d4e5f6', title='One')
+    return db
+
+
+def _import_document(db, document, monkeypatch):
+    monkeypatch.setattr(config_transfer, 'now_ms', lambda: 1_800_000_001_000)
+    monkeypatch.setattr(config_transfer, '_after_feed_commit', lambda *_args: [])
+    preview = config_transfer.build_preview(db, document, 'everything')
+    config_transfer.apply_config(db, document, 'everything', None, preview['previewToken'])
+    return preview
+
+
+def test_export_and_import_carry_every_profile_under_its_username(temp_db, fresh_db, monkeypatch):
+    second = _two_profile_source(temp_db)
+    issue_device(temp_db, second, 'tablet', name='Tablet', app_id='app.example.player')
+    document = config_transfer.export_config(temp_db, '3.0.0')
+    assert set(document['listening']['profiles']) == {'owner', 'second-listener'}
+    assert document['listening']['profiles']['owner']['progress'][0]['positionSeconds'] == 33.0
+    assert document['listening']['profiles']['second-listener']['progress'][0]['positionSeconds'] == 77.0
+
+    preview = _import_document(fresh_db, document, monkeypatch)
+
+    assert preview['skippedUnknownSettings'] == []
+    owner, created = fresh_db.first_profile_id(), profile_by_username(fresh_db, 'second-listener')['id']
+    assert created != owner
+    assert fresh_db.get_listening_progress('example-podcast', 'a1b2c3d4e5f6', profile_id=owner)['positionSeconds'] == 33.0
+    assert fresh_db.get_listening_progress('example-podcast', 'a1b2c3d4e5f6', profile_id=created)['positionSeconds'] == 77.0
+    assert len(fresh_db.get_listening_up_next(profile_id=created)['items']) == 1
+    conn = fresh_db.get_connection()
+    assert conn.execute('SELECT listened FROM listening_statistics WHERE profile_id = ?', (created,)).fetchall()[0][0] == 5
+    assert conn.execute('SELECT COUNT(*) FROM listening_statistics WHERE profile_id = ?', (owner,)).fetchone()[0] == 0
+    assert [r['id'] for r in conn.execute('SELECT id FROM listening_items WHERE profile_id = ?', (created,))] == ['second-item']
+    assert conn.execute('SELECT COUNT(*) FROM listening_items WHERE profile_id = ?', (owner,)).fetchone()[0] == 0
+    assert fresh_db.listening_library_id(conn, created) != fresh_db.listening_library_id(conn, owner)
+
+
+def test_an_export_holds_no_device_token_material(temp_db):
+    second = _two_profile_source(temp_db)
+    issued = issue_device(temp_db, second, 'tablet', name='Tablet', app_id='app.example.player')
+    code = temp_db.create_pairing_code(second)
+    text = json.dumps(config_transfer.export_config(temp_db, '3.0.0'))
+    for secret in (issued['token'], issued['feed_key'], issued['feed_key'].split('.')[0], code['pin'], 'token_hash',
+                   'feed_key', 'pin_hash', 'qr_token'):
+        assert secret not in text
+
+
+def test_import_into_an_existing_profile_keeps_the_other_profiles_untouched(temp_db, monkeypatch):
+    second = _two_profile_source(temp_db)
+    document = config_transfer.export_config(temp_db, '3.0.0')
+    document['listening']['profiles']['second-listener']['progress'][0]['positionSeconds'] = 5.0
+    document['listening']['profiles']['second-listener']['progress'][0]['changedAt'] = 1_800_000_000_900
+    _import_document(temp_db, document, monkeypatch)
+    assert temp_db.get_listening_progress(
+        'example-podcast', 'a1b2c3d4e5f6', profile_id=second)['positionSeconds'] == 5.0
+    assert temp_db.get_listening_progress(
+        'example-podcast', 'a1b2c3d4e5f6', profile_id=temp_db.first_profile_id())['positionSeconds'] == 33.0
+
+
+def test_a_2x_file_imports_into_the_first_profile_only(temp_db, monkeypatch):
+    second = _two_profile_source(temp_db)
+    document = _legacy_export(temp_db)
+    assert 'profiles' not in document['listening']
+    document['listening']['progress'][0]['positionSeconds'] = 8.0
+    document['listening']['progress'][0]['changedAt'] = 1_800_000_000_900
+    preview = _import_document(temp_db, document, monkeypatch)
+    assert preview['skippedUnknownSettings'] == []
+    assert temp_db.get_listening_progress(
+        'example-podcast', 'a1b2c3d4e5f6', profile_id=temp_db.first_profile_id())['positionSeconds'] == 8.0
+    assert temp_db.get_listening_progress(
+        'example-podcast', 'a1b2c3d4e5f6', profile_id=second)['positionSeconds'] == 77.0
+    assert [p['username'] for p in temp_db.list_profiles()] == ['owner', 'second-listener']
+
+
+def test_a_profile_past_the_profile_limit_is_skipped_and_reported(temp_db, fresh_db, monkeypatch):
+    _two_profile_source(temp_db)
+    document = config_transfer.export_config(temp_db, '3.0.0')
+    document['settings'].pop('client_max_profiles', None)
+    fresh_db.set_setting('client_max_profiles', '1')
+    preview = _import_document(fresh_db, document, monkeypatch)
+    assert preview['skippedUnknownSettings'] == ['listening.profiles.second-listener']
+    assert profile_by_username(fresh_db, 'second-listener') is None
+    assert fresh_db.get_listening_progress(
+        'example-podcast', 'a1b2c3d4e5f6', profile_id=fresh_db.first_profile_id())['positionSeconds'] == 33.0
+
+
+def test_a_section_with_profiles_and_a_single_profile_block_is_rejected():
+    document = _document()
+    document['listening'] = {'profiles': {}, 'progress': []}
+    with pytest.raises(ConfigTransferError, match='both profiles'):
+        config_transfer._validate_document(document)
+    document['listening'] = {'profiles': []}
+    with pytest.raises(ConfigTransferError, match='listening.profiles'):
+        config_transfer._validate_document(document)
+
+
+def test_a_bad_username_or_section_is_skipped_and_the_rest_imports(temp_db, monkeypatch):
+    _listening_db(temp_db)
+    good = config_transfer.export_config(temp_db, '3.0.0')['listening']['profiles']['owner']
+    document = config_transfer.export_config(temp_db, '3.0.0')
+    document['listening'] = {'profiles': {'owner': good, 'Bad Name': good, 'abc': good, 'second-listener': 'x'}}
+    preview = config_transfer.build_preview(temp_db, document, 'everything')
+    assert preview['skippedUnknownSettings'] == [
+        'listening.profiles.Bad Name', 'listening.profiles.abc', 'listening.profiles.second-listener']
+
+
+def test_skipped_labels_of_a_profile_section_name_the_profile(temp_db):
+    _two_profile_source(temp_db)
+    document = config_transfer.export_config(temp_db, '3.0.0')
+    section = document['listening']['profiles']['second-listener']
+    section['progress'] = [{**section['progress'][0], 'slug': 'missing-podcast'}]
+    preview = config_transfer.build_preview(temp_db, document, 'everything')
+    assert preview['skippedUnknownSettings'] == ['listening.profiles.second-listener.progress[0]']
+
+
+def test_an_oversize_export_leaves_out_blocks_of_every_profile(temp_db, monkeypatch):
+    _two_profile_source(temp_db)
+    full = config_transfer.export_config(temp_db, '3.0.0')
+    selected = [f['slug'] for f in full['feeds']]
+    trimmed = {'profiles': {name: {k: v for k, v in section.items() if k != 'items'} | {'omitted': ['items']}
+                            for name, section in full['listening']['profiles'].items()}}
+    monkeypatch.setattr(config_transfer, 'MAX_CONFIG_REQUEST_BYTES',
+                        config_transfer._envelope_size({**full, 'listening': trimmed}, 'everything', selected) + 50)
+    out = config_transfer.export_config(temp_db, '3.0.0')['listening']['profiles']
+    assert set(out) == {'owner', 'second-listener'}
+    assert all(s['omitted'] == ['items'] and 'items' not in s and 'libraryId' not in s for s in out.values())
 
 
 def test_ui_preferences_import_merges_over_destination_prefs(temp_db, monkeypatch):

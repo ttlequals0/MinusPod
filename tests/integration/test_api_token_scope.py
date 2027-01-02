@@ -1,6 +1,7 @@
 """What an API token can reach: backup encryption, secret disclosure, and endpoint classification."""
 import json
 import re
+from unittest.mock import patch
 
 import pytest
 from werkzeug.security import generate_password_hash
@@ -105,7 +106,7 @@ def _forbidden(db):
 MASKED_GETS = [
     '/settings', '/settings/providers', '/settings/webhooks', '/settings/notifications/email',
     '/settings/db-backup', '/settings/youtube', '/settings/audiobookshelf', '/feeds', '/feeds/subscriber-keys',
-    '/system/status', '/system/diagnostic-export', '/system/config-export', '/auth/status',
+    '/settings/media-address', '/system/status', '/system/diagnostic-export', '/system/config-export', '/auth/status',
 ]
 
 
@@ -128,6 +129,46 @@ def test_config_backup_holds_provider_keys_but_no_operator_credentials(db, token
     for label, value in _forbidden(db).items():
         assert value and value not in body, label
     assert not re.search(r'flask_secret_key|app_password|auth_session_generation|api_tokens', body)
+
+
+# ---- media address ----
+
+class _Head:
+    status_code = 200
+    headers = {'Content-Type': 'text/vtt', 'Content-Length': '40'}
+
+
+def test_a_token_reads_the_media_address_but_cannot_change_it(db, token):
+    client = app.test_client()
+    auth = {'Authorization': f'Bearer {token}'}
+    assert client.get('/api/v1/settings/media-address', headers=auth).status_code == 200
+    resp = client.put('/api/v1/settings/media-address', json={'mediaAddress': 'https://media.example.com'}, headers=auth)
+    assert resp.status_code == 403
+
+
+def test_the_media_address_test_never_returns_the_feed_key_to_a_token(db, token):
+    key = 'f' * 64
+    saved = {k: db.get_setting(k) for k in ('media_base_url', 'base_url', 'feed_auth_enabled', 'feed_auth_key')}
+    db.set_setting('media_base_url', 'https://media.example.com', is_default=False)
+    db.set_setting('base_url', 'https://pods.example.com', is_default=False)
+    db.set_setting('feed_auth_enabled', 'true', is_default=False)
+    db.set_setting('feed_auth_key', key, is_default=False)
+    seen = []
+
+    def head(url, trust, **kwargs):
+        seen.append(url)
+        return _Head()
+
+    try:
+        with patch('api.settings.media_address_routes._test_path', return_value='/episodes/x/y.vtt'), \
+                patch('api.settings.media_address_routes.safe_head', head):
+            resp = app.test_client().post('/api/v1/settings/media-address/test',
+                                          headers={'Authorization': f'Bearer {token}'})
+    finally:
+        for name, value in saved.items():
+            db.set_setting(name, value or '', is_default=value is None)
+    assert resp.status_code == 200 and resp.get_json()['result'] == 'ok'
+    assert key not in resp.get_data(as_text=True)
 
 
 # ---- classification ----

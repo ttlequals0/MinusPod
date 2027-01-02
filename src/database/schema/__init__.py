@@ -6,6 +6,7 @@ import json
 import os
 import re
 import time
+import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -14,6 +15,7 @@ from database.youtube import arm_done_rechecks
 from utils.text import is_timezone_drift, normalize_title_for_match
 from utils.time import parse_iso_utc, utc_now, utc_now_iso
 from youtube.urls import thumbnail_url
+from utils.db_backup import snapshot_database
 
 logger = logging.getLogger(__name__)
 
@@ -60,7 +62,7 @@ _AUTO_FILED_REASON_RE = re.compile(r'\s*corroborated (\S+) hold')
 
 # SQL DDL constants live in tables.py - re-exported for backward compat
 from database.schema.tables import (
-    COMMUNITY_ACTIVITY_INDEX_SQL, COMMUNITY_OUTBOX_INDEX_SQL, DOWNLOAD_INDEX_SQL, LISTENING_INDEX_SQL, LISTENING_TOTALS_TRIGGERS, PATTERN_CUT_LOG_INDEX_SQL, STREAM_LISTENERS_INDEX_SQL, STREAM_RUNS_INDEX_SQL, EPISODE_FEED_DETAILS_TRIGGERS, EPISODE_MARKER_REFS_INDEX_SQL,
+    CLIENT_IDENTITY_INDEX_SQL, COMMUNITY_ACTIVITY_INDEX_SQL, COMMUNITY_OUTBOX_INDEX_SQL, DOWNLOAD_INDEX_SQL, LISTENING_INDEX_SQL, LISTENING_TOTALS_TRIGGERS, PATTERN_CUT_LOG_INDEX_SQL, STREAM_LISTENERS_INDEX_SQL, STREAM_RUNS_INDEX_SQL, EPISODE_FEED_DETAILS_TRIGGERS, EPISODE_MARKER_REFS_INDEX_SQL,
     EPISODE_DETECTION_MARKERS_TRIGGERS, EPISODE_MARKER_REFS_TRIGGERS,
     EPISODE_SNAP_STATS_TRIGGERS,
     CLEANUP_PATTERN_INDEX, CLEANUP_PENDING_ACTIVE_INDEX, CLEANUP_STATUS_INDEX,
@@ -144,6 +146,18 @@ Only include clear topic transitions, not minor tangents. Skip the very beginnin
 
 Transcript:
 {transcript}"""
+
+
+# Data columns of each old listening table that carry over unchanged, in table order.
+_LISTENING_COPY_COLUMNS = {
+    'listening_progress': 'podcast_id, episode_id, position_seconds, duration_seconds, played, '
+                          'processed_version, changed_at, device_id, seq, deleted',
+    'listening_up_next': 'position, podcast_id, episode_id',
+    'listening_up_next_state': 'changed_at, device_id, seq',
+    'listening_statistics': 'device_id, day, slug, listened, saved_by_speed, saved_by_trimming, skipped, '
+                            'saved_by_ad_cuts, seq',
+    'listening_items': 'kind, id, value, changed_at, device_id, seq',
+}
 
 
 class SchemaMixin(DeferredUpgradeMixin):
@@ -238,23 +252,35 @@ class SchemaMixin(DeferredUpgradeMixin):
             conn.execute(statement)
         if (self._table_exists(conn, 'listening_totals')
                 and self._table_exists(conn, 'listening_items')
-                and self._table_exists(conn, 'listening_statistics')):
+                and self._table_exists(conn, 'listening_statistics')
+                and self._table_exists(conn, 'listening_sessions')):
             listening_installed = {row['name'] for row in conn.execute(
                 "SELECT name FROM sqlite_master WHERE type = 'trigger' "
-                "AND tbl_name IN ('listening_items', 'listening_statistics')")}
+                "AND tbl_name IN ('listening_items', 'listening_statistics', 'listening_sessions')")}
             missing_listening = [ddl for name, ddl in LISTENING_TOTALS_TRIGGERS.items()
                                  if name not in listening_installed]
             for statement in missing_listening:
                 conn.execute(statement)
-            has_totals = conn.execute("SELECT 1 FROM listening_totals WHERE id = 1").fetchone() is not None
-            if missing_listening or not has_totals:
+            unseeded = conn.execute(
+                "SELECT 1 FROM (SELECT profile_id FROM listening_items UNION SELECT profile_id FROM listening_statistics "
+                "UNION SELECT profile_id FROM listening_sessions) u "
+                "WHERE NOT EXISTS (SELECT 1 FROM listening_totals t WHERE t.profile_id = u.profile_id) LIMIT 1"
+            ).fetchone() is not None
+            if missing_listening or unseeded:
                 conn.execute(
-                    "INSERT OR REPLACE INTO listening_totals (id, live_items, live_bytes, total_items, stats_rows) "
-                    "SELECT 1, "
-                    "(SELECT COUNT(value) FROM listening_items), "
-                    "(SELECT COALESCE(SUM(length(CAST(value AS BLOB))), 0) FROM listening_items), "
-                    "(SELECT COUNT(*) FROM listening_items), "
-                    "(SELECT COUNT(*) FROM listening_statistics)")
+                    "INSERT OR REPLACE INTO listening_totals (profile_id, live_items, live_bytes, total_items, stats_rows, "
+                    "session_rows, counters_closed, stats_version) SELECT p.id, "
+                    "(SELECT COUNT(value) FROM listening_items WHERE profile_id = p.id), "
+                    "(SELECT COALESCE(SUM(length(CAST(value AS BLOB))), 0) FROM listening_items WHERE profile_id = p.id), "
+                    "(SELECT COUNT(*) FROM listening_items WHERE profile_id = p.id), "
+                    "(SELECT COUNT(*) FROM listening_statistics WHERE profile_id = p.id), "
+                    "(SELECT COUNT(*) FROM listening_sessions WHERE profile_id = p.id), "
+                    "COALESCE((SELECT counters_closed FROM listening_totals WHERE profile_id = p.id), 0), "
+                    "COALESCE((SELECT stats_version FROM listening_totals WHERE profile_id = p.id), 0) FROM profiles p "
+                    "WHERE EXISTS (SELECT 1 FROM listening_items WHERE profile_id = p.id) "
+                    "OR EXISTS (SELECT 1 FROM listening_statistics WHERE profile_id = p.id) "
+                    "OR EXISTS (SELECT 1 FROM listening_sessions WHERE profile_id = p.id) "
+                    "OR EXISTS (SELECT 1 FROM listening_totals WHERE profile_id = p.id)")
         for statement in PATTERN_CATALOG_VERSION_SQL + AD_SCOPE_VERSION_SQL:
             conn.execute(statement)
         seed_ad_scope_tables_once(conn)
@@ -285,6 +311,13 @@ class SchemaMixin(DeferredUpgradeMixin):
         'upload_reservations',
         'feed_subscriber_keys',
         'api_tokens',
+        'profiles',
+        'device_tokens',
+        'pairing_codes',
+        'client_processing_requests',
+        'client_events',
+        'profile_follows',
+        'client_feed_additions',
         'episode_downloads',
         'ip_geo_cache',
         'provider_spend_reservations',
@@ -316,6 +349,11 @@ class SchemaMixin(DeferredUpgradeMixin):
         'listening_statistics',
         'listening_items',
         'listening_totals',
+        'listening_sessions',
+        'listening_session_parts',
+        'listening_rollups',
+        'listening_rolled_ids',
+        'listening_wraps',
         'stream_listeners',
         'stream_runs',
     )
@@ -329,7 +367,9 @@ class SchemaMixin(DeferredUpgradeMixin):
             conn.execute(TABLE_DDL[table])
         conn.execute(EPISODE_MARKER_REFS_INDEX_SQL)
         conn.execute(COMMUNITY_OUTBOX_INDEX_SQL)
-        for statement in LISTENING_INDEX_SQL + PATTERN_CUT_LOG_INDEX_SQL + COMMUNITY_ACTIVITY_INDEX_SQL + STREAM_LISTENERS_INDEX_SQL + STREAM_RUNS_INDEX_SQL:
+        # Old-shape listening tables get their indexes from the per-profile rebuild.
+        listening_indexes = () if self._listening_is_old_shape(conn) else LISTENING_INDEX_SQL
+        for statement in CLIENT_IDENTITY_INDEX_SQL + listening_indexes + PATTERN_CUT_LOG_INDEX_SQL + COMMUNITY_ACTIVITY_INDEX_SQL + STREAM_LISTENERS_INDEX_SQL + STREAM_RUNS_INDEX_SQL:
             conn.execute(statement)
 
         # Create indexes for processing_history
@@ -554,6 +594,8 @@ class SchemaMixin(DeferredUpgradeMixin):
             # Upstream item tags MinusPod does not own, as JSON, served for items that left the feed (#1257)
             ('itunes_explicit', 'TEXT'),
             ('item_extras', 'TEXT'),
+            # The item's <link>, the publisher's page for the episode; NULL until a refresh sees it
+            ('item_link', 'TEXT'),
             ('p20_item_json', 'TEXT'),
             # Review decisions recorded but not yet cut into the audio. Set
             # when an audio-affecting correction lands, cleared when a recut
@@ -733,9 +775,40 @@ class SchemaMixin(DeferredUpgradeMixin):
         """)
         conn.commit()
 
+        self._add_column_if_missing(conn, 'client_events', 'announced_ready', 'INTEGER',
+                                    self._get_table_columns(conn, 'client_events'))
         dl_cols = self._get_table_columns(conn, 'episode_downloads')
         self._add_column_if_missing(conn, 'episode_downloads', 'last_request_line', 'TEXT', dl_cols)
         self._add_column_if_missing(conn, 'episode_downloads', 'last_request_headers', 'TEXT', dl_cols)
+        self._add_column_if_missing(
+            conn, 'episode_downloads', 'device_id',
+            'INTEGER REFERENCES device_tokens(id) ON DELETE SET NULL', dl_cols)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_episode_downloads_device ON episode_downloads(device_id)")
+        self._add_column_if_missing(
+            conn, 'profiles', 'listening_library_id', 'TEXT', self._get_table_columns(conn, 'profiles'))
+        self._add_column_if_missing(
+            conn, 'profiles', 'listening_purged_seq', 'INTEGER NOT NULL DEFAULT 0',
+            self._get_table_columns(conn, 'profiles'))
+        # The old horizon covered both tables; start the items horizon there so no device misses a resync.
+        if self._add_column_if_missing(
+                conn, 'profiles', 'listening_items_purged_seq', 'INTEGER NOT NULL DEFAULT 0',
+                self._get_table_columns(conn, 'profiles')):
+            conn.execute("UPDATE profiles SET listening_items_purged_seq = listening_purged_seq")
+            conn.commit()
+        self._add_column_if_missing(
+            conn, 'device_tokens', 'app_version', 'TEXT', self._get_table_columns(conn, 'device_tokens'))
+        self._add_column_if_missing(
+            conn, 'profiles', 'requests_reset_at', 'TEXT', self._get_table_columns(conn, 'profiles'))
+        self._add_column_if_missing(
+            conn, 'profiles', 'match_allowance_remaining', 'INTEGER NOT NULL DEFAULT 500',
+            self._get_table_columns(conn, 'profiles'))
+        self._add_column_if_missing(
+            conn, 'profiles', 'match_lease_until', 'TEXT', self._get_table_columns(conn, 'profiles'))
+        # Every feed that exists now was added by the administrator (no client path existed), so 0 is right for old rows.
+        self._add_column_if_missing(
+            conn, 'podcasts', 'device_added', 'INTEGER NOT NULL DEFAULT 0', self._get_table_columns(conn, 'podcasts'))
+        self._add_column_if_missing(
+            conn, 'device_tokens', 'feed_key_secret_enc', 'TEXT', self._get_table_columns(conn, 'device_tokens'))
         ledger_cols = self._get_table_columns(conn, 'llm_call_usage')
         self._add_column_if_missing(
             conn, 'llm_call_usage', 'logical_call_id', 'TEXT', ledger_cols)
@@ -798,6 +871,9 @@ class SchemaMixin(DeferredUpgradeMixin):
             ('dai_platform_override', 'TEXT'),
             ('source_guid', 'TEXT'),
             ('source_guid_status', 'TEXT'),
+            ('direct_enabled', 'INTEGER DEFAULT 0'),
+            # The channel's podcast:person, podroll and funding tags as cleaned JSON, refreshed with the feed
+            ('channel_extras', 'TEXT'),
             ('network_id_override', 'TEXT'),
             ('audio_analysis_override', 'TEXT'),
             ('created_at', "TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))"),
@@ -858,6 +934,8 @@ class SchemaMixin(DeferredUpgradeMixin):
             ('refresh_interval_reason', 'TEXT'),
             ('last_refresh_ok_at', 'TEXT'),
             ('retry_after_until', 'TEXT'),
+            # One early repair attempt for a cache that cannot be served without its marker; cleared by a render
+            ('marker_repair_tried_at', 'TEXT'),
             ('http_hint_seconds', 'INTEGER'),
             ('update_hint_seconds', 'INTEGER'),
             ('feed_complete', 'INTEGER DEFAULT 0'),
@@ -955,6 +1033,7 @@ class SchemaMixin(DeferredUpgradeMixin):
             ('vad_gap_cut_speechless_override', 'INTEGER'),
             ('stream_jit_override', 'INTEGER'),
             ('stream_followup_override', 'INTEGER'),
+            ('media_address_override', 'INTEGER'),
             # Local feeds: 'subscribed' (upstream RSS) or 'local' (imported
             # archive with no upstream). Immutable after creation.
             ('feed_type', "TEXT NOT NULL DEFAULT 'subscribed'"),
@@ -1710,6 +1789,10 @@ class SchemaMixin(DeferredUpgradeMixin):
         try:
             conn.execute("CREATE INDEX IF NOT EXISTS idx_podcasts_network_id ON podcasts(network_id)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_podcasts_dai_platform ON podcasts(dai_platform)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_podcasts_source_guid ON podcasts(lower(source_guid))")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_podcasts_source_url ON podcasts(source_url)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_episodes_original_url ON episodes(original_url)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_episodes_latest ON episodes(COALESCE(published_at, created_at), id)")
             conn.commit()
         except Exception as e:
             logger.debug(f"Index creation (may already exist): {e}")
@@ -3049,6 +3132,18 @@ class SchemaMixin(DeferredUpgradeMixin):
 
         self._run_setup_completed_for_existing_installs(conn)
 
+        self._run_first_profile(conn)
+
+        self._run_listening_per_profile(conn)
+        self._run_first_profile_follows(conn)
+        totals_cols = self._get_table_columns(conn, 'listening_totals')
+        for name in ('session_rows', 'counters_closed', 'stats_version'):
+            self._add_column_if_missing(conn, 'listening_totals', name, 'INTEGER NOT NULL DEFAULT 0', totals_cols)
+        progress_cols = self._get_table_columns(conn, 'listening_progress')
+        for name in ('original_position_seconds', 'chapter_original_start'):
+            self._add_column_if_missing(conn, 'listening_progress', name, 'REAL', progress_cols)
+        self._add_column_if_missing(conn, 'listening_progress', 'audio', 'TEXT', progress_cols)
+
         self._run_ad_patterns_platform_scope(conn)
 
         self._run_ad_patterns_sponsorblock_source(conn)
@@ -3338,6 +3433,123 @@ class SchemaMixin(DeferredUpgradeMixin):
         except Exception as e:
             conn.rollback()
             logger.error(f"Setup-completed migration failed, retrying on the next start: {e}")
+
+    def _run_first_profile(self, conn):
+        """Create the owner profile whenever there are none, gate or not (a demo export carries the gate and no rows); never raises."""
+        try:
+            if conn.execute("SELECT 1 FROM profiles LIMIT 1").fetchone() is None:
+                conn.execute(
+                    "INSERT INTO profiles (username, display_name, created_at) VALUES ('owner', 'Owner', ?)",
+                    (utc_now_iso(),))
+            conn.execute("INSERT OR IGNORE INTO schema_migrations (name) VALUES ('first_profile_v1')")
+            conn.commit()
+        except Exception as e:
+            conn.rollback()
+            logger.error(f"First profile migration failed, retrying on the next start: {e}")
+
+    def _run_first_profile_follows(self, conn, gate='first_profile_follows_v1'):
+        """One-shot: the first profile (the one the listening data went to) follows every existing feed via MinusPod; never raises."""
+        try:
+            if _migration_done(conn, gate):
+                return
+            conn.execute(
+                """INSERT OR IGNORE INTO profile_follows (profile_id, podcast_id, route, created_at)
+                   SELECT (SELECT MIN(id) FROM profiles), id, 'minuspod', ? FROM podcasts
+                   WHERE (SELECT MIN(id) FROM profiles) IS NOT NULL""", (utc_now_iso(),))
+            conn.execute("INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)", (gate,))
+            conn.commit()
+        except Exception as e:
+            conn.rollback()
+            logger.error(f"First profile follows migration failed, retrying on the next start: {e}")
+
+    def _listening_is_old_shape(self, conn) -> bool:
+        """True when listening_progress exists without the profile_id column (a 2.x database)."""
+        return (self._table_exists(conn, 'listening_progress')
+                and 'profile_id' not in self._get_table_columns(conn, 'listening_progress'))
+
+    def _copy_listening_table(self, conn, table: str, profile_id: int) -> None:
+        """Copy one old listening table into <table>_new under profile_id and check the row count."""
+        columns = _LISTENING_COPY_COLUMNS[table]
+        conn.execute(f"DROP TABLE IF EXISTS {table}_new")
+        conn.execute(TABLE_DDL[table].replace(f"IF NOT EXISTS {table} ", f"{table}_new ", 1))
+        conn.execute(
+            f"INSERT INTO {table}_new (profile_id, {columns}) SELECT ?, {columns} FROM {table}",  # noqa: S608
+            (profile_id,))
+        old = conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]  # noqa: S608
+        new = conn.execute(f"SELECT COUNT(*) FROM {table}_new").fetchone()[0]  # noqa: S608
+        if old != new:
+            raise RuntimeError(f"{table}: copied {new} of {old} rows")
+        conn.execute(f"DROP TABLE {table}")
+        conn.execute(f"ALTER TABLE {table}_new RENAME TO {table}")
+
+    def _listening_per_profile_steps(self, conn) -> None:
+        """The rebuild itself, run inside one open transaction; any exception leaves the caller to roll back."""
+        profile_id = conn.execute("SELECT MIN(id) FROM profiles").fetchone()[0]
+        old_totals = conn.execute(
+            "SELECT live_items, live_bytes, total_items, stats_rows FROM listening_totals WHERE id = 1").fetchone()
+        library = conn.execute("SELECT value FROM settings WHERE key = 'listening_library_id'").fetchone()
+        for name in LISTENING_TOTALS_TRIGGERS:
+            conn.execute(f"DROP TRIGGER IF EXISTS {name}")
+        for table in _LISTENING_COPY_COLUMNS:
+            self._copy_listening_table(conn, table, profile_id)
+        conn.execute("DROP TABLE IF EXISTS listening_totals_new")
+        conn.execute(TABLE_DDL['listening_totals'].replace("IF NOT EXISTS listening_totals ", "listening_totals_new ", 1))
+        conn.execute(
+            "INSERT INTO listening_totals_new (profile_id, live_items, live_bytes, total_items, stats_rows) "
+            "SELECT ?, COUNT(value), COALESCE(SUM(length(CAST(value AS BLOB))), 0), COUNT(*), "
+            "(SELECT COUNT(*) FROM listening_statistics) FROM listening_items", (profile_id,))
+        new_totals = conn.execute(
+            "SELECT live_items, live_bytes, total_items, stats_rows FROM listening_totals_new").fetchone()
+        if old_totals is not None and tuple(old_totals) != tuple(new_totals):
+            logger.warning(f"Migration: listening totals were {tuple(old_totals)}, recomputed as {tuple(new_totals)}")
+        conn.execute("DROP TABLE listening_totals")
+        conn.execute("ALTER TABLE listening_totals_new RENAME TO listening_totals")
+        for name in ('idx_listening_progress_seq', 'idx_listening_statistics_seq', 'idx_listening_items_seq'):
+            conn.execute(f"DROP INDEX IF EXISTS {name}")
+        for statement in LISTENING_INDEX_SQL + tuple(LISTENING_TOTALS_TRIGGERS.values()):
+            conn.execute(statement)
+        if library is not None:
+            conn.execute("UPDATE profiles SET listening_library_id = ? WHERE id = ? AND listening_library_id IS NULL",
+                         (library['value'], profile_id))
+            conn.execute("DELETE FROM settings WHERE key = 'listening_library_id'")
+
+    def _run_listening_per_profile(self, conn, gate='listening_per_profile_v1'):
+        """One-shot: move the listening tables to one set of rows per profile, all under the first profile, after a backup."""
+        if conn.execute("SELECT 1 FROM schema_migrations WHERE name = ?", (gate,)).fetchone():
+            return
+        if not self._listening_is_old_shape(conn):
+            conn.execute("INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)", (gate,))
+            conn.commit()
+            return
+        if conn.execute("SELECT MIN(id) FROM profiles").fetchone()[0] is None:
+            raise RuntimeError("Listening migration needs a profile to own the existing rows, and there is none")
+        conn.commit()
+        stamp = utc_now().strftime("%Y%m%dT%H%M%SZ")
+        backup = Path(self.data_dir) / "backups" / f"pre-3.0-migration-{stamp}-{os.getpid()}-{uuid.uuid4().hex[:6]}.db"
+        try:
+            snapshot_database(self, backup)
+        except OSError as e:
+            logger.error(f"Listening migration stopped before changing anything: backup failed: {e}")
+            raise
+        logger.info(f"Migration: listening tables per profile, database backed up to {backup}")
+        # Foreign-key enforcement can only change outside a transaction.
+        conn.execute("PRAGMA foreign_keys = OFF")
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            self._listening_per_profile_steps(conn)
+            conn.execute("INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)", (gate,))
+            conn.commit()
+        except Exception as e:
+            conn.rollback()
+            logger.error(f"Listening migration failed and was rolled back, the old tables are unchanged. "
+                         f"The pre-migration backup is {backup}: {e}")
+            raise
+        finally:
+            conn.execute("PRAGMA foreign_keys = ON")
+        for table in _LISTENING_COPY_COLUMNS:
+            bad = conn.execute(f"PRAGMA foreign_key_check({table})").fetchall()
+            if bad:
+                logger.warning(f"Migration: {len(bad)} row(s) in {table} reference a missing feed or profile")
 
     def _run_trim_podcast_network_id_overrides(self, conn, gate='trim_podcast_network_id_overrides'):
         """One-shot: trim padded podcasts.network_id_override values and null blank ones; never raises."""

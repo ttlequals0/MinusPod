@@ -441,3 +441,18 @@ describe('EpisodeRowActions: one-offs episode delete', () => {
     expect(screen.queryByRole('menuitem', { name: /Delete/ })).toBeNull();
   });
 });
+
+describe('EpisodeRowActions: direct feed', () => {
+  it('offers no menu when nothing but processing is available', () => {
+    renderTrigger({ status: 'discovered', processingMode: 'direct' });
+    expect(screen.queryByRole('button', { name: 'Actions' })).toBeNull();
+  });
+
+  it('keeps Delete and drops every processing item when the feed owns its episode rows', async () => {
+    const user = userEvent.setup();
+    renderTrigger({ status: 'discovered', processingMode: 'direct', hardDelete: true });
+    await user.click(triggerButton());
+    expect(screen.getByRole('menuitem', { name: /Delete/ })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: /Process|Reprocess|Re-detect/ })).toBeNull();
+  });
+});

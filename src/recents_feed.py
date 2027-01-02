@@ -36,7 +36,7 @@ def build_recents_feed_xml(podcast: dict, episodes: list[dict], *, storage, db) 
     channel_link = f"{base}/{RECENTS_SLUG}"
     replacement_duration = get_replacement_duration()
 
-    lines = local_feed_builder._channel_open(title, channel_link, podcast.get('description') or '',
+    lines = local_feed_builder._channel_open(title, channel_link, podcast.get('description') or '', base, feed_auth_key,
                           itunes_block=feed_itunes_block_enabled(db))
     local_feed_builder._append_channel_image(lines, local_feed_builder._channel_artwork_url(RECENTS_SLUG, base, feed_auth_key, storage),
                           title, channel_link)
@@ -76,6 +76,7 @@ def rebuild_recents_feed(podcast: dict | None = None) -> bool:
             cap = db.get_max_episodes_for_podcast(RECENTS_SLUG, podcast=podcast)
             episodes = db.get_recent_processed_episodes(recents_cutoff(podcast), limit=cap, details=True)
             storage.save_rss(RECENTS_SLUG, build_recents_feed_xml(podcast, episodes, storage=storage, db=db))
+            db.clear_unmarked_repair(RECENTS_SLUG)
         db.update_podcast(RECENTS_SLUG, last_checked_at=utc_now_iso())
         invalidate_episode_lookup_cache(RECENTS_SLUG)
         return True

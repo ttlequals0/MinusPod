@@ -718,3 +718,41 @@ describe('YouTube one-offs', () => {
     expect(mockNavigate).not.toHaveBeenCalled();
   });
 });
+
+describe('AddFeed: Direct processing mode', () => {
+  const INPUT = /search podcasts or enter an RSS or YouTube URL/i;
+  const enabled = { ...defaultSettings, youtubeEnabled: { value: true, isDefault: false } };
+  const modeOptions = () => Array.from((screen.getByLabelText('Processing mode') as HTMLSelectElement).options).map((o) => o.value);
+
+  it('offers Direct for an RSS address and sends it', async () => {
+    mockAddFeed.mockResolvedValue({ slug: 'example' });
+    renderAddFeed(enabled);
+    await userEvent.type(await screen.findByLabelText(INPUT), 'https://example.com/feed.xml');
+    await userEvent.click(screen.getByText('Advanced options'));
+    expect(modeOptions()).toContain('direct');
+    await userEvent.selectOptions(screen.getByLabelText('Processing mode'), 'direct');
+    expect(screen.getByText(/lists this feed's episodes and processes nothing/)).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Add feed' }));
+    await waitFor(() => expect(mockAddFeed).toHaveBeenCalledWith(
+      'https://example.com/feed.xml', expect.objectContaining({ processingMode: 'direct' }),
+    ));
+  });
+
+  it('does not offer Direct for a YouTube address', async () => {
+    renderAddFeed(enabled);
+    await userEvent.type(await screen.findByLabelText(INPUT), 'https://www.youtube.com/playlist?list=PLabc123');
+    await userEvent.click(screen.getByText('Advanced options'));
+    expect(modeOptions()).not.toContain('direct');
+  });
+
+  it('falls back to standard when the address becomes a YouTube one', async () => {
+    renderAddFeed(enabled);
+    const input = await screen.findByLabelText(INPUT);
+    await userEvent.type(input, 'https://example.com/feed.xml');
+    await userEvent.click(screen.getByText('Advanced options'));
+    await userEvent.selectOptions(screen.getByLabelText('Processing mode'), 'direct');
+    await userEvent.clear(input);
+    await userEvent.type(input, 'https://www.youtube.com/playlist?list=PLabc123');
+    expect((screen.getByLabelText('Processing mode') as HTMLSelectElement).value).toBe('standard');
+  });
+});

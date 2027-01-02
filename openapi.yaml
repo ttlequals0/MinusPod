@@ -57,8 +57,6 @@ tags:
     description: Processing queue management
   - name: Patterns
     description: Cross-episode ad pattern management
-  - name: Listening
-    description: Listening progress and the Up next list that playback clients sync.
   - name: Sponsors
     description: Sponsor name normalization
   - name: Settings
@@ -85,6 +83,10 @@ tags:
     description: >-
       Provider failover (#806): state of the LLM A/B and transcriber
       failover targets, manual trigger/cancel, and on-demand health probes.
+  - name: Client
+    description: The client path, /api/v1/client. A device token is required on every route except ping and the pairing claim.
+  - name: Client admin
+    description: Admin API routes for profiles, devices, and the client settings.
 
 paths:
   /auth/status:
@@ -589,6 +591,14 @@ paths:
           schema:
             type: string
             enum: [asc, desc]
+        - name: followers
+          in: query
+          description: >-
+            With none, lists only feeds that no profile follows. Any other
+            value is a 400.
+          schema:
+            type: string
+            enum: [none]
       responses:
         '200':
           description: List of feeds
@@ -740,8 +750,8 @@ paths:
                   description: Per-feed override. true hides non-processed episodes; false shows everything; null falls back to the global onlyExposeProcessedDefault setting.
                 processingMode:
                   type: string
-                  enum: [standard, keep_content, skip_detection, passthrough]
-                  description: Processing mode applied before the first refresh. Subscribed and YouTube feeds only; local and recents feeds reject it with a 400. Omitted means standard. cue_only is rejected on create because it needs cue templates; set it from PATCH /feeds/{slug} afterwards.
+                  enum: [standard, keep_content, skip_detection, passthrough, direct]
+                  description: Processing mode applied before the first refresh. Subscribed and YouTube feeds only; local and recents feeds reject it with a 400. Omitted means standard. cue_only is rejected on create because it needs cue templates; set it from PATCH /feeds/{slug} afterwards. direct is for subscribed feeds only and is rejected with a 400 on a YouTube feed.
                 requireManualApproval:
                   type:
                     - boolean
@@ -772,6 +782,9 @@ paths:
                 streamFollowupOverride:
                   type: [boolean, 'null']
                   description: Whether a normal run follows a finished stream of this feed. null inherits the global streamFollowupEnabled setting, true queues the normal run and false keeps the streamed audio as the episode. A stream that fails, or whose audio does not fit the declared size, still gets the normal run.
+                mediaAddressOverride:
+                  type: [boolean, 'null']
+                  description: Override the media address for this feed; null inherits it, true moves this feed's file links to the media address when one is set, false keeps them on the feed address. Links that carry a feed key also need sendFeedKeys on the media address settings.
                 keepOriginalAudioOverride:
                   type:
                     - boolean
@@ -1525,7 +1538,8 @@ paths:
                     - keep_content
                     - standard
                     - cue_only
-                  description: Writable processing-mode preset. Sets passthroughEnabled, skipAdDetection, and detectionMode together. Cannot be combined with those fields in one request. cue_only requires at least one enabled ad_break_start and one enabled ad_break_end template on the feed; rejected with a 400 otherwise, since a boundary-only cue cannot pair safely without the LLM pass.
+                    - direct
+                  description: Writable processing-mode preset. Sets passthroughEnabled, skipAdDetection, detectionMode, and the direct flag together. direct is accepted on subscribed feeds only (400 otherwise); the feed is refreshed and listed but its audio is never downloaded or processed, the served feed lists the publisher's own enclosure URLs, and the audio route answers 302 to the publisher. A feed switched to direct keeps its processed audio on disk until retention removes it, and every processing action on it answers 409. Cannot be combined with those fields in one request. cue_only requires at least one enabled ad_break_start and one enabled ad_break_end template on the feed; rejected with a 400 otherwise, since a boundary-only cue cannot pair safely without the LLM pass.
                 passthroughEnabled:
                   type:
                     - boolean
@@ -1595,6 +1609,9 @@ paths:
                 streamFollowupOverride:
                   type: [boolean, 'null']
                   description: Whether a normal run follows a finished stream of this feed. null inherits the global streamFollowupEnabled setting, true queues the normal run and false keeps the streamed audio as the episode. A stream that fails, or whose audio does not fit the declared size, still gets the normal run.
+                mediaAddressOverride:
+                  type: [boolean, 'null']
+                  description: Override the media address for this feed; null inherits it, true moves this feed's file links to the media address when one is set, false keeps them on the feed address. Links that carry a feed key also need sendFeedKeys on the media address settings.
                 keepOriginalAudioOverride:
                   type:
                     - boolean
@@ -2909,6 +2926,8 @@ paths:
         pass-through flag is set to force processing). Automatic runs on the feed stay
         pass-through. `recut` is unchanged.
 
+        A feed in direct mode is never processed: every mode answers 409.
+
         Reprocessed episodes are prioritized in the processing queue.
       operationId: reprocessEpisode
       parameters:
@@ -3426,6 +3445,7 @@ paths:
         On a pass-through feed every queued episode is processed through the normal
         pipeline (transcription, detection, cut), not relayed again, and its own
         pass-through flag is cleared. Expect the usual Whisper and AI cost and time.
+        A feed in direct mode answers 409.
       operationId: reprocessAllEpisodes
       parameters:
         - $ref: '#/components/parameters/slug'
@@ -12563,145 +12583,6 @@ paths:
         '429':
           $ref: '#/components/responses/RateLimited'
 
-  /listening/sync:
-    post:
-      tags:
-        - Listening
-      summary: Sync listening progress and Up next
-      description: >-
-        Sends one device's progress changes and optionally its whole Up next list, and returns what
-        other devices changed since the cursor. For each episode the change with the newest corrected
-        changedAt wins, and a tie goes to the higher deviceId. A losing change is ignored without error.
-        The server stores and returns; it never acts on this data. Every changedAt is corrected by
-        the offset between server time and clientTime, and a corrected time in the future is clamped
-        to server time. An unknown feed or episode is reported in skipped, not as an error. The whole
-        request is applied in one transaction. More than 500 due entries are returned in pages: call
-        again with the returned cursor while hasMore is true. With pull set to false the changes are
-        applied and only cursor, serverTime, skipped and libraryId come back. Optional statistics
-        and items blocks each carry their own cursor, independent of since, and are answered only
-        when the request included them. Statistics keep, per device, day and feed, the larger of each
-        stored and sent counter and never decrease. Items are a store the server does not interpret:
-        the newest corrected changedAt wins, a null value is a tombstone, and a tie goes to the
-        higher deviceId. libraryId changes when DELETE /listening clears the library or the
-        database is replaced, so a client can tell the server no longer has what it sent. An item
-        value nests at most 64 levels deep and cannot hold NaN or Infinity. The server stores at most
-        50000 live items, 64 MiB of item values, 200000 item rows counting tombstones and 1000000
-        statistics days. Tombstones are kept and count toward the row total, and DELETE /listening
-        without a slug empties both stores. A request that would go past one of these limits is refused
-        whole with 413 and applies nothing; updates, deletions of stored keys and smaller values
-        still succeed. A single request body is limited to 10 MiB.
-      operationId: syncListening
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/ListeningSyncRequest' }
-            example:
-              deviceId: phone-1
-              clientTime: 1800000000000
-              since: 0
-              progress:
-                - slug: example-podcast
-                  episodeId: a1b2c3d4e5f6
-                  positionSeconds: 123.5
-                  durationSeconds: 1800
-                  played: false
-                  processedVersion: 1
-                  changedAt: 1799999990000
-      responses:
-        '200':
-          description: Changes made by other devices since the cursor
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/ListeningSyncResponse' }
-        '400':
-          description: >-
-            The body is malformed, a field has the wrong type, a position is negative, a list has more than 500
-            entries, a statistics day or counter is invalid, or an item has a bad kind or id, a value over 512 KiB (524288 bytes),
-            a value nested more than 64 levels deep, or a value holding NaN or Infinity
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Error' }
-        '413':
-          description: The shared item store or the statistics store is full, and nothing in the request was applied
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Error' }
-        '429':
-          $ref: '#/components/responses/RateLimited'
-  /feeds/{slug}/episodes/{episode_id}/listening:
-    get:
-      tags:
-        - Listening
-      summary: Stored listening progress for an episode
-      description: Returns the progress stored for the episode, in the same shape as a sync entry. 404 when none is stored or the episode does not exist.
-      operationId: getEpisodeListening
-      parameters:
-        - $ref: '#/components/parameters/slug'
-        - $ref: '#/components/parameters/episode_id'
-      responses:
-        '200':
-          description: Stored progress
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/ListeningProgress' }
-        '404':
-          description: No progress is stored for this episode
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Error' }
-  /listening/up-next:
-    get:
-      tags:
-        - Listening
-      summary: The stored Up next list
-      description: The ordered list with episode and podcast titles resolved, and the time of the last change.
-      operationId: getListeningUpNext
-      responses:
-        '200':
-          description: The Up next list
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/ListeningUpNext' }
-  /listening:
-    delete:
-      tags:
-        - Listening
-      summary: Clear stored listening progress
-      description: >-
-        Clears stored progress for one feed with slug, or for every feed and the Up next list without it.
-        Cleared entries become tombstones so other devices learn of it on their next sync. Without slug
-        it also deletes all statistics and shared items and replaces libraryId, because the server no
-        longer holds what clients sent. With slug, statistics and shared items stay.
-      operationId: clearListening
-      parameters:
-        - in: query
-          name: slug
-          required: false
-          schema: { type: string }
-          description: Clear only this feed's progress and leave Up next alone.
-      responses:
-        '200':
-          description: Number of progress entries cleared
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [cleared]
-                properties:
-                  cleared: { type: integer }
-        '400':
-          description: Empty slug query parameter
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Error' }
-        '404':
-          description: Unknown feed
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Error' }
-        '429':
-          $ref: '#/components/responses/RateLimited'
   /system/jobs:
     get:
       tags: [System]
@@ -13311,6 +13192,112 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
         '409':
           description: The BASE_URL environment variable is set
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /settings/media-address:
+    get:
+      tags: [Settings]
+      summary: Get the media address
+      description: >-
+        The second address for episode file links (audio, transcript, chapters, chapter images, episode artwork and
+        the watermarked channel cover) and whether feed keys are sent to it. Unset links are on the feed address.
+      operationId: getMediaAddress
+      responses:
+        '200':
+          description: The media address with its source and the key switch
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MediaAddressSettings' }
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+    put:
+      tags: [Settings]
+      summary: Save the media address and the key switch
+      description: >-
+        Saves the address that file links use instead of the feed address, and whether feed keys are sent to it.
+        Feed URLs, item GUIDs and the show key never change. A blank or null `mediaAddress` clears it. The address
+        is validated like a client address: http or https with a host, https unless the host is on a loopback,
+        private, link-local or mesh VPN address or is a `.local` or single-label name, no credentials, query,
+        fragment or relative path segment, a trailing slash is removed, and when `MINUSPOD_URL_PREFIX` is set the
+        path must end with it. It applies on the next feed request, cached feeds included. While
+        `sendFeedKeys` is false, a feed whose links carry a feed key keeps its links on the feed address. Rejected
+        with 409 while the `MEDIA_BASE_URL` environment variable is set and the body has `mediaAddress`. Session
+        only: an API token gets 403. Limited to 30/hour. The switch is bound to the origin (scheme, host and port) it
+        was enabled for: a request that changes the origin, or clears the address, without `sendFeedKeys: true`
+        turns it off, and the answer shows `sendFeedKeys: false`. A path-only change keeps it. `sendFeedKeys: true`
+        needs an address (400 without one). An address set by `MEDIA_BASE_URL` that differs from the origin the
+        switch was enabled for also turns it off, at the next read. Config export and import never carry the
+        address, the switch or its origin.
+      operationId: updateMediaAddress
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                mediaAddress:
+                  type: [string, 'null']
+                  example: 'https://media.example.com'
+                sendFeedKeys: { type: boolean }
+      responses:
+        '200':
+          description: Saved; the effective state
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MediaAddressSettings' }
+        '400':
+          description: Neither field given, an address that does not validate, sendFeedKeys not a boolean, or sendFeedKeys true with no address
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: Called with an API token, or missing CSRF token
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: The MEDIA_BASE_URL environment variable is set (code `media_address_from_env`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /settings/media-address/test:
+    post:
+      tags: [Settings]
+      summary: Test the media address
+      description: >-
+        Fetches one small public file of a recent episode (a transcript, else a chapters file) with HEAD through the
+        media address and through the feed address, and compares status, content type and length. With feed
+        authentication on, the request carries the feed key only while `sendFeedKeys` is true. Both requests pass the
+        outbound address checks. The answer holds a fixed result and the compared values, never a response body.
+        Limited to 10/minute.
+      operationId: testMediaAddress
+      responses:
+        '200':
+          description: The result
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MediaAddressTestResult' }
+        '401':
+          description: Authentication required
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -14805,6 +14792,7 @@ paths:
       summary: Bulk episode actions
       description: |
         Apply an action to multiple episodes at once. Rate limited to 5/min.
+        On a feed in direct mode every action except `delete` answers 409.
         The `reprocess`, `reprocess_full` and `reprocess_llm` actions process the
         selected episodes even on a pass-through feed, and clear their own
         pass-through flag. `reprocess_llm` skips episodes with no saved Whisper
@@ -18094,6 +18082,1255 @@ paths:
                           Count per unused_reason across outcome='none' cues
                           (e.g. covered, out_of_reach, unpaired).
 
+  /client/ping:
+    get:
+      tags: [Client]
+      operationId: clientPing
+      summary: Check that an address reaches a MinusPod server
+      description: Requires no token. Returns exactly three fields. Rate limited per IP address.
+      security: []
+      responses:
+        '200':
+          description: The server responded.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientPing' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /client/pair/claim:
+    post:
+      tags: [Client]
+      operationId: clientPairClaim
+      summary: Exchange a pairing code for a device token
+      description: Requires no token. Rate limited to 10 per minute per IP address. A device that claims again with the same deviceId replaces its previous token.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PairClaimRequest' }
+      responses:
+        '201':
+          description: Paired. The token and the feed key are returned once.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PairClaimResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403':
+          description: "The claim failed. code is pairing_failed (unknown username, incorrect PIN, or unknown QR token), code_expired, or code_void."
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientError' }
+        '409':
+          description: The profile is at its device limit. code is limit_reached.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /client/me:
+    get:
+      tags: [Client]
+      operationId: clientMe
+      summary: The profile and the device of this token
+      security: [{ deviceToken: [] }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientMe' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+
+  /client/me/devices:
+    get:
+      tags: [Client]
+      operationId: clientListDevices
+      summary: The devices and gPodder apps of this profile
+      security: [{ deviceToken: [] }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [devices]
+                properties:
+                  devices: { type: array, items: { $ref: '#/components/schemas/Device' } }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+
+  /client/me/devices/{deviceId}:
+    delete:
+      tags: [Client]
+      operationId: clientRemoveDevice
+      summary: Remove one device of this profile
+      description: Revokes its token and its feed key, and voids a live pairing code that the device created. A device can remove itself, which signs it out. Synced data remains.
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/deviceId' }
+        - { name: withPaired, in: query, required: false, schema: { type: boolean, default: false }, description: 'Also remove the devices that this device paired.' }
+      responses:
+        '200':
+          description: Removed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [removed, pairedDevices]
+                properties:
+                  removed: { type: integer, minimum: 1 }
+                  pairedDevices: { type: array, description: 'Devices that this device paired, directly or through another device, and that are still active.', items: { $ref: '#/components/schemas/Device' } }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /client/me/pairing:
+    post:
+      tags: [Client]
+      operationId: clientStartPairing
+      summary: Create a pairing code for this profile
+      description: Voids the profile's previous code. The new device is recorded as paired by this device.
+      security: [{ deviceToken: [] }]
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PairingCode' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+
+  /client/me/export:
+    get:
+      tags: [Client]
+      operationId: clientExportProfile
+      summary: Everything stored for this profile, as one JSON file
+      description: The profile, the shows that it follows with their routes, its episode progress, Up Next, and shared items, in the MinusPod import format, with every stored listening session and the monthly totals as rollups, which are rows for sessions already rolled up plus one row per show and month for the daily counters that still count. The file is written to a temporary file inside one short database snapshot, sessions read a page at a time, and then sent from that file, which is deleted when the response ends or the client disconnects; so the file is consistent whatever the client does. A profile has one export at a time, and a second one is refused with 429 and Retry-After. A write that fails, such as a full disk, is a 500 and leaves no file. It has no reports, because the server stores none. It has no device token, feed key, or limit counter. A followed show includes its feedUrl and the enclosureUrl of its episodes, even when the feed is flagged private. A show that the profile does not follow, but that has progress or Up Next entries, omits both for a private feed.
+      security: [{ deviceToken: [] }]
+      responses:
+        '200':
+          description: The export. Its shape is the MinusPod import format, so an export can be imported.
+          content:
+            application/json:
+              schema:
+                type: object
+                description: 'See minuspod-import.schema.json.'
+                required: [format, version, source, shows]
+                properties:
+                  format: { type: string, enum: [minuspod-import] }
+                  version: { type: integer, enum: [1] }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+        '500': { $ref: '#/components/responses/ServerError' }
+
+  /client/me/data:
+    delete:
+      tags: [Client]
+      operationId: clientEraseProfileData
+      summary: Erase this profile's data
+      description: Erases the listening progress, Up Next, shared items and their deletion markers, daily listening counters, listening sessions, their monthly totals, the ids of sessions already rolled up, cached wraps, follows, and change-feed events of the profile, in one transaction, and then deletes its session archive files; a file that cannot be removed is logged and left in place, and the erase stands. A sync after the erase returns no sessions and a new libraryId. The profile, its username, its devices, and its limit counters remain, and so do the feeds and episodes. A missing or incorrect username erases nothing.
+      security: [{ deviceToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username]
+              properties:
+                username: { type: string, description: 'Must equal the profile''s username, compared without regard to case.' }
+      responses:
+        '204': { description: 'Erased.' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+
+  /client/capabilities:
+    get:
+      tags: [Client]
+      operationId: clientCapabilities
+      summary: Versions, enabled features, and limits
+      security: [{ deviceToken: [] }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientCapabilities' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+
+  /client/listening/sync:
+    post:
+      tags: [Client]
+      operationId: clientListeningSync
+      summary: Sync listening data for this profile
+      description: >-
+        Sends one device's progress changes and optionally its whole Up next list, and returns what
+        other devices changed since the cursor. For each episode the change with the newest corrected
+        changedAt wins, and a tie goes to the higher deviceId. A losing change is ignored without error.
+        The server stores and returns; it never acts on this data. Every changedAt is corrected by
+        the offset between server time and clientTime, and a corrected time in the future is clamped
+        to server time. An unknown feed or episode is reported in skipped, not as an error. The whole
+        request is applied in one transaction. More than 500 due entries are returned in pages: call
+        again with the returned cursor while hasMore is true. With pull set to false the changes are
+        applied and only cursor, serverTime, skipped and libraryId come back. Optional statistics
+        and items blocks each carry their own cursor, independent of since, and are answered only
+        when the request included them. Statistics keep, per device, day and feed, the larger of each
+        stored and sent counter and never decrease. Items are a store the server does not interpret:
+        the newest corrected changedAt wins, a null value is a tombstone, and a tie goes to the
+        higher deviceId. libraryId changes when DELETE /profiles/{profileId}/listening clears the profile's data or the
+        database is replaced, so a client can tell the server no longer has what it sent. An item
+        value nests at most 64 levels deep and cannot hold NaN or Infinity. Each profile stores at most
+        50000 live items, 64 MiB of item values, 200000 item rows counting tombstones and 1000000
+        statistics days. Tombstones are kept and count toward the row total, and DELETE /profiles/{profileId}/listening
+        empties both stores. A request with items that would go past the item limits is refused
+        whole with 413 and applies nothing; updates, deletions of stored keys and smaller values
+        still succeed. A statistics day or a session that a limit refuses never fails the request:
+        everything else is saved, and the response lists the refused rows by index in statisticsRejected. A single request body is limited to 10 MiB.
+        Every block applies to the profile of the device token. deviceId must equal the device ID of
+        the token, or the response is 400 with code device_mismatch.
+        upNext takes items (replace the list) or edits (400 when both). Edits apply in order of
+        corrected changedAt, ties in the order sent, and an older edit still applies; one that names an
+        episode or anchor that is not in the list is skipped. The response then holds the resulting
+        list. An edit that would grow the list past 500 entries is refused with 413.
+        sessions stores listening sessions (at most 500 a request, validated as a whole, 400 names
+        sessions[i]). A session whose sessionId is already stored or rolled up is ignored, whatever its
+        content or device. A profile stops using daily statistics counters once it has stored a
+        session: counters sent after that are accepted, not stored and not counted, and counters sent
+        in the request that stores the first session still count. A session for a feed or episode the
+        server does not have is stored, never skipped. When the request carried the block and pull is
+        true, the response returns the other devices' sessions after the cursor, 500 a page. At
+        sessionsPerProfile sessions the oldest are archived to a file and rolled up after the request,
+        which never changes a total and never fails the request. When the stored count is more than 500 above a lowered
+        limit, new sessions are not stored and are listed in statisticsRejected. Deletion markers older than the change feed retention are removed; a cursor
+        older than what the server can still serve completely gets resync true and the full state,
+        paged as usual.
+      security: [{ deviceToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ClientSyncRequest' }
+            example:
+              deviceId: phone-1
+              clientTime: 1800000000000
+              since: 0
+              progress:
+                - slug: example-podcast
+                  episodeId: a1b2c3d4e5f6
+                  positionSeconds: 123.5
+                  durationSeconds: 1800
+                  played: false
+                  processedVersion: 1
+                  changedAt: 1799999990000
+      responses:
+        '200':
+          description: Changes made by other devices since the cursor
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientSyncResponse' }
+        '400':
+          description: >-
+            The body is malformed, a field has the wrong type, a position is negative, a list has more than 500
+            entries, a statistics day or counter is invalid, an item has a bad kind or id, a value over 512 KiB
+            (524288 bytes), a value nested more than 64 levels deep, or a value holding NaN or Infinity; or deviceId
+            is not the device of the token (code device_mismatch)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientError' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '413':
+          description: The request would take the shared item store or the Up Next list past its limit, and nothing in it was applied. code is limit_reached.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientError' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+
+  /client/listening/up-next:
+    get:
+      tags: [Client]
+      operationId: clientUpNext
+      summary: The profile's Up Next list
+      description: The ordered list, each item with its playback object, and the time of the last change. An item whose episode no longer exists is left out.
+      security: [{ deviceToken: [] }]
+      responses:
+        '200':
+          description: OK. Each item also has its playback object.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [changedAt, items]
+                properties:
+                  changedAt: { type: integer, minimum: 0 }
+                  items: { type: array, items: { $ref: '#/components/schemas/ClientEpisode' } }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+
+  /client/listening/stats:
+    get:
+      tags: [Client]
+      operationId: clientStats
+      summary: Totals between two local dates
+      description: >-
+        Totals of the profile's listening from the first to the last date, each in the local day of the
+        session that produced it (the session's own utcOffsetMinutes, never the server's zone), grouped by
+        day, show, episode or hour. Only groups with data are returned: days and hours sorted by key, shows
+        and episodes by listened seconds, largest first. The daily counters of a profile that has no session
+        yet count toward day and show. Rolled up sessions are in no day, hour or episode group; the show
+        group adds a monthly rollup row only when its whole month lies inside the range. Every total is
+        rounded once, from the summed milliseconds.
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { name: from, in: query, required: true, schema: { type: string, format: date } }
+        - { name: to, in: query, required: true, schema: { type: string, format: date } }
+        - { name: groupBy, in: query, required: true, schema: { type: string, enum: [day, show, episode, hour] } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [groups]
+                properties:
+                  groups:
+                    type: array
+                    items:
+                      allOf:
+                        - { $ref: '#/components/schemas/StatTotals' }
+                        - type: object
+                          required: [key]
+                          properties:
+                            key: { type: string, description: 'A date, a showKey, showKey/episodeId, or an hour from 0 to 23.' }
+                            title: { type: [string, 'null'] }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+
+  /client/listening/stats/summary:
+    get:
+      tags: [Client]
+      operationId: clientStatsSummary
+      summary: All-time totals and streaks
+      description: >-
+        Every total of the profile: stored sessions, monthly rollups of sessions that were archived, and the daily
+        counters stored before the profile's first session. A total never decreases except through a clear, a
+        profile deletion or an erase. Sessions from every device of the profile and from feeds the server no
+        longer has are included. Today, for the streaks, is the local date at utcOffsetMinutes when sent,
+        else at the offset of the profile's latest session, else in the server's configured time zone.
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/utcOffsetMinutes' }
+      responses:
+        '200':
+          description: OK. Totals are the rollup rows plus the stored sessions, so they never decrease.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/StatTotals' }
+                  - type: object
+                    required: [since, currentStreakDays, longestStreakDays]
+                    properties:
+                      since: { type: [string, 'null'], format: date, description: 'The first day with data, imports included.' }
+                      currentStreakDays: { type: integer, minimum: 0 }
+                      longestStreakDays: { type: integer, minimum: 0 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+
+  /client/listening/history:
+    get:
+      tags: [Client]
+      operationId: clientHistory
+      summary: Sessions, latest first
+      description: The profile's stored sessions by start time, newest first, ties by session id, paged with a keyset cursor. Sessions already rolled up are not listed.
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/pageLimit' }
+        - { $ref: '#/components/parameters/pageCursor' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sessions, nextCursor]
+                properties:
+                  sessions: { type: array, items: { $ref: '#/components/schemas/StoredSession' } }
+                  nextCursor: { type: [string, 'null'] }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+
+  /client/listening/wrap/{year}:
+    get:
+      tags: [Client]
+      operationId: clientWrap
+      summary: The numbers for one year
+      description: >-
+        The totals, top shows, months, listening days, longest streak and busiest hour of one local year, where a
+        session's local year comes from its own utcOffsetMinutes. The answer is computed on request and cached
+        until the profile's statistics change. The current year returns the numbers so far. A year with no
+        listening, a year after the current local year, or a year outside 2000 to 2100 is 404.
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { name: year, in: path, required: true, schema: { type: integer, minimum: 2000, maximum: 2100 } }
+        - { $ref: '#/components/parameters/utcOffsetMinutes' }
+      responses:
+        '200':
+          description: OK. The app draws the cards.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/YearWrap' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+
+  /client/listening/insights:
+    get:
+      tags: [Client]
+      operationId: clientInsights
+      summary: Completion rate and usual drop-off point per show
+      description: >-
+        From the profile's stored progress: an episode is started when its position is above zero or it is played,
+        finished when played. completionRate is finished over started; medianDropOffFraction is the median of
+        position over duration of the started, unplayed episodes that have a duration, else null. Shows with no
+        started episode are left out; shows are sorted by started episodes, largest first.
+      security: [{ deviceToken: [] }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [shows]
+                properties:
+                  shows:
+                    type: array
+                    items:
+                      type: object
+                      required: [showKey, episodesStarted, episodesFinished, completionRate]
+                      properties:
+                        showKey: { type: string }
+                        title: { type: [string, 'null'] }
+                        episodesStarted: { type: integer, minimum: 0 }
+                        episodesFinished: { type: integer, minimum: 0 }
+                        completionRate: { type: number, minimum: 0, maximum: 1 }
+                        medianDropOffFraction: { type: [number, 'null'], minimum: 0, maximum: 1, description: 'Where unfinished episodes usually stop, as a fraction of the episode.' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+
+  /client/events:
+    get:
+      tags: [Client]
+      operationId: clientEvents
+      summary: The change feed
+      description: Responds immediately. The cursor is opaque. Omit since on the first call to receive a cursor for the present with no events.
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { name: since, in: query, required: false, schema: { type: string } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EventPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+
+  /client/library:
+    get:
+      tags: [Client]
+      operationId: clientLibrary
+      summary: The shows that this profile follows
+      security: [{ deviceToken: [] }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [shows]
+                properties:
+                  shows: { type: array, items: { $ref: '#/components/schemas/LibraryShow' } }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+
+  /client/library/shows/{showKey}:
+    put:
+      tags: [Client]
+      operationId: clientFollowShow
+      summary: Follow a show
+      description: Adds the feed to the server when it does not exist. A feed that is new to the server is added in direct mode unless route is minuspod and the server allows a device to add an auto-processed show. A feed that is new to the server counts against the profile's daily limit of new feeds, and a request over the limit answers 429 with code daily_request_limit and resetAt.
+      security: [{ deviceToken: [] }]
+      parameters: [{ $ref: '#/components/parameters/showKey' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                feedUrl: { type: string, format: uri, description: 'Required when the server does not have the show.' }
+                route: { $ref: '#/components/schemas/ShowRoute' }
+      responses:
+        '200':
+          description: Followed. showKey in the response is the server's key, which the client adopts.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LibraryShow' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+    delete:
+      tags: [Client]
+      operationId: clientUnfollowShow
+      summary: Unfollow a show, for this profile only
+      security: [{ deviceToken: [] }]
+      parameters: [{ $ref: '#/components/parameters/showKey' }]
+      responses:
+        '204': { description: 'Unfollowed. The feed remains on the server.' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+
+  /client/library/shows/{showKey}/route:
+    post:
+      tags: [Client]
+      operationId: clientSetShowRoute
+      summary: Set how this profile listens to a show
+      security: [{ deviceToken: [] }]
+      parameters: [{ $ref: '#/components/parameters/showKey' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [route]
+              properties:
+                route: { $ref: '#/components/schemas/ShowRoute' }
+      responses:
+        '200':
+          description: The follow after the change. route may remain direct when the server does not allow a device to start processing; routeRefused is then true.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LibraryShow' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+
+  /client/library/match:
+    post:
+      tags: [Client]
+      operationId: clientMatchLibrary
+      summary: Match a device's show list at the first pairing
+      description: A show that the server has is followed. An unknown show is fetched and added in direct mode. A profile has a lifetime allowance of 500 new feeds that a match can add outside the daily limit; a feed that is not created takes nothing from it. A profile has one match in flight at a time, so a second answers 429 with a short Retry-After. A show that cannot be added answers failed with a short error category, and a request that exceeds the time allowed answers failed with the category timeout for the shows not yet reached.
+      security: [{ deviceToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [shows]
+              properties:
+                shows:
+                  type: array
+                  maxItems: 500
+                  items:
+                    type: object
+                    required: [feedUrl]
+                    properties:
+                      showKey: { type: string, description: 'The key that the client computed.' }
+                      feedUrl: { type: string, format: uri }
+      responses:
+        '200':
+          description: One result per show, in request order.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [results]
+                properties:
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      required: [feedUrl, result]
+                      properties:
+                        feedUrl: { type: string }
+                        clientShowKey: { type: [string, 'null'] }
+                        result: { type: string, enum: [followed_existing, added_direct, failed] }
+                        show: { $ref: '#/components/schemas/LibraryShow' }
+                        error: { type: string }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+
+  /client/resolve:
+    post:
+      tags: [Client]
+      operationId: clientResolve
+      summary: Resolve outside references to episodes
+      description: Reads only what the server stores and fetches nothing. A reference that names no known episode answers found false.
+      security: [{ deviceToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [references]
+              properties:
+                references:
+                  type: array
+                  maxItems: 500
+                  items:
+                    type: object
+                    description: feedUrl or podcastGuid, with itemGuid or enclosureUrl.
+                    properties:
+                      feedUrl: { type: string, format: uri }
+                      podcastGuid: { type: string }
+                      itemGuid: { type: string }
+                      enclosureUrl: { type: string, format: uri }
+      responses:
+        '200':
+          description: One result per reference, in request order.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [results]
+                properties:
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      required: [found]
+                      properties:
+                        found: { type: boolean }
+                        episode: { $ref: '#/components/schemas/ClientEpisode' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+
+  /client/feeds/{slug}:
+    get:
+      tags: [Client]
+      operationId: clientFeed
+      summary: Feed details for a player
+      description: Any feed on the server. following is false and route is the feed's default for a feed that this profile does not follow.
+      security: [{ deviceToken: [] }]
+      parameters: [{ $ref: '#/components/parameters/slug' }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LibraryShow' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+
+  /client/feeds/{slug}/episodes:
+    get:
+      tags: [Client]
+      operationId: clientFeedEpisodes
+      summary: The episodes of one show, latest first
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/slug' }
+        - { $ref: '#/components/parameters/pageLimit' }
+        - { $ref: '#/components/parameters/pageCursor' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientEpisodePage' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+
+  /client/library/latest:
+    get:
+      tags: [Client]
+      operationId: clientLatestEpisodes
+      summary: The latest episodes across the profile's library
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/pageLimit' }
+        - { $ref: '#/components/parameters/pageCursor' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientEpisodePage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+
+  /client/feeds/{slug}/episodes/{episode_id}/playback:
+    get:
+      tags: [Client]
+      operationId: clientPlayback
+      summary: Everything a player requires for one episode
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/slug' }
+        - { $ref: '#/components/parameters/episode_id' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientEpisode' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+
+  /client/feeds/{slug}/episodes/{episode_id}/original.mp3:
+    get:
+      tags: [Client]
+      operationId: clientOriginalAudio
+      summary: The original audio that the server retains
+      description: Supports range requests. The same handler as the admin route. The file is the original that the server stored, and never the publisher's audio. A device token authenticates the request, or the device feed key in the key query parameter, for a player that cannot send a header. No other client route accepts key.
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/slug' }
+        - { $ref: '#/components/parameters/episode_id' }
+        - { name: key, in: query, required: false, schema: { type: string }, description: 'The device feed key, for players that cannot send a header.' }
+      responses:
+        '200':
+          description: The audio.
+          content:
+            audio/mpeg:
+              schema: { type: string, format: binary }
+        '206':
+          description: A range of the audio.
+          content:
+            audio/mpeg:
+              schema: { type: string, format: binary }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '404':
+          description: The original is not retained (code original_not_retained), or the feed or episode is unknown (unknown_show, unknown_episode).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientError' }
+
+  /client/feeds/{slug}/episodes/{episode_id}/share:
+    get:
+      tags: [Client]
+      operationId: clientShareLink
+      summary: The publisher's public link for an episode or a timestamp
+      description: >-
+        url is the page that the publisher's feed names for the episode, and showUrl is the publisher's page for the show.
+        Neither is ever an address of this server, a link with a key, or a link shaped like a private one, and both are null
+        when the feed's address is not positively judged public. The episode link is read from the feed at each refresh, so an
+        episode that no refresh has seen since the link was first stored has none. There is no standard for a timestamp on a
+        publisher's page, so t is checked and does not change the link. Counts toward the library allowance of the device.
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/slug' }
+        - { $ref: '#/components/parameters/episode_id' }
+        - { name: t, in: query, required: false, schema: { type: number, minimum: 0 }, description: 'A position on the original audio.' }
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url]
+                properties:
+                  url: { type: [string, 'null'], format: uri, description: 'Null when the feed is private or has no public link.' }
+                  showUrl: { type: [string, 'null'], format: uri }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+
+  /client/episodes/prepare:
+    post:
+      tags: [Client]
+      operationId: clientPrepareEpisodes
+      summary: Request processing
+      security: [{ deviceToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Either episodes, or showKey with latest.
+              properties:
+                episodes:
+                  type: array
+                  maxItems: 50
+                  items: { $ref: '#/components/schemas/EpisodeKey' }
+                showKey: { type: string }
+                latest: { type: integer, minimum: 1, maximum: 50, description: 'At most the server''s limit, 10 by default.' }
+      responses:
+        '202':
+          description: Queued. Each episode has its playback object.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [episodes, requestsRemainingToday]
+                properties:
+                  episodes: { type: array, items: { $ref: '#/components/schemas/ClientEpisode' } }
+                  requestsRemainingToday: { type: integer, minimum: 0 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429':
+          description: The profile reached its daily request limit (code daily_request_limit, and resetAt states when the count resets), or the device exceeded the allowance for the status routes.
+          headers:
+            Retry-After: { $ref: '#/components/headers/RetryAfter' }
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - { $ref: '#/components/schemas/ClientError' }
+                  - { $ref: '#/components/schemas/RateLimitError' }
+
+  /client/podcast-search:
+    get:
+      tags: [Client]
+      operationId: clientSearchPodcasts
+      summary: Search for shows by name
+      description: A client mount of searchPodcasts, with the same parameters and response. Counts toward the search allowance of the device.
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string, minLength: 1 } }
+      responses:
+        '200':
+          description: The searchPodcasts response.
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+        '502':
+          description: The search provider did not answer. The message is fixed and carries nothing from the provider.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientError' }
+        '503':
+          description: The configured provider has no credentials.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientError' }
+
+  /client/podcast-search/top:
+    get:
+      tags: [Client]
+      operationId: clientTopPodcasts
+      summary: Charts by category, from the configured provider
+      description: >-
+        The top shows of the search provider that the server is set to use: the iTunes top podcasts, or the PodcastIndex
+        trending shows. For iTunes, category is a genre ID made of digits, and for PodcastIndex it is a category name.
+        An answer is kept for one hour for each provider, category, and country, so the route is shared by all devices.
+        Counts toward the search allowance of the device.
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { name: category, in: query, required: false, schema: { type: string, pattern: '^[A-Za-z0-9 _&-]{1,40}$' }, description: 'Every category when absent.' }
+        - { name: country, in: query, required: false, schema: { type: string, pattern: '^[A-Za-z]{2}$', default: us }, description: 'The store country of the iTunes chart. PodcastIndex ignores it.' }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+      responses:
+        '200':
+          description: OK. A show without a feed address is left out.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [shows]
+                properties:
+                  shows: { type: array, items: { $ref: '#/components/schemas/ShowPreview' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+        '502':
+          description: The provider did not answer. The message is fixed and carries nothing from the provider.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientError' }
+        '503':
+          description: The configured provider has no credentials.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientError' }
+
+  /client/feeds/preview:
+    post:
+      tags: [Client]
+      operationId: clientPreviewFeed
+      summary: Show details and recent episodes for a feed URL
+      description: >-
+        Nothing is stored, queued, or processed. The server fetches the address once, under the same public-only rules as a feed
+        that a device adds: an address on a private, loopback, or link-local network is refused, also after a redirect, whatever
+        the operator allowed for the administrator's own feeds. The fetch is bounded in time and size, and it does not count toward
+        the failure tracking of the host that real feeds use. A failure carries one of a few fixed messages and nothing from the fetch.
+        Counts toward the search allowance of the device.
+      security: [{ deviceToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sourceUrl]
+              properties:
+                sourceUrl: { type: string, format: uri, maxLength: 2048 }
+      responses:
+        '200':
+          description: OK. At most 20 episodes, newest first.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShowPreview' }
+        '400':
+          description: The address is not valid, is not allowed, did not answer, or did not return a podcast feed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientError' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+
+  /client/search:
+    get:
+      tags: [Client]
+      operationId: clientSearch
+      summary: Search episodes and transcripts in the profile's library
+      description: >-
+        Searches the titles and descriptions, and the transcripts, of the episodes of the shows that the profile follows.
+        A hit from another show never appears. Episode hits come first, then transcript hits, up to limit in all, and at most
+        25 transcript hits are returned because the position of each is read from the stored transcript. A transcript hit
+        has positionSeconds, the start of the first transcript segment that matches the query, on the cut that mediaVersion
+        names, and both are left out when the stored transcript has no timing or no segment matches. An episode without a
+        cut has no mediaVersion, and positionSeconds is then a position on the original audio. The snippet is plain text.
+        Counts toward the search allowance of the device.
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string, minLength: 1, maxLength: 200 } }
+        - { $ref: '#/components/parameters/pageLimit' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [hits]
+                properties:
+                  hits:
+                    type: array
+                    items:
+                      type: object
+                      required: [type, episode]
+                      properties:
+                        type: { type: string, enum: [episode, transcript] }
+                        episode: { $ref: '#/components/schemas/ClientEpisode' }
+                        snippet: { type: string }
+                        positionSeconds: { type: number, minimum: 0, description: 'For a transcript hit, on the cut named by mediaVersion.' }
+                        mediaVersion: { type: integer, minimum: 0 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+
+  /client/people/episodes:
+    get:
+      tags: [Client]
+      operationId: clientPersonEpisodes
+      summary: Episodes in the profile's library that name a person
+      description: >-
+        Matches the podcast:person tags of the episodes of the shows that the profile follows: by exact name, ignoring case,
+        or by exact href. With both, one person must match both. One of name and href is required. No index of people exists:
+        each request reads at most 500 episodes that carry a person tag, newest first, so a page can hold fewer than limit
+        episodes and still return a nextCursor, and a client continues until nextCursor is null. An episode of a show that
+        the profile does not follow never appears. Counts toward the search allowance of the device.
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { name: name, in: query, required: false, schema: { type: string, maxLength: 200 } }
+        - { name: href, in: query, required: false, schema: { type: string, format: uri, maxLength: 2048 } }
+        - { $ref: '#/components/parameters/pageLimit' }
+        - { $ref: '#/components/parameters/pageCursor' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientEpisodePage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+
+  /client/youtube/search:
+    get:
+      tags: [Client]
+      operationId: clientSearchYoutube
+      summary: Search YouTube sources
+      description: A client mount of searchYoutubeSources, with the same parameters and response. Counts toward the search allowance of the device.
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string, minLength: 1 } }
+      responses:
+        '200':
+          description: The searchYoutubeSources response.
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+        '502':
+          description: The search failed. The message is fixed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientError' }
+
+  /profiles:
+    get:
+      tags: [Client admin]
+      operationId: listProfiles
+      summary: List profiles
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [profiles]
+                properties:
+                  profiles: { type: array, items: { $ref: '#/components/schemas/Profile' } }
+    post:
+      tags: [Client admin]
+      operationId: createProfile
+      summary: Create a profile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username]
+              properties:
+                username: { $ref: '#/components/schemas/Username' }
+                displayName: { type: string, maxLength: 64 }
+      responses:
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Profile' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { description: 'The username is taken, or the server is at its profile limit.' }
+
+  /profiles/{profileId}:
+    patch:
+      tags: [Client admin]
+      operationId: updateProfile
+      summary: Rename a profile
+      parameters: [{ $ref: '#/components/parameters/profileId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                username: { $ref: '#/components/schemas/Username' }
+                displayName: { type: string, maxLength: 64 }
+      responses:
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Profile' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'The username is taken.' }
+    delete:
+      tags: [Client admin]
+      operationId: deleteProfile
+      summary: Delete a profile, its devices, and its listening data
+      description: >-
+        Deletes the profile with its devices, pairing codes, listening progress, Up Next, statistics, shared items, sessions, monthly
+        totals, rolled-up session ids, cached wraps, and session archive files. A file that cannot be removed is logged and left in
+        place; the deletion still succeeds.
+      parameters: [{ $ref: '#/components/parameters/profileId' }]
+      responses:
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '204': { description: 'Deleted.' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'The last profile cannot be deleted.' }
+
+  /profiles/{profileId}/listening:
+    delete:
+      tags: [Client admin]
+      operationId: clearProfileListening
+      summary: Clear one profile's listening data
+      description: >-
+        Clears the profile's progress and Up Next as tombstones, so its devices learn of it on their next sync,
+        and deletes its statistics, shared items, listening sessions, their monthly totals, the ids of sessions already rolled up,
+        cached year wraps, and its session archive files. The counters switch is reset, so the profile's daily counters count again
+        until it sends a session, and cached statistics are recomputed. The profile's libraryId is replaced, so a sync after the
+        clear returns no sessions. A file that cannot be removed is logged and left in place; the clear still succeeds.
+        Other profiles are unchanged. Deleting a feed or an episode never removes sessions or totals.
+      parameters: [{ $ref: '#/components/parameters/profileId' }]
+      responses:
+        '204': { description: 'Cleared.' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /profiles/{profileId}/devices:
+    get:
+      tags: [Client admin]
+      operationId: listProfileDevices
+      summary: The devices and gPodder apps of a profile
+      parameters: [{ $ref: '#/components/parameters/profileId' }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [devices]
+                properties:
+                  devices: { type: array, items: { $ref: '#/components/schemas/Device' } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Client admin]
+      operationId: removeAllProfileDevices
+      summary: Remove every device and gPodder app of a profile
+      parameters: [{ $ref: '#/components/parameters/profileId' }]
+      responses:
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200':
+          description: Removed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [removed]
+                properties:
+                  removed: { type: integer, minimum: 0 }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /profiles/{profileId}/devices/{deviceId}:
+    delete:
+      tags: [Client admin]
+      operationId: removeProfileDevice
+      summary: Remove one device of a profile
+      description: Revokes its token and its feed key, and voids a live pairing code that the device created.
+      parameters:
+        - { $ref: '#/components/parameters/profileId' }
+        - { $ref: '#/components/parameters/deviceId' }
+        - { name: withPaired, in: query, required: false, schema: { type: boolean, default: false }, description: 'Also remove the devices that this device paired.' }
+      responses:
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200':
+          description: Removed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [removed, pairedDevices]
+                properties:
+                  removed: { type: integer, minimum: 1 }
+                  pairedDevices: { type: array, description: 'Devices that this device paired, directly or through another device, and that are still active.', items: { $ref: '#/components/schemas/Device' } }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /profiles/{profileId}/requests/reset:
+    post:
+      tags: [Client admin]
+      operationId: resetProfileRequests
+      summary: Reset the requests that a profile has used today
+      description: Sets requestsToday to 0 without removing the record of who requested what. A session or an API token may call it.
+      parameters: [{ $ref: '#/components/parameters/profileId' }]
+      responses:
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200':
+          description: The profile with requestsToday 0.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Profile' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /profiles/{profileId}/pairing:
+    post:
+      tags: [Client admin]
+      operationId: startProfilePairing
+      summary: Create a pairing code for a profile
+      description: Session only. An API token is rejected with 403.
+      security: [{ sessionCookie: [] }]
+      parameters: [{ $ref: '#/components/parameters/profileId' }]
+      responses:
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PairingCode' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '403':
+          description: An API token was used. This route accepts a browser session only.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /settings/client:
+    get:
+      tags: [Client admin]
+      operationId: getClientSettings
+      summary: Client API settings and limits
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientSettings' }
+    put:
+      tags: [Client admin]
+      operationId: putClientSettings
+      summary: Change client API settings and limits
+      description: A change applies without a restart. A value below current use deletes nothing. A change to `addresses` or `pokeAllowedHosts` requires a browser session, and an API token that changes either is rejected with 403.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ClientSettings' }
+      responses:
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200':
+          description: The settings after the change.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientSettings' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403':
+          description: An API token changed `addresses` or `pokeAllowedHosts`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  # ------------------------------------------------------- object storage
+
 security:
   - sessionCookie: []
   - bearerToken: []
@@ -18124,8 +19361,30 @@ components:
         configuration and download encrypted database backups; an unencrypted backup is 403. An unknown, revoked or
         malformed ``mp_`` token is a 401 and counts toward a token lockout kept apart
         from the sign-in lockout.
+    deviceToken:
+      type: http
+      scheme: bearer
+      description: 'A device token from the pairing claim, sent as Authorization Bearer mpd_... Valid on the client path only. An API token is rejected there, and a device token is rejected on the admin API.'
 
   parameters:
+    showKey: { name: showKey, in: path, required: true, schema: { type: string, format: uuid } }
+    pageLimit:
+      name: limit
+      in: query
+      required: false
+      schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+    pageCursor:
+      name: cursor
+      in: query
+      required: false
+      description: nextCursor from the previous page.
+      schema: { type: string }
+    utcOffsetMinutes:
+      name: utcOffsetMinutes
+      in: query
+      required: false
+      description: The listener's offset from UTC now, in minutes. It decides which day is today. Without it the server uses the offset of the profile's latest session, then its own time zone.
+      schema: { type: integer, minimum: -840, maximum: 840 }
     correction_id:
       name: correction_id
       in: path
@@ -18209,6 +19468,9 @@ components:
       schema:
         type: string
         example: 550e8400-e29b-41d4-a716-446655440000
+
+    deviceId: { name: deviceId, in: path, required: true, description: 'Letters, digits, period, underscore, and hyphen, starting with a letter or digit. A UUID is recommended.', schema: { type: string, minLength: 1, maxLength: 64, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$' } }
+    profileId: { name: profileId, in: path, required: true, schema: { type: integer, minimum: 1 } }
 
   schemas:
     DatabaseCheckpointResult:
@@ -18303,7 +19565,6 @@ components:
         upNext:
           type: object
           description: The whole Up next list; the newest whole-list change wins.
-          required: [changedAt, items]
           properties:
             changedAt: { type: integer, minimum: 0 }
             items:
@@ -18372,6 +19633,9 @@ components:
         changedAt: { type: integer, minimum: 0, description: Server-corrected time of the change in milliseconds. }
         deviceId: { type: string }
         deleted: { type: boolean, description: True for a tombstone. }
+        converted: { type: boolean, description: 'Sync responses only. True when positionSeconds is valid on the current cut. False when it was saved on an earlier cut with no originalPositionSeconds, and is returned as stored.' }
+        approximate: { type: boolean, description: 'Sync responses only. True for a position saved on the publisher''s audio.' }
+        originalPositionSeconds: { type: number, minimum: 0, description: 'Sync responses only. The same point on the original audio, when the server knows it.' }
         title: { type: [string, 'null'], description: 'Episode title; null when the episode is gone. Present on sync responses only.' }
         podcastTitle: { type: [string, 'null'], description: 'Feed title. Present on sync responses only.' }
     ListeningUpNextItem:
@@ -18394,7 +19658,7 @@ components:
       type: object
       required: [cursor, serverTime, skipped, libraryId]
       properties:
-        libraryId: { type: string, description: Random id created once per database and replaced by DELETE /listening. A client that sees it change knows the server no longer has what it sent. }
+        libraryId: { type: string, description: Random id created once per database and replaced when a profile's listening data is cleared. A client that sees it change knows the server no longer has what it sent. }
         statistics:
           type: object
           description: Present only when the request included statistics, and never when pull is false. Days of other devices, and this device's older rows, past the cursor.
@@ -18441,6 +19705,134 @@ components:
             items:
               type: array
               items: { $ref: '#/components/schemas/ListeningUpNextItem' }
+    ClientProgressChange:
+      allOf:
+        - { $ref: '#/components/schemas/ListeningProgressChange' }
+        - type: object
+          properties:
+            showKey: { type: string, format: uuid, description: 'May replace slug. An entry for an episode that the server does not know is stored by this key.' }
+            originalPositionSeconds: { type: [number, 'null'], minimum: 0, description: 'The same point on the original audio.' }
+            audio: { type: string, enum: [clean, publisher], default: clean, description: 'publisher for a position on the publisher''s audio.' }
+            chapterOriginalStartSeconds: { type: [number, 'null'], minimum: 0, description: 'The start, on the original audio, of the chapter that the listener was in. Sent with publisher audio.' }
+    UpNextEdit:
+      type: object
+      required: [action, changedAt]
+      properties:
+        action: { type: string, enum: [add, remove, move, clear] }
+        changedAt: { type: integer, minimum: 0 }
+        episode: { $ref: '#/components/schemas/ListeningEpisodeRef' }
+        place: { type: string, enum: [next, last, after], description: 'For add and move.' }
+        after: { $ref: '#/components/schemas/ListeningEpisodeRef' }
+    Session:
+      type: object
+      required: [sessionId, slug, episodeId, startedAt, utcOffsetMinutes, wallSeconds, fromPositionSeconds, toPositionSeconds, endReason]
+      properties:
+        sessionId: { type: string, format: uuid, description: 'Created by the device. A repeated upload is ignored.' }
+        slug: { type: string }
+        showKey: { type: string, format: uuid }
+        episodeId: { type: string }
+        mediaVersion: { type: [integer, 'null'], minimum: 0 }
+        audio: { type: string, enum: [clean, publisher, server_original], default: clean }
+        startedAt: { type: integer, minimum: 0 }
+        utcOffsetMinutes: { type: integer, minimum: -840, maximum: 840 }
+        wallSeconds: { type: number, minimum: 0 }
+        fromPositionSeconds: { type: number, minimum: 0 }
+        toPositionSeconds: { type: number, minimum: 0 }
+        originalFromPositionSeconds: { type: [number, 'null'], minimum: 0 }
+        originalToPositionSeconds: { type: [number, 'null'], minimum: 0 }
+        speed: { type: number, exclusiveMinimum: 0, default: 1 }
+        trimSavedSeconds: { type: number, minimum: 0, default: 0 }
+        skippedSeconds: { type: number, minimum: 0, default: 0 }
+        endReason: { type: string, enum: [paused, finished, skipped, switched] }
+    StoredSession:
+      allOf:
+        - { $ref: '#/components/schemas/Session' }
+        - type: object
+          required: [deviceId, adSecondsSaved]
+          properties:
+            deviceId: { type: string }
+            adSecondsSaved: { type: number, minimum: 0, description: 'The length of the original range minus the length of the cut range.' }
+            title: { type: [string, 'null'] }
+            showTitle: { type: [string, 'null'] }
+    ClientSyncRequest:
+      allOf:
+        - { $ref: '#/components/schemas/ListeningSyncRequest' }
+        - type: object
+          properties:
+            progress:
+              type: array
+              maxItems: 500
+              items: { $ref: '#/components/schemas/ClientProgressChange' }
+            upNext:
+              type: object
+              description: items replaces the entire list. edits changes the stored list. A request has one of the two.
+              properties:
+                changedAt: { type: integer, minimum: 0 }
+                items: { type: array, maxItems: 500, items: { $ref: '#/components/schemas/ListeningEpisodeRef' } }
+                edits: { type: array, maxItems: 500, items: { $ref: '#/components/schemas/UpNextEdit' } }
+            sessions:
+              type: object
+              properties:
+                cursor: { type: integer, minimum: 0 }
+                sessions: { type: array, maxItems: 500, items: { $ref: '#/components/schemas/Session' } }
+    ClientSyncResponse:
+      allOf:
+        - { $ref: '#/components/schemas/ListeningSyncResponse' }
+        - type: object
+          properties:
+            resync: { type: boolean, description: 'True when a cursor is older than the retention period. The client replaces its local copy and does not send back items that the server does not have.' }
+            sessions:
+              type: object
+              required: [cursor, sessions, hasMore]
+              properties:
+                cursor: { type: integer, minimum: 0 }
+                sessions: { type: array, items: { $ref: '#/components/schemas/StoredSession' } }
+                hasMore: { type: boolean }
+            statisticsRejected:
+              type: object
+              description: Rows the server did not store because a limit is in force; everything else in the request was saved.
+              properties:
+                days: { type: array, items: { type: integer, minimum: 0 }, description: 'Indexes into statistics.days of the request.' }
+                sessions: { type: array, items: { type: integer, minimum: 0 }, description: 'Indexes into sessions.sessions of the request.' }
+    StatTotals:
+      type: object
+      required: [listenedSeconds, savedBySpeedSeconds, savedByTrimmingSeconds, skippedSeconds, savedByAdCutsSeconds, sessions, episodesFinished]
+      properties:
+        listenedSeconds: { type: integer, minimum: 0 }
+        savedBySpeedSeconds: { type: integer, minimum: 0 }
+        savedByTrimmingSeconds: { type: integer, minimum: 0 }
+        skippedSeconds: { type: integer, minimum: 0 }
+        savedByAdCutsSeconds: { type: integer, minimum: 0 }
+        sessions: { type: integer, minimum: 0 }
+        episodesFinished: { type: integer, minimum: 0 }
+    YearWrap:
+      allOf:
+        - { $ref: '#/components/schemas/StatTotals' }
+        - type: object
+          required: [year, topShows, byMonth]
+          properties:
+            year: { type: integer }
+            daysListened: { type: integer, minimum: 0 }
+            longestStreakDays: { type: integer, minimum: 0 }
+            topShows:
+              type: array
+              items:
+                type: object
+                required: [showKey, listenedSeconds]
+                properties:
+                  showKey: { type: string }
+                  title: { type: [string, 'null'] }
+                  listenedSeconds: { type: integer, minimum: 0 }
+                  episodesFinished: { type: integer, minimum: 0 }
+            byMonth:
+              type: array
+              items:
+                type: object
+                required: [month, listenedSeconds]
+                properties:
+                  month: { type: integer, minimum: 1, maximum: 12 }
+                  listenedSeconds: { type: integer, minimum: 0 }
+            busiestHour: { type: [integer, 'null'], minimum: 0, maximum: 23 }
     UiPreferencesResponse:
       type: object
       required: [preferences]
@@ -20478,6 +21870,11 @@ components:
           description: >-
             How sourceGuid was found. private: the feed looks private or paid (credentials or a token anywhere in its URL, a
             member host, a local or internal host or address, itunes:block; when in doubt it counts as private), so no guid is kept. self: the source resolves to the guid MinusPod serves for it, or its feed is itself generated by a MinusPod instance, whose guid is minted there and is not a show id.
+        followerCount:
+          type: integer
+          minimum: 0
+          readOnly: true
+          description: How many profiles follow this feed.
         feedUrl:
           type: string
           format: uri
@@ -20909,7 +22306,11 @@ components:
             - keep_content
             - standard
             - cue_only
-          description: Effective processing mode resolved from the per-feed flags, with precedence passthrough > skip_detection > keep_content > cue_only > standard. Writable. PATCHing it sets the underlying flags canonically. Cannot be combined with passthroughEnabled, skipAdDetection, or detectionMode in one request. cue_only requires at least one enabled ad_break_start and one enabled ad_break_end template on the feed.
+            - direct
+          description: Effective processing mode resolved from the per-feed flags, with precedence direct > passthrough > skip_detection > keep_content > cue_only > standard. Writable. PATCHing it sets the underlying flags canonically. Cannot be combined with passthroughEnabled, skipAdDetection, or detectionMode in one request. cue_only requires at least one enabled ad_break_start and one enabled ad_break_end template on the feed.
+        directModeAllowed:
+          type: boolean
+          description: True when the server accepts processingMode direct for this feed, which is the case for a subscribed feed and not for a local, recents or YouTube feed. The same check decides the PATCH.
         cueTemplateScoreOverride:
           type:
             - number
@@ -21110,6 +22511,9 @@ components:
         streamFollowupOverride:
           type: [boolean, 'null']
           description: Whether a normal run follows a finished stream of this feed. null inherits the global streamFollowupEnabled setting, true queues the normal run and false keeps the streamed audio as the episode. A stream that fails, or whose audio does not fit the declared size, still gets the normal run.
+        mediaAddressOverride:
+          type: [boolean, 'null']
+          description: Override the media address for this feed; null inherits it, true moves this feed's file links to the media address when one is set, false keeps them on the feed address. Links that carry a feed key also need sendFeedKeys on the media address settings.
         keepOriginalAudioOverride:
           type:
             - boolean
@@ -21444,6 +22848,10 @@ components:
         newDuration:
           type: [number, 'null']
           description: Duration after ad removal in seconds
+        mediaVersion:
+          type: [integer, 'null']
+          minimum: 0
+          description: The version of the published cut as stored, or null when there is none. The audio, transcript and chapter responses of the feed routes state the same number in the X-MinusPod-Media-Version header.
         adsRemoved:
           type: integer
           description: Rendered cuts in the output audio. Markers merged into one cut count once.
@@ -21710,11 +23118,6 @@ components:
                 upstream (the publisher's transcript) or youtube_captions (YouTube
                 captions used in place of transcribing); null when there is none.
                 Episodes saved before youtube_captions existed report whisper.
-            listening:
-              oneOf:
-                - $ref: '#/components/schemas/ListeningProgress'
-                - type: 'null'
-              description: The listening progress stored for this episode, or null when none is stored.
             chaptersRegenerating:
               type: boolean
               description: A chapter regeneration started by regenerate-chapters is still running
@@ -23330,6 +24733,50 @@ components:
           type: string
           enum: [env, saved, app, default]
           description: '`env` is the BASE_URL environment variable (wins), `saved` the address saved in the app, `app` the MINUSPOD_APP_BASE_URL an app launcher supplies when none is saved, `default` none of these'
+
+    MediaAddressSettings:
+      type: object
+      required: [mediaAddress, sendFeedKeys]
+      properties:
+        mediaAddress:
+          type: object
+          required: [value, source]
+          properties:
+            value: { type: [string, 'null'], example: 'https://media.example.com' }
+            source:
+              type: string
+              enum: [env, saved, none]
+              description: '`env` is the MEDIA_BASE_URL environment variable (wins, and its value is null when it does not validate), `saved` an address saved in the app, `none` no address'
+        sendFeedKeys:
+          type: boolean
+          description: Whether links that carry a feed key may use the media address. Off by default.
+
+    MediaAddressTestResult:
+      type: object
+      required: [result]
+      properties:
+        result:
+          type: string
+          enum: [ok, mismatch, unreachable, no_file, not_set]
+          description: '`no_file` means no recent episode has a transcript or chapters file to compare; `not_set` means no media address is set'
+        unreachable:
+          type: string
+          enum: [media, server]
+          description: Which address did not answer; present with `unreachable`
+        differs:
+          type: array
+          items: { type: string, enum: [status, type, length] }
+          description: Which compared values differ; present with `ok` (empty) and `mismatch`
+        media: { $ref: '#/components/schemas/MediaAddressProbe' }
+        server: { $ref: '#/components/schemas/MediaAddressProbe' }
+
+    MediaAddressProbe:
+      type: object
+      required: [status, type, length]
+      properties:
+        status: { type: integer }
+        type: { type: string, description: Content type without parameters, lowercase }
+        length: { type: [string, 'null'], description: The Content-Length header as sent }
 
     ProviderStatus:
       type: object
@@ -27861,6 +29308,14 @@ components:
         subscriberRevoked:
           type: boolean
           description: True when the subscriber key has been revoked.
+        device:
+          type: [object, 'null']
+          description: The paired device whose device feed key made the download; null for any other key. Such a row has no subscriber key.
+          required: [id, name, profileUsername]
+          properties:
+            id: {type: integer}
+            name: {type: string}
+            profileUsername: {type: string}
         userAgentBlocked:
           type: boolean
           description: True when the user agent matches the JIT blocked user agents list.
@@ -28041,12 +29496,364 @@ components:
               minimum: 1
               description: The same wait as the Retry-After header, in whole seconds.
 
+    ClientErrorCode:
+      type: string
+      enum:
+        - invalid_token
+        - pairing_failed
+        - code_expired
+        - code_void
+        - device_mismatch
+        - limit_reached
+        - daily_request_limit
+        - poke_host_not_allowed
+        - original_not_retained
+        - feature_disabled
+        - unknown_show
+        - unknown_episode
+
+    ClientError:
+      allOf:
+        - { $ref: '#/components/schemas/Error' }
+        - type: object
+          properties:
+            code: { $ref: '#/components/schemas/ClientErrorCode' }
+            resetAt: { type: integer, minimum: 0, description: 'Present with daily_request_limit.' }
+
+    Person:
+      type: object
+      description: The attributes of podcast:person.
+      required: [name]
+      properties:
+        name: { type: string }
+        role: { type: [string, 'null'] }
+        group: { type: [string, 'null'] }
+        img: { type: [string, 'null'] }
+        href: { type: [string, 'null'] }
+    ShowPreview:
+      type: object
+      required: [title, feedUrl]
+      properties:
+        showKey: { type: [string, 'null'], description: 'The key that a follow of this address gets, or the key of the feed that the server holds at this address. Null for an address judged private.' }
+        title: { type: string }
+        author: { type: [string, 'null'] }
+        description: { type: [string, 'null'] }
+        artworkUrl: { type: [string, 'null'] }
+        feedUrl: { type: string }
+        onServer: { type: boolean, description: 'True when the server already has a feed at this address.' }
+        episodes:
+          type: array
+          items:
+            type: object
+            properties:
+              episodeId: { type: string }
+              title: { type: string }
+              publishedAt: { type: [integer, 'null'], description: 'Milliseconds since the epoch.' }
+              durationSeconds: { type: [number, 'null'] }
+
+    ShowRoute: { type: string, enum: [direct, minuspod] }
+    LibraryShow:
+      type: object
+      required: [showKey, slug, title, route, feedMode, following]
+      properties:
+        showKey: { type: string, format: uuid }
+        slug: { type: string }
+        title: { type: string }
+        author: { type: [string, 'null'] }
+        artworkUrl: { type: [string, 'null'], format: uri }
+        feedUrl: { type: [string, 'null'], format: uri, description: 'The MinusPod feed address with the device key, or null for a direct feed.' }
+        publisherFeedUrl: { type: [string, 'null'], format: uri, description: 'Masked to null for a feed flagged private, except in the profile''s own export.' }
+        following: { type: boolean }
+        route: { $ref: '#/components/schemas/ShowRoute' }
+        routeRefused: { type: boolean, description: 'True when minuspod was requested and the server did not start processing.' }
+        feedMode: { type: string, enum: [standard, keep_content, skip_detection, passthrough, cue_only, direct], description: 'The server''s processing mode, as information.' }
+        streaming: { type: boolean }
+        autoProcess: { type: boolean }
+        private: { type: boolean }
+        persons: { type: array, items: { $ref: '#/components/schemas/Person' } }
+        podroll: { type: array, items: { type: object, properties: { feedGuid: { type: string }, feedUrl: { type: string } } } }
+        funding: { type: array, items: { type: object, properties: { url: { type: string }, text: { type: string } } } }
+
+    PlaybackState:
+      type: string
+      enum: [ready, streaming_preview, queued, processing, waiting, awaiting_approval, failed, not_requested, audio_removed, passthrough, direct]
+      description: What can be played now. A client must treat an unknown value as not playable and must not fail.
+    Playback:
+      type: object
+      required: [state, publisherAudioUrl, pollAfter]
+      properties:
+        state: { $ref: '#/components/schemas/PlaybackState' }
+        mediaVersion: { type: [integer, 'null'], minimum: 0 }
+        provisional: { type: boolean }
+        provisionalReason: { type: [string, 'null'], enum: [preview, known_ads_only, null] }
+        replacesVersion: { type: [integer, 'null'], minimum: 0, description: 'On queued, processing, and waiting, when an earlier cut existed. A copy of that version on the device is still valid to play.' }
+        canRequest: { type: boolean, description: 'On audio_removed.' }
+        audioUrl: { type: [string, 'null'], format: uri, description: 'May be on a different host from the server. A client uses this URL, transcriptUrl, and chaptersUrl as given and never builds one.' }
+        transcriptUrl: { type: [string, 'null'], format: uri }
+        chaptersUrl: { type: [string, 'null'], format: uri }
+        durationSeconds: { type: [number, 'null'], minimum: 0 }
+        adSecondsRemoved: { type: [number, 'null'], minimum: 0 }
+        queuePosition: { type: [integer, 'null'], minimum: 0 }
+        stage: { type: [string, 'null'] }
+        progress: { type: [number, 'null'], minimum: 0, maximum: 1 }
+        waitReason: { type: [string, 'null'], enum: [service_offline, rate_limited, sponsorblock, paused, outside_schedule, null] }
+        waitUntil: { type: [integer, 'null'], minimum: 0 }
+        retryable: { type: [boolean, 'null'], description: 'On failed. False for a permanent failure.' }
+        publisherAudioUrl: { type: [string, 'null'], format: uri }
+        originalUrl: { type: [string, 'null'], format: uri, description: 'The client route for the server''s original, when it is retained.' }
+        pollAfter: { type: integer, minimum: 1, description: 'Seconds to wait before the next status request.' }
+    ClientEpisode:
+      type: object
+      required: [showKey, slug, episodeId, title, playback]
+      properties:
+        showKey: { type: string, format: uuid }
+        slug: { type: string }
+        episodeId: { type: string, pattern: '^[0-9a-f]{12}$' }
+        title: { type: string }
+        showTitle: { type: [string, 'null'] }
+        publishedAt: { type: [integer, 'null'], minimum: 0 }
+        artworkUrl: { type: [string, 'null'], format: uri }
+        description: { type: [string, 'null'] }
+        persons: { type: array, items: { $ref: '#/components/schemas/Person' } }
+        playback: { $ref: '#/components/schemas/Playback' }
+        progress:
+          type: [object, 'null']
+          description: This profile's position, converted to the current cut.
+          properties:
+            positionSeconds: { type: number, minimum: 0 }
+            played: { type: boolean }
+            approximate: { type: boolean }
+            converted: { type: boolean }
+            changedAt: { type: integer, minimum: 0 }
+    ClientEpisodePage:
+      type: object
+      required: [episodes, nextCursor]
+      properties:
+        episodes: { type: array, items: { $ref: '#/components/schemas/ClientEpisode' } }
+        nextCursor: { type: [string, 'null'] }
+
+    Event:
+      type: object
+      required: [type, at]
+      properties:
+        type: { type: string, enum: [episode_ready, requested_ready, version_changed, awaiting_approval, processing_failed, audio_removed, library_changed, wrap_ready], description: 'A client must ignore an unknown type.' }
+        at: { type: integer, minimum: 0 }
+        episode: { $ref: '#/components/schemas/ClientEpisode' }
+        previousVersion: { type: [integer, 'null'], description: 'On version_changed.' }
+        currentVersion: { type: [integer, 'null'], description: 'On version_changed.' }
+        year: { type: [integer, 'null'], description: 'On wrap_ready.' }
+    EventPage:
+      type: object
+      required: [events, cursor, more, pollAfter]
+      properties:
+        events: { type: array, items: { $ref: '#/components/schemas/Event' } }
+        cursor: { type: string, description: 'Opaque. Send as since on the next call.' }
+        more: { type: boolean }
+        resync: { type: boolean, description: 'True when since is older than the retention period. events is then empty, and the client refreshes in full.' }
+        pollAfter: { type: integer, minimum: 1 }
+
+    Username: { type: string, pattern: '^[a-z0-9._-]{5,32}$', description: 'Unique on the server. Compared without regard to case.', example: owner }
+
+    ClientPing:
+      type: object
+      additionalProperties: false
+      required: [serverId, contractVersion, pairingAvailable]
+      properties:
+        serverId: { type: string, format: uuid }
+        contractVersion: { type: integer, minimum: 1, example: 1 }
+        pairingAvailable: { type: boolean, description: 'One value for the entire server.' }
+
+    PairClaimRequest:
+      type: object
+      description: Either username and pin, or qrToken.
+      required: [deviceId, deviceName, appId]
+      properties:
+        username: { $ref: '#/components/schemas/Username' }
+        pin: { type: string, pattern: '^[0-9]{6}$' }
+        qrToken: { type: string, minLength: 43, maxLength: 43 }
+        deviceId: { type: string, minLength: 1, maxLength: 64, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$', description: 'The stable ID that the device sends as deviceId in listening sync. Letters, digits, period, underscore, and hyphen, starting with a letter or digit. A UUID is recommended.' }
+        deviceName: { type: string, minLength: 1, maxLength: 64, example: Pixel 9 }
+        appId: { type: string, minLength: 1, maxLength: 128, example: app.example.player }
+        appVersion: { type: string, maxLength: 32 }
+
+    PairClaimResponse:
+      type: object
+      required: [deviceToken, feedKey, profile, device, server, addresses]
+      properties:
+        deviceToken: { type: string, pattern: '^mpd_[A-Za-z0-9_-]{43}$' }
+        feedKey: { type: string, description: 'The device feed key, for the key parameter of the feed routes.' }
+        profile: { $ref: '#/components/schemas/Profile' }
+        device: { $ref: '#/components/schemas/Device' }
+        server: { $ref: '#/components/schemas/ServerIdentity' }
+        addresses: { $ref: '#/components/schemas/AddressList' }
+
+    PairingCode:
+      type: object
+      required: [username, pin, qrPayload, expiresAt]
+      properties:
+        username: { $ref: '#/components/schemas/Username' }
+        pin: { type: string, pattern: '^[0-9]{6}$' }
+        qrPayload: { $ref: '#/components/schemas/QrPayload' }
+        expiresAt: { type: integer, minimum: 0 }
+
+    QrPayload:
+      type: object
+      description: The JSON that the QR code contains. It never contains the PIN.
+      required: [v, serverId, addresses, qrToken]
+      properties:
+        v: { type: integer, const: 1 }
+        serverId: { type: string, format: uuid }
+        addresses: { $ref: '#/components/schemas/AddressList' }
+        qrToken: { type: string, minLength: 43, maxLength: 43 }
+
+    AddressList:
+      type: array
+      description: In order of preference. A client uses the first address that responds to ping with the same serverId. The serverId is a consistency check and is not authentication, so an address outside the loopback and private ranges must use https, and the server rejects one that does not.
+      items: { type: string, format: uri, example: 'https://minuspod.example.net:8020' }
+
+    ServerIdentity:
+      type: object
+      required: [serverId, name]
+      properties:
+        serverId: { type: string, format: uuid }
+        name: { type: string, example: MinusPod }
+
+    Profile:
+      type: object
+      required: [id, username, displayName, createdAt]
+      properties:
+        id: { type: integer, minimum: 1 }
+        username: { $ref: '#/components/schemas/Username' }
+        displayName: { type: string }
+        createdAt: { type: integer, minimum: 0 }
+        deviceCount: { type: integer, minimum: 0, description: 'Present on the admin API.' }
+        requestsToday: { type: integer, minimum: 0, description: 'Present on the admin API. The requests counted today, since the last reset.' }
+
+    Device:
+      type: object
+      required: [deviceId, type, name, createdAt, lastSeenAt, pairedBy]
+      properties:
+        deviceId: { type: string }
+        type: { type: string, enum: [device, gpodder_app] }
+        name: { type: string }
+        appId: { type: [string, 'null'] }
+        appVersion: { type: [string, 'null'] }
+        tokenPrefix: { type: [string, 'null'], description: 'The first characters of the token, for display.' }
+        createdAt: { type: integer, minimum: 0 }
+        lastSeenAt: { type: [integer, 'null'], minimum: 0, description: 'Refreshed at most every 5 minutes.' }
+        current: { type: boolean, description: 'True for the device that made the request.' }
+        pairedBy:
+          type: object
+          required: [source]
+          properties:
+            source: { type: string, enum: [web_ui, device, migration] }
+            deviceId: { type: [string, 'null'], description: 'The device that paired this one, when source is device.' }
+            deviceName: { type: [string, 'null'] }
+        poke:
+          type: [object, 'null']
+          properties:
+            type: { type: string, enum: [webpush, plain] }
+            host: { type: string }
+
+    ClientSettings:
+      type: object
+      properties:
+        serverName: { type: string, maxLength: 64, default: MinusPod }
+        addresses: { $ref: '#/components/schemas/AddressList' }
+        addressesAreDefault: { type: boolean, readOnly: true, description: 'True when no address is stored and `addresses` is the feed address that the server uses by default.' }
+        feedbackMode: { type: string, enum: [review, direct], default: review }
+        deviceCanAddProcessedShow: { type: boolean, default: true }
+        retentionProtectInUse: { type: boolean, default: true }
+        retentionProtectDays: { type: integer, minimum: 1, maximum: 365, default: 30 }
+        pokeAllowedHosts:
+          type: array
+          items:
+            type: object
+            required: [host]
+            properties:
+              host: { type: string }
+              accessToken: { type: [string, 'null'], writeOnly: true, description: 'For a private ntfy server. Never returned.' }
+        pokePendingRequests:
+          type: array
+          readOnly: true
+          items:
+            type: object
+            properties:
+              host: { type: string }
+              deviceId: { type: string }
+              deviceName: { type: string }
+              appId: { type: [string, 'null'] }
+              requestedAt: { type: integer }
+        limits:
+          type: object
+          properties:
+            profiles: { type: integer, minimum: 1, maximum: 500, default: 50 }
+            devicesPerProfile: { type: integer, minimum: 1, maximum: 100, default: 25 }
+            sessionsPerProfile: { type: integer, minimum: 10000, maximum: 5000000, default: 500000 }
+            itemsPerProfile: { type: integer, minimum: 10000, maximum: 2000000, default: 200000 }
+            itemBytesPerProfile: { type: integer, minimum: 8388608, maximum: 1073741824, default: 67108864 }
+            statisticsRowsPerProfile: { type: integer, minimum: 100000, maximum: 10000000, default: 1000000 }
+            eventRetentionDays: { type: integer, minimum: 1, maximum: 365, default: 30 }
+            latestPerRequest: { type: integer, minimum: 1, maximum: 50, default: 10 }
+            pairingCodeMinutes: { type: integer, minimum: 1, maximum: 60, default: 10 }
+            pairingPinAttempts: { type: integer, minimum: 3, maximum: 10, default: 5 }
+            requestsPerDay: { type: integer, minimum: 1, maximum: 1000, default: 50 }
+            newFeedsPerDay: { type: integer, minimum: 1, maximum: 500, default: 50, description: 'New feeds that one profile can add to the server in a day, counted in the instance time zone. A show the server already has does not count.' }
+
+    ClientMe:
+      type: object
+      required: [profile, device, server, addresses]
+      properties:
+        profile: { $ref: '#/components/schemas/Profile' }
+        device: { $ref: '#/components/schemas/Device' }
+        server: { $ref: '#/components/schemas/ServerIdentity' }
+        addresses: { $ref: '#/components/schemas/AddressList' }
+
+    ClientCapabilities:
+      type: object
+      required: [serverVersion, contractVersion, stable, server, features, limits, relayMarkers]
+      properties:
+        serverVersion: { type: string, example: 3.0.0 }
+        contractVersion: { type: integer, minimum: 1 }
+        stable: { type: boolean }
+        server: { $ref: '#/components/schemas/ServerIdentity' }
+        features:
+          type: object
+          required: [streaming, sessions, directFeeds, feedbackMode, poke, gpodder]
+          properties:
+            streaming: { type: boolean }
+            sessions: { type: boolean }
+            directFeeds: { type: boolean }
+            feedbackMode: { type: string, enum: [review, direct] }
+            sponsorBlockVotes: { type: boolean }
+            poke: { type: array, items: { type: string, enum: [webpush, plain] } }
+            vapidPublicKey: { type: [string, 'null'], description: 'For a webpush subscription.' }
+            gpodder: { type: boolean }
+            deviceCanAddProcessedShow: { type: boolean }
+        limits:
+          type: object
+          required: [syncItemsPerRequest, devicesPerProfile, sessionsPerProfile, itemsPerProfile, itemBytesPerProfile, statisticsRowsPerProfile, eventRetentionDays, latestPerRequest, requestsPerDay]
+          properties:
+            syncItemsPerRequest: { type: integer, const: 500 }
+            devicesPerProfile: { type: integer }
+            sessionsPerProfile: { type: integer }
+            itemsPerProfile: { type: integer }
+            itemBytesPerProfile: { type: integer }
+            statisticsRowsPerProfile: { type: integer }
+            eventRetentionDays: { type: integer }
+            latestPerRequest: { type: integer }
+            requestsPerDay: { type: integer }
+        relayMarkers: { type: array, items: { type: string }, example: [offline, limited, timeout, origin_error, expired, unknown_token] }
+
   headers:
     RetryAfter:
       description: Whole seconds to wait before trying again, at least 1.
       schema:
         type: integer
         minimum: 1
+    MediaVersion:
+      description: The X-MinusPod-Media-Version header. The media version that this audio, transcript, or chapter response belongs to. Sent on the feed routes. A response that does not originate from the server may omit it, and a client then uses mediaVersion from the playback object.
+      schema: { type: integer, minimum: 0 }
 
   responses:
     BadRequest:
@@ -28122,3 +29929,23 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/RateLimitError'
+
+    ClientRateLimited:
+      description: The device exceeded the allowance for this group of routes. Never counted toward the lockout.
+      headers:
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
+      content:
+        application/json:
+          schema:
+            allOf:
+              - { $ref: '#/components/schemas/RateLimitError' }
+              - type: object
+                required: [pollAfter]
+                properties:
+                  pollAfter: { type: integer, minimum: 1, description: 'Seconds, the same value as Retry-After.' }
+
+    ClientUnauthorized:
+      description: No device token, or one that is unknown or revoked. code is invalid_token.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ClientError' }

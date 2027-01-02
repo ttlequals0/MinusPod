@@ -14,6 +14,7 @@ from base_url import effective_base_url, env_base_url
 from config import coerce_bool_setting, get_env_backed_int
 from database import Database
 from database.api_tokens import TOKEN_PREFIX
+from database.device_tokens import TOKEN_PREFIX as DEVICE_TOKEN_PREFIX
 from database.settings import GENERATED_SETUP_TOKEN_KEY
 from utils.feed_port import configured_feed_port
 from utils.process_info import running_in_container
@@ -48,8 +49,9 @@ SESSION_ONLY_ENDPOINTS = frozenset({
     'api.preview_runtime_config_import', 'api.apply_runtime_config_import',
     'api.update_db_backup_settings',
     'api.get_encryption_key', 'api.acknowledge_encryption_key', 'api.update_base_url',
+    'api.update_media_address',
     'api.enable_culvert', 'api.disable_culvert', 'api.set_culvert_server_url', 'api.reset_culvert_address',
-    'api.rotate_culvert_secret',
+    'api.rotate_culvert_secret', 'api.start_profile_pairing',
 })
 BEARER_INVALID = 'invalid'
 BEARER_LOCKED = 'locked'
@@ -124,15 +126,25 @@ def authentication_required(db) -> bool:
     return password_is_set(db) or _auth_forced()
 
 
+def bearer_value() -> str | None:
+    """The credential in a Bearer Authorization header, or None for another scheme or an empty value."""
+    scheme, _, value = request.headers.get('Authorization', '').partition(' ')
+    value = value.strip()
+    return value if scheme.lower() == 'bearer' and value else None
+
+
 def _bearer_token() -> str | None:
     """The mp_ token in an API request's Authorization header; other schemes and bearer values are not ours."""
     if request.blueprint != 'api':
         return None
-    scheme, _, value = request.headers.get('Authorization', '').partition(' ')
-    value = value.strip()
-    if scheme.lower() != 'bearer' or not value.startswith(TOKEN_PREFIX):
-        return None
-    return value
+    value = bearer_value()
+    return value if value is not None and value.startswith(TOKEN_PREFIX) else None
+
+
+def device_token_presented() -> bool:
+    """True when the request carries an mpd_ bearer value, which the admin API never accepts."""
+    value = bearer_value()
+    return value is not None and value.startswith(DEVICE_TOKEN_PREFIX)
 
 
 def bearer_lockout_key(ip: str) -> str:

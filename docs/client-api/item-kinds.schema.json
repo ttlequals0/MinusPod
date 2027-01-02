@@ -1,0 +1,391 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://minuspod.app/schemas/client/item-kinds.schema.json",
+  "title": "MinusPod client API: shared sync item kinds, contract version 1",
+  "description": "The value of each shared item kind in the items block of listening sync. The server stores a value unchanged and never reads it. Rules for every kind: the value has a schema number; an app returns every field that it received, including fields that it does not understand; an app does not write an item whose schema number is higher than it knows; a null value deletes the item. A kind name matches ^[a-z0-9_-]{1,64}$, so an app's own kind is named x-<app>-<name>. These shapes are a proposal: SubCast already stores star, archive, bookmark, folder, filter, and playlist items, and the two must be reconciled before the contract is stable.",
+  "$defs": {
+    "star": {
+      "type": "object",
+      "description": "Item ID: showKey/episodeId",
+      "required": [
+        "schema"
+      ],
+      "additionalProperties": true,
+      "properties": {
+        "schema": {
+          "type": "integer",
+          "const": 1
+        },
+        "starredAt": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Milliseconds since the epoch, UTC."
+        }
+      }
+    },
+    "archive": {
+      "type": "object",
+      "description": "Item ID: showKey/episodeId",
+      "required": [
+        "schema"
+      ],
+      "additionalProperties": true,
+      "properties": {
+        "schema": {
+          "type": "integer",
+          "const": 1
+        },
+        "archivedAt": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Milliseconds since the epoch, UTC."
+        }
+      }
+    },
+    "bookmark": {
+      "type": "object",
+      "description": "Item ID: a UUID that the app creates",
+      "required": [
+        "schema",
+        "showKey",
+        "episodeId",
+        "originalPositionSeconds"
+      ],
+      "additionalProperties": true,
+      "properties": {
+        "schema": {
+          "type": "integer",
+          "const": 1
+        },
+        "showKey": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "episodeId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{12}$"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "originalPositionSeconds": {
+          "type": "number",
+          "minimum": 0,
+          "description": "On the original audio, so that the bookmark survives a recut."
+        },
+        "positionSeconds": {
+          "type": "number",
+          "minimum": 0
+        },
+        "mediaVersion": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "createdAt": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Milliseconds since the epoch, UTC."
+        }
+      }
+    },
+    "folder": {
+      "type": "object",
+      "description": "Item ID: a UUID that the app creates",
+      "required": [
+        "schema",
+        "name",
+        "showKeys"
+      ],
+      "additionalProperties": true,
+      "properties": {
+        "schema": {
+          "type": "integer",
+          "const": 1
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "showKeys": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "sortOrder": {
+          "type": "integer"
+        },
+        "color": {
+          "type": "string"
+        }
+      }
+    },
+    "filter": {
+      "type": "object",
+      "description": "Item ID: a UUID that the app creates",
+      "required": [
+        "schema",
+        "name",
+        "rules"
+      ],
+      "additionalProperties": true,
+      "properties": {
+        "schema": {
+          "type": "integer",
+          "const": 1
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "rules": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "status": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "unplayed",
+                  "in_progress",
+                  "played"
+                ]
+              }
+            },
+            "starred": {
+              "type": "boolean"
+            },
+            "minDurationSeconds": {
+              "type": "number",
+              "minimum": 0
+            },
+            "maxDurationSeconds": {
+              "type": "number",
+              "minimum": 0
+            },
+            "showKeys": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "folderIds": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "publishedWithinDays": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "sort": {
+          "type": "string",
+          "enum": [
+            "newest",
+            "oldest",
+            "shortest",
+            "longest"
+          ]
+        }
+      }
+    },
+    "playlist": {
+      "type": "object",
+      "description": "Item ID: a UUID that the app creates",
+      "required": [
+        "schema",
+        "name",
+        "episodes"
+      ],
+      "additionalProperties": true,
+      "properties": {
+        "schema": {
+          "type": "integer",
+          "const": 1
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "episodes": {
+          "type": "array",
+          "maxItems": 2000,
+          "items": {
+            "type": "object",
+            "required": [
+              "showKey",
+              "episodeId"
+            ],
+            "properties": {
+              "showKey": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "episodeId": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{12}$"
+              }
+            }
+          }
+        }
+      }
+    },
+    "show-settings": {
+      "type": "object",
+      "description": "Item ID: showKey",
+      "required": [
+        "schema"
+      ],
+      "additionalProperties": true,
+      "properties": {
+        "schema": {
+          "type": "integer",
+          "const": 1
+        },
+        "speed": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "trimSilence": {
+          "type": "boolean"
+        },
+        "volumeBoost": {
+          "type": "boolean"
+        },
+        "skipStartSeconds": {
+          "type": "number",
+          "minimum": 0
+        },
+        "skipEndSeconds": {
+          "type": "number",
+          "minimum": 0
+        },
+        "autoDownload": {
+          "type": "boolean"
+        },
+        "autoAddToUpNext": {
+          "type": "string",
+          "enum": [
+            "none",
+            "next",
+            "last"
+          ]
+        },
+        "sort": {
+          "type": "string",
+          "enum": [
+            "newest",
+            "oldest"
+          ]
+        },
+        "groupBySeason": {
+          "type": "boolean"
+        }
+      }
+    },
+    "player-settings": {
+      "type": "object",
+      "description": "Item ID: the fixed string global",
+      "required": [
+        "schema"
+      ],
+      "additionalProperties": true,
+      "properties": {
+        "schema": {
+          "type": "integer",
+          "const": 1
+        },
+        "speed": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "trimSilence": {
+          "type": "boolean"
+        },
+        "volumeBoost": {
+          "type": "boolean"
+        },
+        "skipBackSeconds": {
+          "type": "number",
+          "minimum": 1
+        },
+        "skipForwardSeconds": {
+          "type": "number",
+          "minimum": 1
+        },
+        "smartResume": {
+          "type": "boolean"
+        },
+        "buttons": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "inbox": {
+      "type": "object",
+      "description": "Item ID: showKey/episodeId",
+      "required": [
+        "schema",
+        "state"
+      ],
+      "additionalProperties": true,
+      "properties": {
+        "schema": {
+          "type": "integer",
+          "const": 1
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "new",
+            "queued",
+            "dismissed"
+          ]
+        }
+      }
+    },
+    "deselected-chapters": {
+      "type": "object",
+      "description": "Item ID: showKey/episodeId",
+      "required": [
+        "schema",
+        "chapterOriginalStartsSeconds"
+      ],
+      "additionalProperties": true,
+      "properties": {
+        "schema": {
+          "type": "integer",
+          "const": 1
+        },
+        "chapterOriginalStartsSeconds": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0
+          },
+          "description": "Each chapter that the listener skips, named by its start on the original audio."
+        }
+      }
+    }
+  }
+}

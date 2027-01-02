@@ -13,7 +13,7 @@ from main_app import app  # noqa: E402
 
 SPEC = yaml.safe_load((Path(__file__).resolve().parents[2] / 'openapi.yaml').read_text())
 API_PREFIX = '/api/v1'
-RATE_LIMITED_REF = '#/components/responses/RateLimited'
+RATE_LIMITED_REFS = ('#/components/responses/RateLimited', '#/components/responses/ClientRateLimited')
 
 
 def _spec_path(rule):
@@ -38,7 +38,7 @@ def _documents_429(response):
     # A route-specific inline 429 is fine when it keeps the shared body schema.
     if response is None:
         return False
-    if response.get('$ref') == RATE_LIMITED_REF:
+    if response.get('$ref') in RATE_LIMITED_REFS:
         return True
     schema = response.get('content', {}).get('application/json', {}).get('schema', {})
     refs = [schema.get('$ref')] + [o.get('$ref') for o in schema.get('anyOf', [])]
