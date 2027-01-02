@@ -193,6 +193,14 @@ def test_test_compares_status_type_and_length_and_sends_no_key_by_default(app_cl
     assert all(u.endswith(f'?key={KEY}') for u, _ in seen)
 
 
+def test_an_address_equal_to_the_feed_address_is_accepted_and_its_test_passes(app_client, db):
+    _feed_with_vtt(db)
+    db.set_setting('base_url', 'https://pods.example.com', is_default=False)
+    assert _put(app_client, {'mediaAddress': 'https://pods.example.com'}).status_code == 200
+    with patch('api.settings.media_address_routes.safe_head', lambda *a, **k: _Head()):
+        assert _post_test(app_client).get_json()['result'] == 'ok'
+
+
 def test_test_reports_a_mismatch_and_which_values_differ(app_client, db):
     _feed_with_vtt(db)
     db.set_setting('media_base_url', 'https://media.example.com', is_default=False)

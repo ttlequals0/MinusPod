@@ -219,6 +219,15 @@ def test_with_feed_auth_links_stay_on_the_server_until_the_switch_is_on():
     assert any(re.search(rf'cover-minuspod-[0-9a-f]{{8}}-{KEY}\.jpg$', u) for u in moved)
 
 
+def test_a_same_origin_media_address_with_auth_on_and_the_switch_off_serves_the_feed_unchanged():
+    set_auth(True)
+    plain = served(key=KEY)
+    chapters = chapter_image(key=KEY)
+    set_media(BASE)
+    assert served(key=KEY) == plain
+    assert chapter_image(key=KEY) == chapters
+
+
 # Tests: "A per-feed override of disabled retains server links; enabled moves them."
 def test_a_per_feed_override_of_disabled_keeps_server_links_and_enabled_moves_them():
     set_media()
@@ -550,7 +559,7 @@ def _two_pass(rss, server, links, overrides):
             return url if target is None else target.rstrip('/') + url[len(server):]
 
         rss = pattern.sub(move, rss)
-    if media and not links.send_keys and media_address.keys_on_media(rss, media):
+    if media and not media_address._same_address(server, media) and not links.send_keys and media_address.keys_on_media(rss, media):
         return None
     return rss
 
@@ -591,6 +600,20 @@ def test_a_link_already_on_the_media_address_with_a_key_is_refused_while_the_swi
     with pytest.raises(media_address.KeyWouldReachMedia):
         media_address.move_file_links(xml, BASE, media_address.MediaLinks(MEDIA, False), {})
     assert media_address.move_file_links(xml, BASE, media_address.MediaLinks(MEDIA, True), {}) == xml
+
+
+@pytest.mark.parametrize('same', [BASE, BASE + '/', 'HTTPS://PODS.EXAMPLE.COM', 'https://pods.example.com:443'])
+def test_a_media_address_equal_to_the_server_moves_nothing_and_is_not_refused(same):
+    xml = (f'<a href="{BASE}/episodes/{SLUG}/{EP}.mp3?key={KEY}"/><a href="{BASE}/{SLUG}/cover-minuspod"/>'
+           f'<a href="{same.rstrip("/")}/episodes/{SLUG}/{EP}.vtt?key={KEY}"/>')
+    for send in (False, True):
+        assert media_address.move_file_links(xml, BASE, media_address.MediaLinks(same, send), {SLUG: 1}) == xml
+
+
+def test_a_different_origin_still_refuses_a_stale_keyed_link():
+    xml = f'<a href="{MEDIA}/episodes/{SLUG}/{EP}.vtt?key={KEY}"/>'
+    with pytest.raises(media_address.KeyWouldReachMedia):
+        media_address.move_file_links(xml, BASE, media_address.MediaLinks(MEDIA, False), {})
 
 
 def test_a_keyed_link_on_the_server_address_stays_there_and_is_not_refused():

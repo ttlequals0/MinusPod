@@ -91,6 +91,11 @@ def origin_of(address: str | None) -> str:
     return f'{scheme}://{host}{shown}'
 
 
+def _same_address(a: str, b: str) -> bool:
+    """Whether two addresses are one origin and one path, so a move between them changes nothing."""
+    return origin_of(a) == origin_of(b) and urlsplit(a).path.rstrip('/') == urlsplit(b).path.rstrip('/')
+
+
 def record_keys_consent(db, send: bool, address: str | None) -> None:
     """Store the switch and the origin it was given for; a switch without an address is stored off."""
     send = send and bool(address)
@@ -123,7 +128,7 @@ class KeyWouldReachMedia(Exception):
 def move_file_links(rss: str, server: str, links: MediaLinks, overrides: dict) -> str:
     """Move file links on `server` to the media address by each feed's override; raise KeyWouldReachMedia if a forbidden key would land there."""
     media = links.address
-    if not media:
+    if not media or _same_address(server, media):
         return rss
     server, media_root = server.rstrip('/'), media.rstrip('/')
     media_link = re.escape(media_root) + r'/[^"\'<> ]*'
