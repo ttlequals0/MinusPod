@@ -1161,9 +1161,7 @@ def resolve_detection_mode(db, slug):
     return mode if mode in DETECTION_MODES else DETECTION_MODE_BLACKLIST
 
 
-# Per-feed processing mode: the effective pipeline behavior resolved from the podcasts columns
-# direct_enabled, passthrough_enabled, skip_ad_detection and detection_mode. Columns stay independent for legacy
-# per-field writes (issue #537), but a processingMode preset write canonicalizes all of them.
+# Per-feed processing mode, resolved from the direct_enabled, passthrough_enabled, skip_ad_detection and detection_mode columns (#537).
 PROCESSING_MODE_DIRECT = 'direct'
 PROCESSING_MODE_PASSTHROUGH = 'passthrough'
 PROCESSING_MODE_SKIP_DETECTION = 'skip_detection'
@@ -1216,9 +1214,7 @@ def is_direct_feed(podcast_row) -> bool:
 
 
 def resolve_processing_mode(podcast_row, episode_row):
-    """Effective mode for one episode from its tri-state passthrough_enabled: 1 forces pass-through (#746),
-    0 (an explicit reprocess, #1215) lifts a pass-through feed to the next mode down, NULL inherits the feed.
-    A direct feed processes nothing, so it wins over the episode flag."""
+    """Effective mode for one episode from its tri-state passthrough_enabled (1 forces pass-through #746, 0 lifts it #1215, NULL inherits); a direct feed wins."""
     flag = episode_row.get('passthrough_enabled') if episode_row else None
     mode = resolve_feed_processing_mode(podcast_row)
     if mode == PROCESSING_MODE_DIRECT:

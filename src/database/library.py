@@ -103,9 +103,7 @@ class LibraryMixin:
         return found
 
     def get_podcast_rows_sharing_show_keys(self, keys, *, unkeyed_rows=None) -> dict[str, list[dict]]:
-        """{show key: every podcast row with that key, preferred first}; an administrator-added feed, then the oldest.
-
-        unkeyed_rows: a reader of the rows without a stored guid, so a caller resolving many times shares one read."""
+        """{show key: every podcast row with that key, preferred first}; unkeyed_rows lets a caller resolving many times share one read."""
         wanted = list(dict.fromkeys(k.strip().lower() for k in keys if k and k.strip()))
         found: dict[str, list[dict]] = {}
         for chunk in chunked(wanted):

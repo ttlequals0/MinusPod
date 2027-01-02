@@ -32,10 +32,7 @@ def announces_version_change(previous: int | None, current: int | None) -> bool:
 
 
 def event_visible_to(profile_id: int) -> tuple[str, tuple]:
-    """SQL (table aliased e) and params for the events a profile may read.
-
-    A private event names its profile. A requester reads requested_ready and not the episode_ready it covers.
-    """
+    """SQL (table aliased e) and params for the events a profile may read: a private event names it, and a requester reads requested_ready, not the episode_ready it covers."""
     return ("(e.profile_id IS NULL OR e.profile_id = ?) AND NOT EXISTS "
             "(SELECT 1 FROM client_events c WHERE c.covers_event_id = e.id AND c.profile_id = ?)",
             (profile_id, profile_id))

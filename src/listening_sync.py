@@ -314,11 +314,7 @@ def correct_time(changed_at: int, offset: int, now_ms: int) -> int:
 
 
 def fit_items(db, conn, rows: list[dict], *, profile_id: int) -> tuple[list[dict], list[int]]:
-    """Check the writes that rows would make against the profile's item quotas.
-
-    Returns the rows to write and the indexes of those refused. Rows that lose to a stored or newer row write
-    nothing and count for nothing. A write that adds no key and no bytes always fits.
-    """
+    """(rows to write, indexes refused) for the writes that rows would make against the profile's item quotas; a losing row or a write adding no key or bytes always fits."""
     if not rows:
         return [], []
     held_rows, held_bytes, held_total = db.listening_item_totals(conn, profile_id=profile_id)

@@ -148,10 +148,7 @@ def add_one_off():
 
 
 def youtube_search_response(query: str, fail, *, detail: bool = True):
-    """The YouTube source search answer; `fail(message, status)` builds the caller's error response.
-
-    detail: False keeps the lookup error's own text out of the message.
-    """
+    """The YouTube source search answer; `fail(message, status)` builds the error response, and detail=False keeps the lookup error's text out."""
     db = get_database()
     if not db.get_setting_bool('youtube_enabled', False):
         return json_response({'enabled': False, 'results': []})

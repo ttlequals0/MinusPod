@@ -54,11 +54,7 @@ def preview_key(url: str, existing: dict | None) -> str | None:
 
 
 def _fetch_body(url: str) -> tuple[str, str | None]:
-    """(feed text, the address after permanent redirects) of a checked address.
-
-    Every hop is validated under the public-only tier. Nothing here touches the per-host breaker that feed refreshes share.
-    Raises FeedAddError; its category is all a caller reports.
-    """
+    """(feed text, address after permanent redirects) of a checked address, every hop under the public-only tier and outside the refresh breaker; raises FeedAddError."""
     deadline = time.monotonic() + PREVIEW_DEADLINE_SECONDS
     try:
         response = safe_get(url, trust=feed_trust(DEVICE_ADDED_FEED), timeout=PREVIEW_TIMEOUT_SECONDS, max_redirects=PREVIEW_MAX_REDIRECTS,

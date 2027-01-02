@@ -103,10 +103,7 @@ def _clean(rows: list[dict]) -> list[dict]:
 
 
 def top_shows(category: str | None, country: str) -> list[dict]:
-    """The chart of the configured provider for a category and country, from the hour cache when it is fresh.
-
-    Raises DirectorySearchError with a fixed message when the provider fails or has no credentials.
-    """
+    """The configured provider's chart for a category and country, from the hour cache when fresh; raises DirectorySearchError on failure."""
     provider = resolve_search_provider()
     key = (provider, category, country if provider == SEARCH_PROVIDER_ITUNES else None)
     cached = _charts.get(key)

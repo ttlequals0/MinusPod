@@ -37,10 +37,7 @@ class ClientDiscoveryMixin:
         return found
 
     def search_followed_library(self, profile_id: int, query: str, columns: tuple[str, ...], limit: int) -> list[dict]:
-        """(episodes.id, plain snippet) of the best matches of `query` in the named search columns, in the followed shows only.
-
-        The query is quoted term by term before it reaches FTS, so no operator in it is read as one.
-        """
+        """(episodes.id, plain snippet) of the best matches in the named columns of the followed shows; the query is quoted so no FTS operator in it is read."""
         fts_query = self._safe_fts_query(query.replace('"', '""').strip())
         target = columns[0] if len(columns) == 1 else '{' + ' '.join(columns) + '}'
         snippets = ', '.join(
@@ -65,10 +62,7 @@ class ClientDiscoveryMixin:
         return out
 
     def iter_transcripts_for_positions(self, row_ids: list[int]):
-        """Yield (episodes.id, original transcript text, applied cuts JSON) one episode at a time, so one transcript is held at once.
-
-        An episode with no transcript is skipped. The caller reads no other query until the iteration ends.
-        """
+        """Yield (episodes.id, transcript text, cuts JSON) one episode at a time so one transcript is held; run no other query until it ends."""
         for chunk in chunked(list(dict.fromkeys(row_ids))):
             rows = self.get_connection().execute(
                 "SELECT e.id, substr(COALESCE(ed.original_transcript_text, ed.transcript_text), 1, ?) AS text, "  # noqa: S608

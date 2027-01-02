@@ -171,9 +171,7 @@ class QueueMixin:
         return self.auto_process_block(slug, podcast) is None
 
     def auto_process_block(self, slug: str, podcast: dict | None = None) -> str | None:
-        """Why auto-process is off for this podcast: 'direct', 'disabled' or 'dormant', None when it runs.
-
-        podcast: an already-fetched row, avoiding a second get_podcast_row query."""
+        """Why auto-process is off for this podcast ('direct', 'disabled', 'dormant'), None when it runs; pass the fetched row to skip a query."""
         global_enabled = self.is_auto_process_enabled()
         if podcast is None:
             podcast = self.get_podcast_row(slug)

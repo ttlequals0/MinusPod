@@ -84,11 +84,7 @@ def _request_profile_id() -> int | None:
 
 
 def resolve_show_keys(db, keys, profile_id: int | None = None) -> dict[str, dict]:
-    """{key, trimmed and lowercased: podcast row} for the keys that name a feed.
-
-    The one lookup of a feed by key. Of the feeds that share a key it takes the one the request's profile follows
-    (`profile_id` overrides it), then one the administrator added, then the oldest.
-    """
+    """{key, trimmed and lowercased: podcast row}; of feeds sharing a key, the one the profile follows, then an administrator's, then the oldest."""
     profile_id = _request_profile_id() if profile_id is None else profile_id
     sharing = db.get_podcast_rows_sharing_show_keys(
         keys, unkeyed_rows=lambda: _per_request(('unkeyed_rows',), db.get_podcast_rows_without_source_guid))

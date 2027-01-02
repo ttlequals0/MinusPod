@@ -9,10 +9,6 @@ def lookup_before_fetch(url: str, by_address: dict) -> dict | None:
 
 
 def bind_after_fetch(db, fetched: FetchedFeed) -> dict | None:
-    """The feed at the fetched address, or at the address its own fetch permanently redirected to; None means add a feed.
-
-    A guid, a moved-feed notice or a redirect is evidence only about the feed that declares it, so none of them binds
-    a follow to another feed's key.
-    """
+    """The feed at the fetched address or its permanent redirect, else None; a guid or moved-feed notice never binds a follow to another feed."""
     by_address = db.get_podcast_rows_by_addresses([fetched.url, fetched.canonical])
     return by_address.get(derived_guid(fetched.url)) or by_address.get(derived_guid(fetched.canonical))

@@ -369,10 +369,7 @@ def render_item_extras(elements, registry: NamespaceRegistry, enclosure_urls=())
 
 
 def parse_stored_item_extras(raw_json):
-    """(wrapper element holding the stored items, declared prefixes) of a stored block; None when absent or malformed.
-
-    Parsed with defusedxml, so a stored entity or DTD is refused and the block is dropped.
-    """
+    """(wrapper element of the stored items, declared prefixes) of a stored block, None when absent or malformed; defusedxml refuses entities and DTDs."""
     if not raw_json or len(raw_json) > _MAX_STORED_CHARS:
         return None
     try:
