@@ -18204,7 +18204,7 @@ paths:
       tags: [Client]
       operationId: clientExportProfile
       summary: Everything stored for this profile, as one JSON file
-      description: The profile, the shows that it follows with their routes, its episode progress, Up Next, and shared items, in the MinusPod import format. The file has no sessions, rollups, or reports, because the server stores none. It has no device token, feed key, or limit counter. A followed show includes its feedUrl and the enclosureUrl of its episodes, even when the feed is flagged private. A show that the profile does not follow, but that has progress or Up Next entries, omits both for a private feed.
+      description: The profile, the shows that it follows with their routes, its episode progress, Up Next, and shared items, in the MinusPod import format, with every stored listening session and the monthly totals as rollups, which are rows for sessions already rolled up plus one row per show and month for the daily counters that still count. The file is built in memory. It has no reports, because the server stores none. It has no device token, feed key, or limit counter. A followed show includes its feedUrl and the enclosureUrl of its episodes, even when the feed is flagged private. A show that the profile does not follow, but that has progress or Up Next entries, omits both for a private feed.
       security: [{ deviceToken: [] }]
       responses:
         '200':
@@ -18226,7 +18226,7 @@ paths:
       tags: [Client]
       operationId: clientEraseProfileData
       summary: Erase this profile's data
-      description: Erases the listening progress, Up Next, shared items and their deletion markers, daily listening counters, follows, and change-feed events of the profile, in one transaction. The profile, its username, its devices, and its limit counters remain, and so do the feeds and episodes. A missing or incorrect username erases nothing.
+      description: Erases the listening progress, Up Next, shared items and their deletion markers, daily listening counters, listening sessions, their monthly totals, the ids of sessions already rolled up, cached wraps, follows, and change-feed events of the profile, in one transaction, and then deletes its session archive files; a file that cannot be removed is logged and left in place, and the erase stands. A sync after the erase returns no sessions and a new libraryId. The profile, its username, its devices, and its limit counters remain, and so do the feeds and episodes. A missing or incorrect username erases nothing.
       security: [{ deviceToken: [] }]
       requestBody:
         required: true
@@ -19008,6 +19008,10 @@ paths:
       tags: [Client admin]
       operationId: deleteProfile
       summary: Delete a profile, its devices, and its listening data
+      description: >-
+        Deletes the profile with its devices, pairing codes, listening progress, Up Next, statistics, shared items, sessions, monthly
+        totals, rolled-up session ids, cached wraps, and session archive files. A file that cannot be removed is logged and left in
+        place; the deletion still succeeds.
       parameters: [{ $ref: '#/components/parameters/profileId' }]
       responses:
         '429': { $ref: '#/components/responses/RateLimited' }
@@ -19022,7 +19026,11 @@ paths:
       summary: Clear one profile's listening data
       description: >-
         Clears the profile's progress and Up Next as tombstones, so its devices learn of it on their next sync,
-        and deletes its statistics and shared items. The profile's libraryId is replaced. Other profiles are unchanged.
+        and deletes its statistics, shared items, listening sessions, their monthly totals, the ids of sessions already rolled up,
+        cached year wraps, and its session archive files. The counters switch is reset, so the profile's daily counters count again
+        until it sends a session, and cached statistics are recomputed. The profile's libraryId is replaced, so a sync after the
+        clear returns no sessions. A file that cannot be removed is logged and left in place; the clear still succeeds.
+        Other profiles are unchanged. Deleting a feed or an episode never removes sessions or totals.
       parameters: [{ $ref: '#/components/parameters/profileId' }]
       responses:
         '204': { description: 'Cleared.' }

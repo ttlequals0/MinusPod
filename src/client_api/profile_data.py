@@ -9,6 +9,7 @@ from client_api.auth import client_error
 from client_api.limits import library_limit
 from client_api.playback import show_key
 from client_api.shapes import ms
+from listening_rollup import export_session
 from utils.app_version import APP_VERSION
 from utils.opml import podcast_title
 from utils.publisher_data import clean_url
@@ -66,8 +67,45 @@ def _episode(entry: dict | None, stored: dict | None, show_id: str, episode_id: 
     return out
 
 
+def _seconds(milliseconds: int) -> int:
+    return (milliseconds + 500) // 1000
+
+
+def _rollup_rows(db, profile_id: int) -> tuple[list[dict], dict[str, str]]:
+    """Rollup rows of the format and a title per show key: monthly rows of rolled sessions, then the daily counters."""
+    out, titles = [], {}
+    for row in db.listening_export_rollups(db.get_connection(), profile_id=profile_id):
+        key = row['show_key']
+        out.append({
+            'sourceId': f"rollup:{key or '-'}:{row['month']}:{row['import_id'] or 'local'}",
+            'showSourceId': key or None, 'month': row['month'],
+            'listenedSeconds': _seconds(row['listened_ms']), 'savedBySpeedSeconds': _seconds(row['saved_by_speed_ms']),
+            'savedByTrimmingSeconds': _seconds(row['saved_by_trimming_ms']), 'skippedSeconds': _seconds(row['skipped_ms']),
+            'savedByAdCutsSeconds': _seconds(row['saved_by_ad_cuts_ms']), 'sessions': row['sessions'],
+            'episodesFinished': row['episodes_finished']})
+        if key and row['show_title']:
+            titles[key] = row['show_title']
+    # Counters keep their own rows: a show and month can also have rows from rolled sessions.
+    counted: dict[tuple[str, str], dict] = {}
+    for row in db.listening_export_counters(db.get_connection(), profile_id=profile_id):
+        podcast = db.get_podcast_row(row['slug'])
+        key = (show_key(podcast) if podcast else None) or row['slug']
+        titles.setdefault(key, podcast_title(podcast) if podcast else row['slug'])
+        total = counted.setdefault((key, row['month']), dict.fromkeys(
+            ('listened', 'saved_by_speed', 'saved_by_trimming', 'skipped', 'saved_by_ad_cuts'), 0))
+        for name in total:
+            total[name] += row[name]
+    for (key, month), total in counted.items():
+        out.append({
+            'sourceId': f'counters:{key}:{month}', 'showSourceId': key, 'month': month,
+            'listenedSeconds': total['listened'], 'savedBySpeedSeconds': total['saved_by_speed'],
+            'savedByTrimmingSeconds': total['saved_by_trimming'], 'skippedSeconds': total['skipped'],
+            'savedByAdCutsSeconds': total['saved_by_ad_cuts']})
+    return out, titles
+
+
 def build_export(db, profile: dict, exported_at: int) -> dict:
-    """Everything stored for the profile in the import format; sessions, rollups and reports are not stored."""
+    """Everything stored for the profile in the import format, held in memory; reports are not stored."""
     profile_id = profile['id']
     data = db.listening_export(statistics=False, profile_id=profile_id)
     follows = db.list_profile_follows(profile_id)
@@ -97,10 +135,24 @@ def build_export(db, profile: dict, exported_at: int) -> dict:
         episode = _episode(None, stored.get((podcast['id'], ref['episodeId'])), _source_id(podcast),
                            ref['episodeId'], public[ref['slug']])
         episodes.setdefault(episode['sourceId'], episode)
+    sessions, session_titles = [], {}
+    for row in db.listening_export_sessions(db.get_connection(), profile_id=profile_id):
+        sessions.append(export_session(row))
+        if row['show_title']:
+            session_titles[row['show_key']] = row['show_title']
+    rollups, titles = _rollup_rows(db, profile_id)
+    listed = {s['sourceId'] for s in shows}
+    # A show that has history but no feed any more still needs its entry.
+    for key in dict.fromkeys([*(r['showSourceId'] for r in rollups if r['showSourceId']),
+                              *(s['showSourceId'] for s in sessions)]):
+        if key not in listed:
+            shows.append({'sourceId': key, 'title': session_titles.get(key) or titles.get(key) or key,
+                          'subscribed': False})
+            listed.add(key)
     out = {'format': FORMAT, 'version': FORMAT_VERSION,
            'source': {'app': 'minuspod', 'appVersion': APP_VERSION, 'exportedAt': exported_at},
            'profile': {'username': profile['username']},
-           'shows': shows, 'episodes': list(episodes.values()),
+           'shows': shows, 'episodes': list(episodes.values()), 'sessions': sessions, 'rollups': rollups,
            'upNext': [{'episodeSourceId': f'{_source_id(by_slug[r["slug"]])}/{r["episodeId"]}'} for r in up_next],
            'items': [{'kind': i['kind'], 'id': i['id'], 'value': i['value'], 'changedAt': i['changedAt']}
                      for i in data['items'] if i['value'] is not None]}

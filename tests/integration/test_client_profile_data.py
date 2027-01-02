@@ -1,5 +1,6 @@
 """The export and erase routes of a profile's data."""
 import json
+import shutil
 import time
 from pathlib import Path
 
@@ -14,9 +15,11 @@ from tests.integration.openapi_conformance import assert_response_conforms
 bootstrap('client_profile_data_', secret_key='client-profile-data-secret', passphrase='client-profile-data-passphrase')
 
 import database  # noqa: E402
+import listening_rollup  # noqa: E402
 from api import limiter  # noqa: E402
 from client_api.playback import show_key  # noqa: E402
 from database.listening import LISTENING_TABLES  # noqa: E402
+from listening_rollup import archive_dir, export_session  # noqa: E402
 from main_app import app  # noqa: E402
 from utils.source_guid import derived_guid  # noqa: E402
 
@@ -38,11 +41,14 @@ def wipe(d):
     conn = d.get_connection()
     for table in ('api_tokens', 'device_tokens', 'auth_failures', 'client_events', 'client_feed_additions',
                   'client_processing_requests', 'listening_progress', 'listening_up_next', 'listening_up_next_state',
-                  'listening_statistics', 'listening_items', 'listening_totals', 'profile_follows'):
+                  'listening_statistics', 'listening_items', 'listening_totals', 'profile_follows',
+                  'listening_session_parts', 'listening_sessions', 'listening_rollups', 'listening_rolled_ids',
+                  'listening_wraps'):
         conn.execute(f'DELETE FROM {table}')  # noqa: S608
     conn.execute("DELETE FROM profiles WHERE username != 'owner'")
     conn.execute("DELETE FROM podcasts")
     conn.commit()
+    shutil.rmtree(Path(d.data_dir) / listening_rollup.ARCHIVE_DIR, ignore_errors=True)
 
 
 @pytest.fixture
@@ -125,6 +131,38 @@ def seed_listening(db, device, profile_id, device_id='phone'):
                                   headers=device(device_id, profile_id)).status_code == 200
 
 
+REMOVED_KEY = '99999999-8888-4777-8666-555555555555'
+
+
+def session_of(db, profile_id, number, slug, key, started_at, wall=600, **extra):
+    return {'sessionId': f'{profile_id:08d}-0000-4000-8000-{number:012d}', 'slug': slug, 'episodeId': EPISODES[0],
+            'showKey': key, 'showTitle': f'Show {slug}', 'episodeTitle': 'Episode 0', 'mediaVersion': None,
+            'audio': 'clean', 'startedAt': started_at, 'utcOffsetMinutes': 0, 'wallSeconds': wall,
+            'fromPositionSeconds': 0, 'toPositionSeconds': wall * 2, 'originalFromPositionSeconds': 0,
+            'originalToPositionSeconds': wall * 2 + 60, 'speed': 2.0, 'trimSavedSeconds': 10, 'skippedSeconds': 5,
+            'endReason': 'finished', **extra}
+
+
+def seed_sessions(db, profile_id):
+    """Four sessions (one of a feed that no longer exists), the oldest two rolled into a file, and a wrap row."""
+    keys = (show_key_of(db, PUBLIC[0]), show_key_of(db, GONE[0]))
+    day = 86_400_000
+    sessions = [session_of(db, profile_id, 1, PUBLIC[0], keys[0], 1_797_000_000_000),
+                session_of(db, profile_id, 2, 'removed-show', REMOVED_KEY, 1_797_000_000_000 + day),
+                session_of(db, profile_id, 3, PUBLIC[0], keys[0], 1_797_000_000_000 + 3 * day),
+                session_of(db, profile_id, 4, GONE[0], keys[1], 1_797_000_000_000 + 4 * day)]
+    with db.transaction(immediate=True) as conn:
+        db.listening_add_sessions(conn, sessions, profile_id=profile_id, device_id='phone')
+    oldest = db.listening_oldest_sessions(db.get_connection(), 2, profile_id=profile_id)
+    listening_rollup.archive_sessions(db.data_dir, db.get_profile(profile_id), oldest)
+    with db.transaction(immediate=True) as conn:
+        db.listening_roll_up(conn, [r['session_id'] for r in oldest], profile_id=profile_id)
+    db.get_connection().execute(
+        "INSERT INTO listening_wraps (profile_id, year, version, body, announced) VALUES (?, 2026, 1, '{}', 1)",
+        (profile_id,))
+    db.get_connection().commit()
+
+
 def seed_counters(db, profile_id):
     """A value in every limit counter of the profile."""
     conn = db.get_connection()
@@ -165,6 +203,7 @@ def seeded(db, device):
     db.follow_show(other, db.get_podcast_row(GONE[0])['id'], 'direct')
     for profile_id in (owner, other):
         seed_listening(db, device, profile_id, 'phone' if profile_id == owner else 'tablet')
+        seed_sessions(db, profile_id)
         db.record_client_event('library_changed', podcast_id=db.get_podcast_row(PUBLIC[0])['id'], profile_id=profile_id)
         seed_counters(db, profile_id)
     db.record_client_event('library_changed', podcast_id=db.get_podcast_row(PUBLIC[0])['id'])
@@ -226,8 +265,12 @@ def test_an_export_holds_the_stored_values_of_every_part(client, db, device, see
     assert f'{public_key}/{EPISODES[2]}' in by_id
     assert body['items'] == [{'kind': 'star', 'id': f'{public_key}/{EPISODES[0]}',
                               'value': {'schema': 1, 'starredAt': NOW}, 'changedAt': item_change(db, 'star')}]
-    assert 'sessions' not in body and 'rollups' not in body
+    assert [x['sourceId'] for x in body['sessions']] == [f'{owner_id(db):08d}-0000-4000-8000-{n:012d}' for n in (3, 4)]
     assert {e['showSourceId'] for e in body['episodes']} <= {s['sourceId'] for s in body['shows']}
+
+
+def owner_id(db):
+    return db.first_profile_id()
 
 
 def private_show(body):
@@ -275,7 +318,9 @@ def test_an_export_holds_nothing_of_another_profile_a_device_or_a_counter(client
     db.follow_show(other, db.get_podcast_row(GONE[0])['id'], 'minuspod')
     text = json.dumps(export(client, device()))
     assert 'second.user' not in text
-    assert 'tablet' not in text and 'phone' not in text
+    assert 'tablet' not in text
+    # a session names the device id it came from, as the archive does; nothing else of a device is exported
+    assert text.count('phone') == len(json.loads(text)['sessions'])
     for secret in ('token_hash', 'feed_key', 'Bearer', 'match_allowance', 'match_lease', 'added', 'newFeeds'):
         assert secret not in text
     tablet = export(client, device('tablet', other))
@@ -295,11 +340,13 @@ def test_an_erase_removes_the_data_of_one_profile_only(client, db, device, seede
     before_other, before_counters = rows(db, other), counters(db, other)
     counters_owner = counters(db, owner)
     assert all(count > 0 for count in rows(db, owner).values())
+    assert archive_dir(db.data_dir, owner).exists() and archive_dir(db.data_dir, other).exists()
     feeds = db.get_connection().execute('SELECT COUNT(*) FROM podcasts').fetchone()[0]
     episodes = db.get_connection().execute('SELECT COUNT(*) FROM episodes').fetchone()[0]
     response = client.delete(DATA, json={'username': 'owner'}, headers=device())
     assert response.status_code == 204 and response.get_data() == b''
     assert set(rows(db, owner).values()) == {0}
+    assert not archive_dir(db.data_dir, owner).exists() and len(list(archive_dir(db.data_dir, other).glob('*.json'))) == 1
     assert rows(db, other) == before_other and counters(db, other) == before_counters
     assert counters(db, owner) == counters_owner
     assert db.get_connection().execute('SELECT COUNT(*) FROM client_events WHERE profile_id IS NULL').fetchone()[0] == 1
@@ -334,6 +381,7 @@ def test_an_export_after_an_erase_is_the_empty_form(client, db, device, seeded):
     assert list(Draft202012Validator(SCHEMA).iter_errors(body)) == []
     assert body['profile'] == {'username': 'owner'}
     assert body['shows'] == [] and not body.get('episodes') and not body.get('upNext') and not body.get('items')
+    assert body.get('sessions') == [] and body.get('rollups') == []
 
 
 def sync(client, headers, **extra):
@@ -356,3 +404,95 @@ def test_a_sync_after_an_erase_starts_clean(client, db, device, seeded):
     fresh = sync(client, headers, since=after['cursor'])
     assert 'resync' not in fresh and fresh['libraryId'] == after['libraryId']
     assert rows(db, owner)['listening_progress'] == 0
+
+
+def stored_totals(db, profile_id):
+    """Listened seconds from sessions, rolled months and counters as the statistics sum them, in milliseconds."""
+    conn = db.get_connection()
+    parts = conn.execute("SELECT COALESCE(SUM(listened_ms), 0) FROM listening_session_parts WHERE profile_id = ?",
+                         (profile_id,)).fetchone()[0]
+    rolled = conn.execute("SELECT COALESCE(SUM(listened_ms), 0) FROM listening_rollups WHERE profile_id = ?",
+                          (profile_id,)).fetchone()[0]
+    counted = conn.execute("SELECT COALESCE(SUM(listened), 0) FROM listening_statistics WHERE profile_id = ?",
+                           (profile_id,)).fetchone()[0]
+    return parts + rolled + counted * 1000
+
+
+def test_export_has_sessions_and_rollups_and_validates_against_the_schema(client, db, device, seeded):
+    owner, _ = seeded
+    body = export(client, device())
+    assert list(Draft202012Validator(SCHEMA).iter_errors(body)) == []
+    assert_response_conforms('get', '/client/me/export', client.get(EXPORT, headers=device()))
+    stored = db.get_connection().execute(
+        "SELECT * FROM listening_sessions WHERE profile_id = ? ORDER BY started_at, session_id", (owner,)).fetchall()
+    assert body['sessions'] == [export_session(r) for r in stored] and len(stored) == 2
+    public_key = show_key_of(db, PUBLIC[0])
+    rollups = {r['sourceId']: r for r in body['rollups']}
+    assert set(rollups) == {f'rollup:{public_key}:2026-12:local', f'rollup:{REMOVED_KEY}:2026-12:local',
+                            f'counters:{public_key}:2026-12'}
+    rolled = rollups[f'rollup:{REMOVED_KEY}:2026-12:local']
+    assert rolled['showSourceId'] == REMOVED_KEY and rolled['sessions'] == 1 and rolled['episodesFinished'] == 1
+    assert rolled['listenedSeconds'] == 600 and rolled['savedBySpeedSeconds'] == 590 and rolled['skippedSeconds'] == 5
+    assert rollups[f'counters:{public_key}:2026-12'] == {
+        'sourceId': f'counters:{public_key}:2026-12', 'showSourceId': public_key, 'month': '2026-12',
+        'listenedSeconds': 600, 'savedBySpeedSeconds': 60, 'savedByTrimmingSeconds': 0, 'skippedSeconds': 3,
+        'savedByAdCutsSeconds': 20}
+    shows = {s['sourceId']: s for s in body['shows']}
+    assert shows[REMOVED_KEY]['title'] == 'Show removed-show'
+    assert {r['showSourceId'] for r in body['rollups']} | {s['showSourceId'] for s in body['sessions']} <= set(shows)
+    exported = sum(r['wallSeconds'] for r in body['sessions']) + sum(r['listenedSeconds'] for r in body['rollups'])
+    assert exported * 1000 == stored_totals(db, owner)
+
+
+def test_export_counters_before_the_first_session_are_summed_per_show_and_month(client, db, device, seeded):
+    owner, _ = seeded
+    conn = db.get_connection()
+    conn.execute("INSERT INTO listening_statistics (profile_id, device_id, day, slug, listened, saved_by_speed, "
+                 "saved_by_trimming, skipped, saved_by_ad_cuts, seq) VALUES (?, 'watch', '2026-12-26', ?, 40, 0, 0, 0, 0, 999)",
+                 (owner, PUBLIC[0]))
+    conn.execute("INSERT INTO listening_statistics (profile_id, device_id, day, slug, listened, saved_by_speed, "
+                 "saved_by_trimming, skipped, saved_by_ad_cuts, seq) VALUES (?, 'watch', '2026-11-30', 'deleted-feed', 7, 0, 0, 0, 0, 1000)",
+                 (owner,))
+    conn.commit()
+    body = export(client, device())
+    assert list(Draft202012Validator(SCHEMA).iter_errors(body)) == []
+    rollups = {r['sourceId']: r for r in body['rollups']}
+    assert rollups[f'counters:{show_key_of(db, PUBLIC[0])}:2026-12']['listenedSeconds'] == 640
+    assert rollups['counters:deleted-feed:2026-11']['listenedSeconds'] == 7
+    assert any(s['sourceId'] == 'deleted-feed' for s in body['shows'])
+    assert sum(r['wallSeconds'] for r in body['sessions']) + sum(r['listenedSeconds'] for r in body['rollups']) \
+        == stored_totals(db, owner) // 1000
+
+
+def test_an_export_holds_the_sessions_of_the_caller_only(client, db, device, seeded):
+    _, other = seeded
+    text = json.dumps(export(client, device()))
+    assert f'{other:08d}-0000-4000' not in text
+
+
+def test_the_admin_clear_and_the_erase_leave_the_export_without_sessions(client, db, device, seeded):
+    owner, _ = seeded
+    db.listening_clear(NOW, profile_id=owner)
+    body = export(client, device())
+    assert body['sessions'] == [] and body['rollups'] == []
+    assert list(Draft202012Validator(SCHEMA).iter_errors(body)) == []
+
+
+def test_export_then_erase_leaves_profile_and_devices_and_no_listening_data(client, db, device, seeded):
+    owner, _ = seeded
+    assert export(client, device())['sessions']
+    assert client.delete(DATA, json={'username': 'owner'}, headers=device()).status_code == 204
+    assert {table: count for table, count in rows(db, owner).items() if table in LISTENING_TABLES} == dict.fromkeys(
+        LISTENING_TABLES, 0)
+    assert not archive_dir(db.data_dir, owner).exists()
+    assert db.get_profile(owner) is not None and len(db.list_devices(owner)) == 1
+
+
+def test_a_sync_after_an_erase_returns_no_sessions(client, db, device, seeded):
+    headers = device()
+    before = sync(client, headers, sessions={'cursor': 0})
+    assert before['sessions']['sessions']
+    assert client.delete(DATA, json={'username': 'owner'}, headers=headers).status_code == 204
+    for cursor in (0, before['sessions']['cursor']):
+        after = sync(client, headers, since=before['cursor'], sessions={'cursor': cursor})
+        assert after['sessions']['sessions'] == []

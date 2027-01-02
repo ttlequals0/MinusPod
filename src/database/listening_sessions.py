@@ -82,6 +82,26 @@ class ListeningSessionMixin:
             logger.warning('Session archive files of profile %s were left behind after %s', profile_id, action)
 
     @staticmethod
+    def listening_export_sessions(conn, *, profile_id: int):
+        """The profile's stored sessions, oldest first, as a cursor that reads one row at a time."""
+        return conn.execute("SELECT * FROM listening_sessions WHERE profile_id = ? ORDER BY started_at, session_id",
+                            (profile_id,))
+
+    @staticmethod
+    def listening_export_rollups(conn, *, profile_id: int) -> list[sqlite3.Row]:
+        return conn.execute("SELECT * FROM listening_rollups WHERE profile_id = ? ORDER BY month, show_key, import_id",
+                            (profile_id,)).fetchall()
+
+    @staticmethod
+    def listening_export_counters(conn, *, profile_id: int) -> list[sqlite3.Row]:
+        """The daily counters summed over devices and days of each feed and month."""
+        return conn.execute(
+            "SELECT slug, substr(day, 1, 7) AS month, SUM(listened) AS listened, SUM(saved_by_speed) AS saved_by_speed, "
+            "SUM(saved_by_trimming) AS saved_by_trimming, SUM(skipped) AS skipped, "
+            "SUM(saved_by_ad_cuts) AS saved_by_ad_cuts FROM listening_statistics WHERE profile_id = ? "
+            "GROUP BY slug, month ORDER BY month, slug", (profile_id,)).fetchall()
+
+    @staticmethod
     def listening_session_count(conn, *, profile_id: int) -> int:
         row = conn.execute("SELECT session_rows FROM listening_totals WHERE profile_id = ?", (profile_id,)).fetchone()
         return row[0] if row else 0
