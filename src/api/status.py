@@ -25,7 +25,7 @@ from utils.ttl_cache import TTLCache
 from whisper_pool import get_pool
 from youtube import settings as yt_settings, sponsorblock
 from api.auth_state import (
-    SESSION_GENERATION_KEY, authentication_required, current_auth, current_generation,
+    SESSION_GENERATION_KEY, authentication_required, current_auth, session_hash,
 )
 
 logger = logging.getLogger('podcast.api')
@@ -180,6 +180,7 @@ def status_stream():
     authenticated_at_connect = auth_at_connect.authenticated
     token_id = auth_at_connect.token_id
     generation_at_connect = session.get(SESSION_GENERATION_KEY)
+    hash_at_connect = session_hash()
 
     if _SSE_SLOTS is None:
         return Response(status=410)
@@ -203,7 +204,7 @@ def status_stream():
                     revoked = not db.api_token_active(token_id)
                 else:
                     revoked = (authentication_required(db)
-                               and generation_at_connect != current_generation(db))
+                               and db.session_ended(generation_at_connect, hash_at_connect))
                 if revoked:
                     yield "event: auth-failed\ndata: {}\n\n"
                     return

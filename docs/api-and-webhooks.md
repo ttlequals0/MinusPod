@@ -24,7 +24,7 @@ Authenticated write requests (`POST`, `PUT`, `PATCH`, `DELETE`) require an `X-CS
 - The built-in UI sends it. An external client must echo the cookie on each write.
 - Requests that include an [API token](#api-tokens) require no CSRF header.
 - `PUT /auth/password` is exempt: initial setup uses `X-MinusPod-Setup-Token` when a token is required, and a later change requires `currentPassword`.
-- `POST /api/v1/auth/logout` - Clear the current session. A signed-in logout requires the CSRF cookie and header pair; a caller with no session may clear stale state. A request that includes an API token receives 403. Returns `authenticated` and `message`.
+- `POST /api/v1/auth/logout` - End the current session, including every copy of its cookie. A signed-in logout requires the CSRF cookie and header pair; a caller with no session may clear stale state. A request that includes an API token receives 403. Returns `authenticated` and `message`.
 
 `GET /api/v1/auth/status` requires no sign-in and returns `passwordSet`, `authenticated`, `setupRequired`, `setupAccess`, `setupTokenSource`, `setupLogLocation`, and `setupComplete`.
 

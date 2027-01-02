@@ -218,8 +218,9 @@ paths:
         - Auth
       summary: Logout and clear session
       description: >-
-        Clears the current session. An authenticated logout requires the
-        CSRF cookie/header pair; an unauthenticated caller may clear stale state.
+        Ends the current session, including every copy of its cookie. An
+        authenticated logout requires the CSRF cookie/header pair; an
+        unauthenticated caller may clear stale state.
         A request carrying an API token gets 403.
       operationId: logout
       security: []

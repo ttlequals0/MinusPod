@@ -703,6 +703,11 @@ TABLE_DDL['api_tokens'] = """CREATE TABLE IF NOT EXISTS api_tokens (
     revoked_at TEXT
 )"""
 
+TABLE_DDL['signed_out_sessions'] = """CREATE TABLE IF NOT EXISTS signed_out_sessions (
+    session_hash TEXT PRIMARY KEY CHECK(length(session_hash) = 64),
+    signed_out_at TEXT NOT NULL
+)"""
+
 TABLE_DDL['episode_downloads'] = """CREATE TABLE IF NOT EXISTS episode_downloads (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     podcast_id INTEGER NOT NULL REFERENCES podcasts(id) ON DELETE CASCADE,
@@ -1458,6 +1463,8 @@ CREATE INDEX IF NOT EXISTS idx_feed_subscriber_keys_podcast
     ON feed_subscriber_keys(podcast_id, revoked_at);
 
 """ + TABLE_DDL['api_tokens'] + """;
+
+""" + TABLE_DDL['signed_out_sessions'] + """;
 
 """ + TABLE_DDL['episode_downloads'] + """;
 CREATE INDEX IF NOT EXISTS idx_episode_downloads_seen

@@ -8,6 +8,7 @@ This file tracks the hosted demo and its tooling, which are separate from the se
 
 - The demo responds to `/settings/culvert` with Culvert disabled when a snapshot has no recording. The Culvert section shows that Culvert is not available in the demo, its controls are disabled, and its writes return 403 like every other settings write.
 - The demo responds to `/settings/gpodder` with the sync off state when a snapshot has no recording, and its writes return 403 like every other settings write.
+- The demo export allowlist empties the new `signed_out_sessions` table, so no session hash reaches the demo database.
 - The demo export allowlist empties the new `gpodder_pushed` table and excludes the `gpodder_*` settings, so the demo shows gPodder sync disabled.
 - The demo export allowlist empties the new `community_sponsors` table (the cached AdSieve sponsor list), so the demo shows its sync off state.
 - The crawl visits `/patterns?tab=sponsors&source=adsieve`. The Sponsors tab requests the AdSieve sponsor list (`/community-patterns/network-sponsors`) only under that filter, and the coverage check would otherwise flag the route. The demo responds to that route and `/community-patterns/network-stats` with the sync off state when a snapshot has no recording. The AdSieve option and the Network group therefore show an explanation and no error.

@@ -8,6 +8,12 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [Unreleased]
+
+### Fixed
+
+- Log out now ends the session on the server. Before, the response to a request sent before Log out could set the session cookie again and sign the browser back in without a password (#1350). A copy of the cookie now stops working at Log out too. A request that is still running when the session ends, through Log out or a password change, also no longer replaces a newer session in that browser.
+
 ## [2.107.7] - 2027-01-01
 
 ### Added

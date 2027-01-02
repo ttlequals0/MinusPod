@@ -336,6 +336,14 @@ def run_cleanup():
     except Exception as e:
         refresh_logger.error(f"Auth failure cleanup failed: {e}")
 
+    # Signed-out sessions whose cookie has expired anyway.
+    try:
+        removed = db.cleanup_signed_out_sessions()
+        if removed:
+            refresh_logger.info(f"Cleanup: removed {removed} expired signed-out session record(s)")
+    except Exception as e:
+        refresh_logger.error(f"Signed-out session cleanup failed: {e}")
+
     # Download history: drop rows past retention (geo lookup runs on the 5-minute tick).
     if time.time() - _DOWNLOAD_STATE['last_prune'] > DOWNLOAD_PRUNE_INTERVAL_SECONDS:
         try:
