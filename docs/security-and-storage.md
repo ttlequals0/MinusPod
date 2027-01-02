@@ -249,7 +249,7 @@ The `memory-threadsafe://` backend (Default) tracks limits within each worker, s
 
 ### Request correlation
 
-Every response includes an `X-Request-ID` header. A value you supply on the request (up to 128 chars) is kept; otherwise, a 16-char hex value is generated. Use it to `grep` the matching log lines, or filter on the `request_id` field of the JSON log records.
+Every response includes an `X-Request-ID` header. A value you supply on the request (up to 128 chars) is retained; otherwise, a 16-char hex value is generated. Use it to `grep` the matching log lines, or filter on the `request_id` field of the JSON log records.
 
 ### Authenticated feeds (optional)
 
@@ -280,29 +280,29 @@ A paired app receives a device feed key in the pairing claim, alongside its devi
 - An app that casts to a Chromecast gives the receiver a URL with the key because the receiver fetches the audio itself. The key is exposed to that receiver. Removing the device revokes it.
 - The secret is stored encrypted, so that the server can build keyed links for the app. A SHA-256 hash of the secret is what a request is checked against. The secret is shown once, in the claim.
 - Removing the device, or deleting its profile, revokes the key immediately. Rotating the global key does not affect it.
-- A wrong key does not count toward the lockout, as for every feed key.
+- An incorrect key does not count toward the lockout, as for every feed key.
 - With Authenticated feeds disabled, a feed needs no key. A valid device key still attributes the request to its device.
 
 ### Media address and feed keys
 
-The media address is a second base URL for episode file links. Set it under Settings > Authenticated feeds > Media address, or with `MEDIA_BASE_URL`. A proxy or CDN that you run answers on it and forwards to the feed routes. See [Deployment](DEPLOYMENT.md#media-address-for-a-proxy-or-cdn).
+The media address is a second base URL for episode file links. Set it under Settings > Authenticated feeds > Media address, or with `MEDIA_BASE_URL`. A proxy or CDN that you run responds on it and forwards to the feed routes. See [Deployment](DEPLOYMENT.md#media-address-for-a-proxy-or-cdn).
 
-- With Authenticated feeds enabled, every file link holds a feed key. Keys remain on the feed address unless **Send feed keys to the media address** is enabled. A feed that requires a key then retains its file links on the feed address.
+- With Authenticated feeds enabled, every file link contains a feed key. Keys remain on the feed address unless **Send feed keys to the media address** is enabled. A feed that requires a key then retains its file links on the feed address.
 - Enabling the switch sends every feed key in the links it serves to the media host. Enable it only for a host that you control. The settings page and the confirmation dialog say so.
 - The switch applies to the address origin (scheme, host, and port) that it was enabled for. Changing the address to a different origin, or clearing it, turns the switch off. Saving a path-only change retains it.
 - A `MEDIA_BASE_URL` that changes to another origin turns the switch off at the next read, for the same reason.
-- The decision is made for each link from what the link holds. A link with a key stays on the feed address when the switch is off, and a link without a key moves. A feed override of disabled retains that feed's links on the feed address.
-- The server refuses to serve a feed with 503 if a key would reach the media address when the switch is off. It never sends the key there in that case.
+- The decision is made for each link from what the link contains. A link with a key remains on the feed address when the switch is off, and a link without a key moves. A feed override of disabled retains that feed's links on the feed address.
+- The server responds with 503 instead of serving a feed if a key would reach the media address when the switch is off. It never sends the key there in that case.
 - A feed served via Culvert retains its relay links. The media address does not apply to it.
 - The save route accepts a browser session only, and an API token receives 403. The media address, the switch, and the origin are not part of a configuration export. See [Configuration import and export](configuration-import-export.md).
 - The **Test media address** button sends a feed key only when the switch is enabled.
 
 ### Daily request limit
 
-A paired app can ask the server to process episodes. Each profile has a daily request limit, which is the cost control per profile alongside the provider spend cap.
+A paired app can request processing of episodes. Each profile has a daily request limit, which is the cost control per profile alongside the provider spend cap.
 
 - The limit is one number for the server, 50 by default, in Settings > Device management > Limits > Requests per profile per day. It counts each episode that a request would start, across all devices of the profile.
-- A request over the limit is refused as a whole with 429 and the time of the reset. The count resets at midnight in the server's time zone.
+- A request over the limit is rejected as a whole with 429 and the time of the reset. The count resets at midnight in the server's time zone.
 - An audio request with a device feed key that would start processing counts in the same way. Global and subscriber keys are not counted.
 - An administrator can reset one profile's count from the profile list. The provider spend cap remains the limit on spend.
 
@@ -367,7 +367,7 @@ Provider API keys saved via the UI or API are encrypted at rest with a key deriv
 - The setup screen shows a generated key once so you can save a copy. Settings > Data and security > Security shows it again and records whether you confirmed saving it. The same value is served by `GET /api/v1/setup/encryption-key`, which requires a browser session and a password. If the setup screen cannot load the key, you can retry or skip. Skipping does not mark the key as saved, and Settings > Data and security > Security retains a reminder until you confirm.
 - The key is required to restore an encrypted database backup. Keep a copy somewhere other than beside the backup.
 - An install that already ran without a passphrase is not changed: no key is generated, and existing provider keys remain as they are until you set `MINUSPOD_MASTER_PASSPHRASE`.
-- A key stored beside the database does not protect a copy of the entire data folder. Anyone who copies the folder gets the database and the key together. Set your own `MINUSPOD_MASTER_PASSPHRASE`, kept outside the data folder, if that matters to you.
+- A key stored beside the database does not protect a copy of the entire data folder. Anyone who copies the folder obtains the database and the key together. Set your own `MINUSPOD_MASTER_PASSPHRASE`, kept outside the data folder, if that matters to you.
 - To move from a generated key to your own passphrase, stop every worker and run `python scripts/rotate_master_passphrase.py`. Enter the new passphrase twice (the script does not prompt for the current one when the key is generated), then set `MINUSPOD_MASTER_PASSPHRASE` to the new value before starting MinusPod. Once every value is verified under the new passphrase, the script renames the key file to `.encryption_key.retired-<timestamp>` in the data directory. It is never deleted, and you still need it to open backups made before the rotation. The in-app rotation (`POST /api/v1/settings/providers/rotate-passphrase`) reports only that rotation must run offline. See [Restore and passphrase rotation](#restore-and-passphrase-rotation).
 
 ### Database backup sensitivity
@@ -416,7 +416,7 @@ MINUSPOD_MASTER_PASSPHRASE=your-passphrase \
 
 The restore command rejects an existing destination and stale `-wal` or `-shm` sidecars, verifies `PRAGMA integrity_check`, and publishes with mode `0600`.
 
-The script finds the passphrase automatically: `MINUSPOD_MASTER_PASSPHRASE` takes precedence; otherwise, it reads the generated key file in the data directory. Leave the variable off when this data directory made the backup.
+The script finds the passphrase automatically: `MINUSPOD_MASTER_PASSPHRASE` takes precedence; otherwise, it reads the generated key file in the data directory. Leave the variable unset when this data directory made the backup.
 
 A fresh install or another machine has its own generated key, which cannot open the backup. To restore there:
 
@@ -435,7 +435,7 @@ Rotate the provider-key passphrase offline:
 python scripts/rotate_master_passphrase.py
 ```
 
-The script refuses to run when an application worker is running, and it prompts for the current passphrase unless the install uses a generated key. It snapshots the database first, then re-encrypts and verifies every encrypted value with the new passphrase. Update `MINUSPOD_MASTER_PASSPHRASE` in the deployment before restarting all workers together.
+The script stops with an error when an application worker is running, and it prompts for the current passphrase unless the install uses a generated key. It snapshots the database first, then re-encrypts and verifies every encrypted value with the new passphrase. Update `MINUSPOD_MASTER_PASSPHRASE` in the deployment before restarting all workers together.
 
 ### Decrypting a backup
 

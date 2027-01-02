@@ -14,7 +14,7 @@ Import offers three scopes: global settings and feeds, global settings only, or 
 
 - Import merges selected values, preserves omitted values and destination-only feeds, and never deletes feeds.
 - Feed identity conflicts and invalid settings stop the import.
-- A subscribed feed's source URL is trimmed, and any space, other whitespace, or control character left inside it is percent-encoded (`f x.xml` becomes `f%20x.xml`). Everything else, including the host name and existing escapes, is kept as written. A URL that an older version stored with a space still imports.
+- A subscribed feed's source URL is trimmed, and any space, other whitespace, or control character left inside it is percent-encoded (`f x.xml` becomes `f%20x.xml`). Everything else, including the host name and existing escapes, is retained as written. A URL that an older version stored with a space still imports.
 - The preview becomes stale if a destination setting in the import or selected feed configuration changes, or another import completes. Create a new preview before applying.
 
 gPodder sync and Audiobookshelf sync are always disabled, and a warning is shown if the file had one enabled. If the imported gPodder server or username differs from the destination and the file contains no password, the saved gPodder password is removed with a warning. The same applies to the Audiobookshelf server and API key. Audiobookshelf's per-feed exclude switch is part of each feed's configuration.
