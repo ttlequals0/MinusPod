@@ -48,12 +48,12 @@ def test_unfollow_and_is_following(temp_db):
     db = temp_db
     pid = db.create_podcast('example-show', 'https://example.com/a.xml', 'Example', follow=False)
     profile = _second_profile(db)
-    assert not db.is_following(profile, pid)
+    assert not (db.get_profile_follow(profile, pid) is not None)
     db.follow_show(profile, pid)
-    assert db.is_following(profile, pid)
+    assert (db.get_profile_follow(profile, pid) is not None)
     assert db.unfollow_show(profile, pid) is True
     assert db.unfollow_show(profile, pid) is False
-    assert not db.is_following(profile, pid)
+    assert not (db.get_profile_follow(profile, pid) is not None)
 
 
 def test_set_route_changes_only_an_existing_follow(temp_db):
@@ -334,6 +334,11 @@ def test_a_follow_made_inside_a_caller_transaction_rolls_back_with_it(temp_db):
 
 # --- the show key lookup --------------------------------------------------------
 
+def _row_by_key(db, key):
+    """The preferred row of a show key, as the client path resolves it."""
+    return (db.get_podcast_rows_sharing_show_keys([key]).get(key.strip().lower()) or [None])[0]
+
+
 def test_lookup_prefers_a_stored_key_and_falls_back_to_the_derived_one(temp_db):
     from utils.source_guid import derived_guid
     db = temp_db
@@ -341,10 +346,10 @@ def test_lookup_prefers_a_stored_key_and_falls_back_to_the_derived_one(temp_db):
     db.create_podcast('declared-show', 'https://example.com/declared.xml', follow=False)
     db.update_podcast('declared-show', source_guid=declared.upper(), source_guid_status='declared')
     db.create_podcast('derived-show', 'https://example.com/derived.xml', follow=False)
-    assert db.get_podcast_row_by_show_key(declared)['slug'] == 'declared-show'
-    assert db.get_podcast_row_by_show_key(f' {declared.upper()} ')['slug'] == 'declared-show'
-    assert db.get_podcast_row_by_show_key(derived_guid('https://example.com/derived.xml'))['slug'] == 'derived-show'
-    assert db.get_podcast_row_by_show_key('99999999-2222-4333-8444-555555555555') is None
+    assert _row_by_key(db, declared)['slug'] == 'declared-show'
+    assert _row_by_key(db, f' {declared.upper()} ')['slug'] == 'declared-show'
+    assert _row_by_key(db, derived_guid('https://example.com/derived.xml'))['slug'] == 'derived-show'
+    assert _row_by_key(db, '99999999-2222-4333-8444-555555555555') is None
 
 
 def test_a_feed_with_a_stored_key_does_not_answer_to_its_derived_key(temp_db):
@@ -352,7 +357,7 @@ def test_a_feed_with_a_stored_key_does_not_answer_to_its_derived_key(temp_db):
     db = temp_db
     db.create_podcast('keyed-show', 'https://example.com/keyed.xml', follow=False)
     db.update_podcast('keyed-show', source_guid='11111111-2222-4333-8444-555555555555', source_guid_status='declared')
-    assert db.get_podcast_row_by_show_key(derived_guid('https://example.com/keyed.xml')) is None
+    assert _row_by_key(db, derived_guid('https://example.com/keyed.xml')) is None
 
 
 def test_the_oldest_feed_wins_a_shared_key_and_an_administrators_feed_beats_a_devices(temp_db):
@@ -365,12 +370,11 @@ def test_the_oldest_feed_wins_a_shared_key_and_an_administrators_feed_beats_a_de
     conn.execute("UPDATE podcasts SET created_at = '2026-02-01T00:00:00Z' WHERE slug = 'newer'")
     conn.commit()
     key = derived_guid('https://example.com/same.xml')
-    assert db.get_podcast_row_by_show_key(key)['slug'] == 'older'
+    assert _row_by_key(db, key)['slug'] == 'older'
     db.create_podcast('admin-added', 'https://example.com/same.xml', follow=False)
     conn.execute("UPDATE podcasts SET created_at = '2026-03-01T00:00:00Z' WHERE slug = 'admin-added'")
     conn.commit()
-    assert db.get_podcast_row_by_show_key(key)['slug'] == 'admin-added'
-    assert db.get_podcast_rows_by_show_keys([key])[key]['slug'] == 'admin-added'
+    assert _row_by_key(db, key)['slug'] == 'admin-added'
 
 
 def test_the_stored_key_lookup_uses_the_index(temp_db):

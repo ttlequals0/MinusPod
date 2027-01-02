@@ -19,6 +19,7 @@ from database.follows import ROUTE_DIRECT, ROUTE_MINUSPOD
 from database.podcasts import BUILTIN_FEED_SLUGS
 from rss_parser import RSSParser
 from utils.http import log_ssrf_failure, safe_url_for_log
+from utils.publisher_data import MAX_URL_LENGTH
 from utils.safe_http import DEVICE_ADDED_FEED, validate_feed_source_url
 from utils.source_guid import derived_guid, device_feed_identity, resolve_source_guid
 from utils.url import SSRFError, classify_ssrf, reject_url_whitespace
@@ -26,7 +27,6 @@ from utils.validation import is_valid_slug
 
 logger = logging.getLogger('podcast.client')
 
-MAX_URL_LENGTH = 2048
 FETCH_TIMEOUT_S = 15
 # Feeds fetched at once for one match request, the time one of them may take, and the time the whole request may take.
 MATCH_WORKERS = 8
@@ -51,8 +51,6 @@ CATEGORY_TEXT = {
     DAILY_LIMIT: 'The daily limit of new feeds is reached',
     INTERNAL: 'The feed could not be added; try again',
 }
-# Categories a client may retry without changing the request.
-RETRYABLE = frozenset({TIMEOUT, DAILY_LIMIT, INTERNAL})
 
 
 class FeedAddError(Exception):
@@ -150,7 +148,7 @@ def route_for_feed(db, podcast: dict, requested: str | None) -> tuple[str, bool]
     return ROUTE_MINUSPOD, False
 
 
-def create_feed(db, fetched: FetchedFeed, requested: str | None, profile_id: int) -> tuple[dict, str, bool]:
+def create_feed(db, fetched: FetchedFeed, requested: str | None) -> tuple[dict, str, bool]:
     """Create the fetched feed as a direct feed, or a standard auto-processed one when the device asked and may; (row, route, refused)."""
     processed = requested == ROUTE_MINUSPOD and client_bool_setting(db, 'deviceCanAddProcessedShow')
     # A feed a device adds is keyed by its own address, never by a guid or a redirect it claims.
@@ -164,7 +162,7 @@ def create_feed(db, fetched: FetchedFeed, requested: str | None, profile_id: int
         try:
             with db.transaction() as conn:
                 db.create_podcast(slug, fetched.url, fetched.title or None, conn=conn, follow=False,
-                                  added_by_profile_id=profile_id, device_added=True)
+                                  device_added=True)
                 db.update_podcast(slug, conn=conn, **updates)
             break
         except sqlite3.IntegrityError:

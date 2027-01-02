@@ -2,10 +2,10 @@
 import ipaddress
 from urllib.parse import urlsplit
 
+from utils.publisher_data import MAX_URL_LENGTH
 from utils.url import URL_INVALID, normalize_host, url_structure_problem
 from utils.validation import is_public_ip_for_lockout
 
-MAX_ADDRESS_LENGTH = 2048
 _PROBLEMS = {'credentials': 'must not contain credentials', 'query': 'must not contain a query or fragment',
              'no_host': 'must include a host'}
 
@@ -29,7 +29,7 @@ def normalize_address(value) -> tuple[str | None, str | None]:
     if not isinstance(value, str) or not value.strip():
         return None, 'must be a non-empty string'
     url = value.strip()
-    if len(url) > MAX_ADDRESS_LENGTH or any(ch.isspace() or ord(ch) < 32 for ch in url):
+    if len(url) > MAX_URL_LENGTH or any(ch.isspace() or ord(ch) < 32 for ch in url):
         return None, 'must be a URL without whitespace or control characters'
     parts, problem = url_structure_problem(url)
     if problem == URL_INVALID or parts.scheme.lower() not in ('http', 'https'):

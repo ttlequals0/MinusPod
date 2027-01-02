@@ -9,6 +9,7 @@ bootstrap('client_library_db_')
 
 import database.library as library_mod  # noqa: E402
 from database import Database  # noqa: E402
+from tests.client_helpers import new_feeds_used_today  # noqa: E402
 from utils.source_guid import derived_guid  # noqa: E402
 
 
@@ -31,7 +32,7 @@ def test_the_allowance_counts_up_to_the_limit_and_no_further(temp_db):
     profile = _profile(temp_db)
     days = [temp_db.reserve_new_feed(profile, 3) for _ in range(5)]
     assert days[:3] == [days[0]] * 3 and days[0] and days[3:] == [None, None]
-    assert temp_db.new_feeds_used_today(profile) == 3
+    assert new_feeds_used_today(temp_db, profile) == 3
 
 
 def test_a_released_count_can_be_taken_again_and_never_goes_below_zero(temp_db):
@@ -40,7 +41,7 @@ def test_a_released_count_can_be_taken_again_and_never_goes_below_zero(temp_db):
     assert temp_db.reserve_new_feed(profile, 1) is None
     temp_db.release_new_feed(profile, day)
     temp_db.release_new_feed(profile, day)
-    assert temp_db.new_feeds_used_today(profile) == 0
+    assert new_feeds_used_today(temp_db, profile) == 0
     assert temp_db.reserve_new_feed(profile, 1) == day
 
 
@@ -75,7 +76,7 @@ def test_concurrent_reservations_never_pass_the_limit(temp_db):
         t.start()
     for t in threads:
         t.join(30)
-    assert sum(1 for day in taken if day) == 3 and temp_db.new_feeds_used_today(profile) == 3
+    assert sum(1 for day in taken if day) == 3 and new_feeds_used_today(temp_db, profile) == 3
 
 
 def test_the_first_match_is_claimed_once_per_profile(temp_db):
@@ -98,7 +99,8 @@ def test_rows_by_key_read_a_stored_guid_first_then_the_derived_key_in_two_reads(
     temp_db.get_connection().execute("UPDATE podcasts SET created_at = '2001-01-01T00:00:00Z' WHERE slug = 'older'")
     temp_db.get_connection().commit()
     key = derived_guid('https://example.com/derived.xml')
-    found = temp_db.get_podcast_rows_by_show_keys(['11111111-1111-4111-8111-111111111111'.upper(), key, 'nope', ''])
+    found = {k: rows[0] for k, rows in temp_db.get_podcast_rows_sharing_show_keys(
+        ['11111111-1111-4111-8111-111111111111'.upper(), key, 'nope', '']).items()}
     assert found['11111111-1111-4111-8111-111111111111']['slug'] == 'stored'
     assert found[key]['slug'] == 'older' and set(found) == {'11111111-1111-4111-8111-111111111111', key}
 
@@ -178,14 +180,6 @@ def _import(db, monkeypatch, feed):
     preview = config_transfer.build_preview(db, document, 'feeds', [feed['slug']])
     monkeypatch.setattr(config_transfer, '_after_feed_commit', lambda *_args: [])
     config_transfer.apply_config(db, document, 'feeds', [feed['slug']], preview['previewToken'])
-
-
-def test_a_feed_stays_device_added_when_the_adding_profile_is_deleted(temp_db):
-    profile = _profile(temp_db)
-    temp_db.create_podcast('by-device', 'https://example.com/d.xml', follow=False, added_by_profile_id=profile, device_added=True)
-    temp_db.delete_profile(profile)
-    row = temp_db.get_podcast_row('by-device')
-    assert row['device_added'] == 1 and row['added_by_profile_id'] == profile
 
 
 def test_the_marker_round_trips_through_an_export_and_an_import(temp_db, monkeypatch):

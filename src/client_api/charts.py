@@ -55,10 +55,6 @@ def _get_json(url: str, headers: dict):
         raise DirectorySearchError(FAILED_MESSAGE, 502) from None
 
 
-def _label(node) -> str:
-    return node.get('label', '') if isinstance(node, dict) else ''
-
-
 def _itunes_chart(category: str | None, country: str) -> list[dict]:
     if category and not category.isdecimal():
         raise InvalidCategory(category)

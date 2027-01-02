@@ -11,13 +11,13 @@ from listening_position import to_cut
 from utils.cursor import encode_cursor
 from utils.episode_paths import media_version
 from utils.podcasting_fields import item_persons
+from utils.publisher_data import MAX_URL_LENGTH
 from utils.time import parse_applied_cuts
 from utils.transcript_position import first_match_seconds
 
 # Episodes with a person tag that one request reads, newest first.
 PERSON_SCAN_LIMIT = 500
 MAX_NAME_LENGTH = 200
-MAX_HREF_LENGTH = 2048
 MAX_QUERY_LENGTH = 200
 # Transcript hits whose stored transcript one request reads to find the position.
 TRANSCRIPT_HIT_LIMIT = 25
@@ -36,7 +36,7 @@ def get_person_episodes():
     href = request.args.get('href', '').strip() or None
     if name is None and href is None:
         return client_error('name or href is required', 400)
-    if (name and len(name) > MAX_NAME_LENGTH) or (href and len(href) > MAX_HREF_LENGTH):
+    if (name and len(name) > MAX_NAME_LENGTH) or (href and len(href) > MAX_URL_LENGTH):
         return client_error('name or href is too long', 400)
     limit = _page_limit(request.args)
     if limit is None:

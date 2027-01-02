@@ -10,7 +10,7 @@ import pytest
 from werkzeug.security import generate_password_hash
 
 from tests.app_bootstrap import bootstrap
-from tests.client_helpers import issue_device
+from tests.client_helpers import issue_device, new_feeds_used_today
 from tests.integration.openapi_conformance import assert_response_conforms
 
 bootstrap('client_library_', secret_key='client-library-secret', passphrase='client-library-passphrase')
@@ -274,7 +274,7 @@ def test_following_a_new_feed_fetches_it_once_and_adds_it_as_direct_with_the_ser
     row = db.get_podcast_row('new-show')
     assert row['direct_enabled'] == 1 and row['source_guid_status'] == 'derived'
     assert [f['podcast_id'] for f in db.list_profile_follows(db.first_profile_id())] == [row['id']]
-    assert db.new_feeds_used_today(db.first_profile_id()) == 1
+    assert new_feeds_used_today(db, db.first_profile_id()) == 1
 
 
 def test_a_client_computed_key_equals_the_servers_for_a_declared_guid_and_for_none(client, db, device, web):
@@ -294,11 +294,11 @@ def test_two_addresses_of_one_show_linked_by_a_redirect_end_as_one_feed(client, 
     web.feeds[two] = feed_xml('Show', guid=guid)
     web.permanent[two] = one
     a = put_show(client, guid, device(), feedUrl=one).get_json()
-    assert db.new_feeds_used_today(db.first_profile_id()) == 1
+    assert new_feeds_used_today(db, db.first_profile_id()) == 1
     b = put_show(client, '99999999-9999-4999-8999-999999999999', device(), feedUrl=two).get_json()
     assert a['slug'] == b['slug'] and b['showKey'] == derived_guid(one)
     assert db.get_connection().execute('SELECT COUNT(*) FROM podcasts').fetchone()[0] == 1
-    assert db.new_feeds_used_today(db.first_profile_id()) == 1
+    assert new_feeds_used_today(db, db.first_profile_id()) == 1
 
 
 def test_a_device_added_feed_keeps_the_key_of_its_own_address_whatever_it_redirects_to(client, db, device, web):
@@ -438,14 +438,14 @@ def test_a_show_the_server_has_never_counts_against_the_allowance(client, db, de
     for n in range(3):
         seed_feed(db, f'have-{n}', guid=f'30303030-3030-4303-8303-30303030300{n}')
         assert put_show(client, f'30303030-3030-4303-8303-30303030300{n}', device()).status_code == 200
-    assert db.new_feeds_used_today(db.first_profile_id()) == 0
+    assert new_feeds_used_today(db, db.first_profile_id()) == 0
 
 
 def test_a_failed_fetch_gives_the_count_back(client, db, device, web):
     url = 'https://example.com/unreachable.xml'
     response = put_show(client, derived_guid(url), device(), feedUrl=url)
     assert response.status_code == 404 and response.get_json()['code'] == 'unknown_show'
-    assert db.new_feeds_used_today(db.first_profile_id()) == 0
+    assert new_feeds_used_today(db, db.first_profile_id()) == 0
 
 
 def test_concurrent_follows_of_new_feeds_never_pass_the_allowance(db, device, web):
@@ -469,7 +469,7 @@ def test_concurrent_follows_of_new_feeds_never_pass_the_allowance(db, device, we
         t.join(30)
     assert sorted(statuses) == [200] * 3 + [429] * 5
     assert db.get_connection().execute('SELECT COUNT(*) FROM podcasts').fetchone()[0] == 3
-    assert db.new_feeds_used_today(db.first_profile_id()) == 3
+    assert new_feeds_used_today(db, db.first_profile_id()) == 3
 
 
 # --- fetch safety --------------------------------------------------------------------
@@ -484,7 +484,7 @@ def test_an_internal_or_odd_address_is_refused_without_a_fetch(client, db, devic
     response = put_show(client, '21212121-2121-4212-8212-212121212121', device(), feedUrl=url)
     assert response.status_code == 400
     assert fetched == [] and db.get_connection().execute('SELECT COUNT(*) FROM podcasts').fetchone()[0] == 0
-    assert db.new_feeds_used_today(db.first_profile_id()) == 0
+    assert new_feeds_used_today(db, db.first_profile_id()) == 0
     text = response.get_data(as_text=True)
     assert '127.0.0.1' not in text and '169.254' not in text and '10.0.0.5' not in text and '192.168' not in text
 
@@ -596,13 +596,13 @@ def test_the_first_match_is_exempt_from_the_allowance_and_the_next_one_counts(cl
     first = client.post(f'{BASE}/library/match', headers=device(),
                         json={'shows': [{'feedUrl': u} for u in urls[:3]]}).get_json()['results']
     assert [r['result'] for r in first] == ['added_direct'] * 3
-    assert db.new_feeds_used_today(db.first_profile_id()) == 0
+    assert new_feeds_used_today(db, db.first_profile_id()) == 0
     later = client.post(f'{BASE}/library/match', headers=device(),
                         json={'shows': [{'feedUrl': u} for u in urls[3:]]}).get_json()['results']
     assert [r['result'] for r in later] == ['added_direct', 'failed']
     assert later[1]['error'] == 'daily_limit'
     assert urls[4] not in web.fetched
-    assert db.new_feeds_used_today(db.first_profile_id()) == 1
+    assert new_feeds_used_today(db, db.first_profile_id()) == 1
 
 
 def test_a_match_of_500_unreachable_hosts_finishes_within_the_ceiling(client, db, device, web, monkeypatch):
@@ -1087,12 +1087,12 @@ def test_two_profiles_following_the_same_real_address_share_one_feed(client, db,
     assert a['slug'] == b['slug'] == c['slug'] and db.get_connection().execute('SELECT COUNT(*) FROM podcasts').fetchone()[0] == 1
 
 
-def test_a_device_added_feed_records_its_creator_and_an_administrators_does_not(client, db, device, web):
+def test_a_device_added_feed_is_marked_and_an_administrators_is_not(client, db, device, web):
     web.feeds[REAL] = feed_xml('Real Show', guid=GUID)
     slug = put_show(client, GUID, device(), feedUrl=REAL).get_json()['slug']
     seed_feed(db, 'by-admin')
     row = db.get_podcast_row(slug)
-    assert row['added_by_profile_id'] == db.first_profile_id() and row['device_added'] == 1
+    assert row['device_added'] == 1
     assert db.get_podcast_row('by-admin')['device_added'] == 0
 
 

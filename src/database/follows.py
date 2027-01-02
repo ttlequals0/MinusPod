@@ -45,11 +45,6 @@ class FollowMixin:
         conn.commit()
         return cursor.rowcount > 0
 
-    def is_following(self, profile_id: int, podcast_id: int) -> bool:
-        return self.get_connection().execute(
-            "SELECT 1 FROM profile_follows WHERE profile_id = ? AND podcast_id = ?",
-            (profile_id, podcast_id)).fetchone() is not None
-
     def get_profile_follow(self, profile_id: int, podcast_id: int) -> dict | None:
         """The profile's follow of a show: podcast_id, route, created_at; None when it does not follow."""
         row = self.get_connection().execute(

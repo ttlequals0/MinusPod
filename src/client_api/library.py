@@ -145,7 +145,7 @@ def _add_feed(db, profile_id: int, url: str, requested: str | None):
         with _create_lock:
             existing = bind_after_fetch(db, fetched)
             if existing is None:
-                return create_feed(db, fetched, requested, profile_id)
+                return create_feed(db, fetched, requested)
     except FeedAddError as exc:
         db.release_new_feed(profile_id, day)
         return _fetch_error_response(exc)
@@ -322,7 +322,7 @@ def _settle(db, profile_id: int, podcast: dict | None, outcome) -> tuple[dict, s
     with _create_lock:
         podcast = bind_after_fetch(db, outcome)
         if podcast is None:
-            podcast, route, refused = create_feed(db, outcome, None, profile_id)
+            podcast, route, refused = create_feed(db, outcome, None)
             db.follow_show(profile_id, podcast['id'], route)
             _announce(db, profile_id, podcast)
             return podcast, route, refused, True

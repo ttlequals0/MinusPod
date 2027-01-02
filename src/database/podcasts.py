@@ -531,14 +531,13 @@ class PodcastMixin:
     def create_podcast(self, slug: str, source_url: str, title: str = None,
                         feed_type: str = 'subscribed', conn=None,
                         backfill_pending: bool = False, follow: bool = True,
-                        added_by_profile_id: int | None = None, device_added: bool = False) -> int:
+                        device_added: bool = False) -> int:
         """Create a new podcast. Returns podcast ID.
 
         New feeds get own_episode_guids=1 (#598). feed_type is immutable after
         creation (not in update_podcast's whitelist). backfill_pending marks a feed added through the add flow.
         follow=False skips the first profile's follow, for a feed a client adds and follows itself.
-        device_added marks a feed added through the client API, which keeps the strict fetch tier until an administrator edits its address;
-        added_by_profile_id records which profile, for information only.
+        device_added marks a feed added through the client API, which keeps the strict fetch tier until an administrator edits its address.
         """
         own_conn = conn is None
         if own_conn:
@@ -546,9 +545,9 @@ class PodcastMixin:
         cursor = conn.execute(
             """INSERT INTO podcasts
                (slug, source_url, title, own_episode_guids, feed_type,
-                skip_second_pass, differential_fetch_mode, backfill_pending, added_by_profile_id, device_added)
-               VALUES (?, ?, ?, 1, ?, NULL, NULL, ?, ?, ?)""",
-            (slug, source_url, title, feed_type, int(backfill_pending), added_by_profile_id, int(device_added))
+                skip_second_pass, differential_fetch_mode, backfill_pending, device_added)
+               VALUES (?, ?, ?, 1, ?, NULL, NULL, ?, ?)""",
+            (slug, source_url, title, feed_type, int(backfill_pending), int(device_added))
         )
         if follow:
             self.follow_new_feed(cursor.lastrowid, conn=conn)

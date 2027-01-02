@@ -790,9 +790,6 @@ class SchemaMixin(DeferredUpgradeMixin):
             conn, 'profiles', 'requests_reset_at', 'TEXT', self._get_table_columns(conn, 'profiles'))
         self._add_column_if_missing(
             conn, 'profiles', 'first_match_at', 'TEXT', self._get_table_columns(conn, 'profiles'))
-        # The profile that added a feed through the client API; NULL for the administrator paths. No foreign key, so a deleted profile's feed stays marked.
-        self._add_column_if_missing(
-            conn, 'podcasts', 'added_by_profile_id', 'INTEGER', self._get_table_columns(conn, 'podcasts'))
         # Every feed that exists now was added by the administrator (no client path existed), so 0 is right for old rows.
         self._add_column_if_missing(
             conn, 'podcasts', 'device_added', 'INTEGER NOT NULL DEFAULT 0', self._get_table_columns(conn, 'podcasts'))

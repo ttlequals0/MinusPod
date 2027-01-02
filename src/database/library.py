@@ -32,12 +32,6 @@ class LibraryMixin:
                 "UPDATE client_feed_additions SET added = MAX(added - 1, 0) WHERE profile_id = ? AND day = ?",
                 (profile_id, day))
 
-    def new_feeds_used_today(self, profile_id: int) -> int:
-        row = self.get_connection().execute(
-            "SELECT added FROM client_feed_additions WHERE profile_id = ? AND day = ?",
-            (profile_id, local_day(instance_zone(self)))).fetchone()
-        return row['added'] if row else 0
-
     def claim_first_match(self, profile_id: int) -> bool:
         """True once per profile: the caller holds the profile's first match, which the daily allowance does not count."""
         with self.transaction(immediate=True) as conn:
@@ -66,10 +60,6 @@ class LibraryMixin:
                 "ORDER BY created_at, id", chunk)
             found.update({r['source_url']: dict(r) for r in rows})
         return found
-
-    def get_podcast_rows_by_show_keys(self, keys) -> dict[str, dict]:
-        """{show key: preferred podcast row} in two reads however many keys: a stored guid first, else the key derived from the address."""
-        return {key: rows[0] for key, rows in self.get_podcast_rows_sharing_show_keys(keys).items()}
 
     def get_podcast_rows_sharing_show_keys(self, keys, *, unkeyed_rows=None) -> dict[str, list[dict]]:
         """{show key: every podcast row with that key, preferred first}; an administrator-added feed, then the oldest.

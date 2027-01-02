@@ -2,7 +2,6 @@
 from database.queue import _ORDERED_BY
 from database.stats import _PROCESSED_EPISODE_EXISTS_SQL
 from database.stream_runs import _decode
-from utils.source_guid import derived_guid
 from utils.sql import chunked
 
 # (podcast_id, episode_id) pairs per statement: two variables each.
@@ -69,27 +68,6 @@ class PlaybackMixin:
             "FROM listening_up_next u JOIN episodes e ON e.podcast_id = u.podcast_id AND e.episode_id = u.episode_id "
             "WHERE u.profile_id = ? ORDER BY u.position", (profile_id,))
         return [dict(r) for r in rows]
-
-    def get_podcast_row_by_source_guid(self, guid: str) -> dict | None:
-        """The preferred podcast row whose source guid is `guid`, ignoring case: an administrator-added feed, then the oldest."""
-        row = self.get_connection().execute(
-            f"SELECT * FROM podcasts WHERE lower(source_guid) = ? ORDER BY {PREFERRED_FEED_ORDER} LIMIT 1", (guid.lower(),)).fetchone()  # noqa: S608
-        return dict(row) if row else None
-
-    def get_podcast_row_by_show_key(self, key: str, *, unkeyed_rows=None) -> dict | None:
-        """The podcast row whose show key is `key`: a stored guid first, else the key derived from the feed address.
-
-        An administrator-added feed, then the oldest, wins a collision; a feed with a stored guid never answers to a derived key.
-        unkeyed_rows: a reader of the rows without a stored guid, so a caller resolving many keys shares one read."""
-        wanted = key.strip().lower()
-        declared = self.get_podcast_row_by_source_guid(wanted)
-        if declared is not None:
-            return declared
-        for row in (unkeyed_rows or self.get_podcast_rows_without_source_guid)():
-            shown = derived_guid(row.get('source_url'))
-            if shown and shown.lower() == wanted:
-                return row
-        return None
 
     def get_podcast_rows_without_source_guid(self) -> list[dict]:
         """Podcast rows that declare no guid, preferred first: the shows whose key is derived from the feed address."""
