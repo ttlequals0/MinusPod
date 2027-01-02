@@ -9,6 +9,7 @@ from api import get_database, json_response
 from client_api import client
 from client_api.auth import client_error
 from client_api.limits import library_limit, status_limit
+from api.episodes.media import send_original
 from client_api.playback import client_episodes
 
 DEFAULT_PAGE = 50
@@ -73,3 +74,15 @@ def get_playback(slug, episode_id):
     [result] = client_episodes(db, [episode], profile_id=g.client_profile['id'], device=g.client_device,
                                podcasts={podcast['id']: podcast})
     return json_response(result)
+
+
+@client.route('/feeds/<slug>/episodes/<episode_id>/original.mp3', methods=['GET'])
+def get_original_audio(slug, episode_id):
+    db = get_database()
+    if db.get_podcast_row(slug) is None:
+        return _unknown_show()
+    episode = db.get_episode(slug, episode_id)
+    if episode is None:
+        return client_error('Episode not found', 404, 'unknown_episode')
+    return send_original(slug, episode_id, episode,
+                         fail=lambda message: client_error(message, 404, 'original_not_retained'))

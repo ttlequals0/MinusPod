@@ -143,20 +143,23 @@ def _audio_response(path, download_name=None):
     return response
 
 
+def send_original(slug, episode_id, episode, fail=None):
+    """The retained pre-cut audio with range support; fail(message) builds the 404 when it is not retained."""
+    path, err = _resolve_original_audio(get_database(), get_storage(), slug, episode_id,
+                                        self_heal=True, episode=episode, fail=fail)
+    if err is not None:
+        return err
+    name = _download_name(episode.get('title'), episode_id, 'original') if _wants_download() else None
+    return _audio_response(path, name)
+
+
 @api.route('/feeds/<slug>/episodes/<episode_id>/original.mp3', methods=['GET'])
 @log_request
 def serve_original_audio(slug, episode_id):
     """Serve the retained pre-cut audio for ad-editor Review mode.
     404 when no original is retained (setting off, episode processed before the feature, or retention expired)."""
     # Blueprint url_value_preprocessor validated `slug` and `episode_id`.
-    db = get_database()
-    episode = db.get_episode(slug, episode_id)
-    path, err = _resolve_original_audio(db, get_storage(), slug, episode_id,
-                                        self_heal=True, episode=episode)
-    if err is not None:
-        return err
-    name = _download_name(episode.get('title'), episode_id, 'original') if _wants_download() else None
-    return _audio_response(path, name)
+    return send_original(slug, episode_id, get_database().get_episode(slug, episode_id))
 
 
 @api.route('/feeds/<slug>/episodes/<episode_id>/processed.mp3', methods=['GET'])

@@ -926,6 +926,7 @@ Client routes:
 - `GET /api/v1/client/listening/up-next` - The Up next list of the profile.
 - `GET /api/v1/client/feeds/{slug}/episodes` - The episodes of one show, latest first, in pages of `limit` (default 50, at most 200) with an opaque `cursor`. Each row has its `playback` object and this profile's `progress`. Limited to 60 per minute per device, shared with the other library routes.
 - `GET /api/v1/client/feeds/{slug}/episodes/{episode_id}/playback` - The playback answer for one episode: its `state`, the feed route URLs, `mediaVersion`, and `pollAfter`. Limited to 60 per minute per device, shared with the other status routes.
+- `GET /api/v1/client/feeds/{slug}/episodes/{episode_id}/original.mp3` - The original audio that the server retains, with range requests and a device token. 404 with `original_not_retained` when it is not retained. `originalUrl` in the playback object is this URL.
 - `POST /api/v1/client/episodes/prepare` - Queue episodes, given as `episodes` (up to 50 keys) or as `showKey` with `latest`. Returns 202 with each episode's playback object and `requestsRemainingToday`. An episode that is already ready, queued, or running is returned and not counted. A request that would pass the profile's daily limit queues nothing and returns 429 with `code` `daily_request_limit` and `resetAt`. Limited to 60 per minute per device, shared with the other status routes.
 - `GET /api/v1/client/capabilities` - The server version, the contract version, the server identity, the enabled features, and the limits.
 

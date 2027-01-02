@@ -18220,6 +18220,34 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/ClientRateLimited' }
 
+  /client/feeds/{slug}/episodes/{episode_id}/original.mp3:
+    get:
+      tags: [Client]
+      operationId: clientOriginalAudio
+      summary: The original audio that the server retains
+      description: Supports range requests. The same handler as the admin route.
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/slug' }
+        - { $ref: '#/components/parameters/episode_id' }
+      responses:
+        '200':
+          description: The audio.
+          content:
+            audio/mpeg:
+              schema: { type: string, format: binary }
+        '206':
+          description: A range of the audio.
+          content:
+            audio/mpeg:
+              schema: { type: string, format: binary }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '404':
+          description: The original is not retained (code original_not_retained), or the feed or episode is unknown (unknown_show, unknown_episode).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientError' }
+
   /client/episodes/prepare:
     post:
       tags: [Client]

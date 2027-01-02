@@ -150,7 +150,7 @@ def test_translation_of_every_route_shape(remote, local):
     '/' + '0' * 16, f'/episodes/{"0" * 16}/{EP}.mp3',
     f'/{h("recents")}', '/episodes/recents/' + EP + '.mp3', '/api/v1/feeds/recents/artwork', '/recents/other',
     '/api/v1/feeds', '/api/v1/auth/login', '/api/v1/client/ping', '/api/v1/client/me',
-    '/api/v1/client/pair/claim', '/ui/', '/health', '/favicon.ico', '/', f'/{h(SLUG)}/',
+    '/api/v1/client/pair/claim', f'/api/v1/client/feeds/{SLUG}/episodes/{EP}/original.mp3', '/ui/', '/health', '/favicon.ico', '/', f'/{h(SLUG)}/',
     f'/{h(SLUG)}/../health', f'/episodes/{h(SLUG)}/{EP}.mp3%0a', 'no-leading-slash', f'/{h(SLUG)}\x00',
 ])
 def test_remote_namespace_serves_hashes_only(remote):

@@ -543,23 +543,25 @@ def error_response(message, status=400, details=None):
     return json_response(data, status)
 
 
-def _resolve_original_audio(db, storage, slug, episode_id, self_heal=False, episode=None):
+def _resolve_original_audio(db, storage, slug, episode_id, self_heal=False, episode=None, fail=None):
     """Resolve an episode's retained original audio path.
 
     Returns ``(audio_path, None)`` or ``(None, error_response)`` when the episode is
     unknown, has no retained original, or the file is missing. With ``self_heal=True``
     a missing file also clears the stale ``original_file`` column; cue-template routes
     leave it off so a transiently unreadable file cannot permanently NULL the column.
+    ``fail(message)`` builds the 404 response in place of ``error_response``.
     """
+    fail = fail or (lambda message: error_response(message, 404))
     if episode is None:
         episode = db.get_episode(slug, episode_id)
     if not episode or not episode.get('original_file'):
-        return None, error_response('Original audio not retained for this episode', 404)
+        return None, fail('Original audio not retained for this episode')
     audio_path = storage.get_original_path(slug, episode_id)
     if not audio_path.exists():
         if self_heal:
             db.upsert_episode(slug, episode_id, original_file=None)
-        return None, error_response('Original audio file missing', 404)
+        return None, fail('Original audio file missing')
     return audio_path, None
 
 

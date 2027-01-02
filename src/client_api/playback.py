@@ -52,9 +52,9 @@ def device_feed_key(db, device: dict | None) -> str | None:
     return db.device_feed_key(device['id'])
 
 
-def original_url(episode: dict, slug: str) -> str | None:
-    """The client route for the server's retained original; None until that route exists."""
-    return None
+def original_url(base: str, slug: str, episode_id: str) -> str:
+    """The absolute URL of the client route for the server's retained original."""
+    return f'{base}/api/v1/client/feeds/{slug}/episodes/{episode_id}/original.mp3'
 
 
 def show_key(podcast: dict) -> str | None:
@@ -243,7 +243,7 @@ def compute_playback(db, episodes: list[dict], *, profile_id: int, device: dict 
             preview=_has_preview(storage, where[0], episode, runs.get((episode['podcast_id'], where[1]))))
         playback = {**fields, **_audio_fields(fields['state'], episode, podcast, base, flags.get(episode['id'], (False, False)), key)}
         playback['publisherAudioUrl'] = episode.get('original_url') or None
-        playback['originalUrl'] = original_url(episode, where[0]) if episode.get('original_file') else None
+        playback['originalUrl'] = original_url(base, *where) if episode.get('original_file') else None
         playback['pollAfter'] = _poll_after(
             fields['state'], playback.get('waitUntil'), now, (episode['podcast_id'], episode['episode_id']) in requested)
         out.append(playback)
