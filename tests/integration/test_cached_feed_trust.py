@@ -1219,3 +1219,138 @@ def test_a_3_0_development_cache_with_its_marker_inside_the_channel_is_treated_a
         response = client.get(f'/{SLUG}?key={GLOBAL_KEY}')
     assert response.status_code == 200 and extract_cached_base_url(routes_mod.storage.get_rss(SLUG)) == BASE
     refresh.assert_not_called()
+
+
+# --- the document's render mode is its own: the feed's current mode never decides how it is served ------------
+
+PUBLISHER_SERVER_SHAPED = f'{BASE}/episodes/{SLUG}/{EP}.mp3'
+ENCLOSURES = re.compile(r'<enclosure url="([^"]+)"')
+
+
+def _set_mode(db, mode):
+    db.update_podcast(SLUG, **PROCESSING_MODE_COLUMN_UPDATES[mode])
+    feeds_mod.invalidate_feed_cache()
+
+
+def _serve_under_hold(db, keys):
+    _hold(db)
+    served = {}
+    with app.test_client() as client, patch('main_app.feeds.refresh_rss_feed') as refresh:
+        for kind, key in keys.items():
+            response = client.get(f'/{SLUG}?key={key}')
+            assert response.status_code == 200, (kind, response.status_code)
+            served[kind] = response.get_data(as_text=True)
+    refresh.assert_not_called()
+    return served
+
+
+def test_the_marker_records_the_render_mode_in_one_exact_form(db):
+    from rss_parser import extract_cached_direct, render_marker
+    standard = _render(db, _rss('https://cdn.example.com/a.mp3'))
+    direct = _render(db, _rss('https://cdn.example.com/a.mp3'), mode='direct')
+    assert ' mode=' not in re.search(r'<!-- minuspod-rss-render:[^>]*-->', standard).group(0)
+    assert re.search(r'<!-- minuspod-rss-render: base=\S+ key=\w+ mode=direct -->', direct)
+    assert (extract_cached_direct(standard), extract_cached_direct(direct)) == (False, True)
+    assert extract_cached_base_url(direct) == BASE
+    marker = render_marker(BASE, None, True)
+    prologue = f'<?xml version="1.0"?>\n<!-- minuspod-rss-render-version:{RSS_RENDER_VERSION} -->\n'
+    for bad in (marker.replace('mode=direct', 'mode=Direct'), marker.replace('mode=direct', 'mode=standard'),
+                marker.replace('mode=direct', 'mode=direct mode=direct'), marker.replace(' mode=direct', 'mode=direct'),
+                marker.replace(' key=none mode=direct', ' mode=direct key=none'), marker.replace('mode=direct', 'mode=')):
+        assert extract_cached_base_url(prologue + bad + '\n<rss/>') is None, bad
+        assert extract_cached_direct(prologue + bad + '\n<rss/>') is False, bad
+
+
+def test_standard_to_direct_under_a_hold_serves_the_keyed_enclosures_for_every_key_kind(db):
+    from rss_parser import extract_cached_feed_key_id, feed_key_id
+    _render(db, _rss('https://cdn.example.com/a.mp3'))
+    _set_mode(db, 'direct')
+    keys = _keys(db)
+    for kind, body in _serve_under_hold(db, keys).items():
+        enclosures = ENCLOSURES.findall(body)
+        assert enclosures and all(u.startswith(f'{BASE}/episodes/{SLUG}/') and u.endswith(f'?key={keys[kind]}')
+                                  for u in enclosures), kind
+    stored = routes_mod.storage.get_rss(SLUG)
+    assert extract_cached_feed_key_id(stored) == feed_key_id(GLOBAL_KEY)
+    assert all(u.endswith(f'?key={GLOBAL_KEY}') for u in ENCLOSURES.findall(stored))
+
+
+def test_a_key_rotation_re_keys_the_enclosures_of_a_document_the_feed_has_left(db):
+    _render(db, _rss('https://cdn.example.com/a.mp3'))
+    _set_mode(db, 'direct')
+    new_key = 'd' * 64
+    db.set_setting('feed_auth_key', new_key, is_default=False)
+    body = _serve_under_hold(db, {'global': new_key})['global']
+    assert GLOBAL_KEY not in body
+    assert all(u.endswith(f'?key={new_key}') for u in ENCLOSURES.findall(body))
+    assert all(u.endswith(f'?key={new_key}') for u in ENCLOSURES.findall(routes_mod.storage.get_rss(SLUG)))
+
+
+def test_direct_to_standard_under_a_hold_leaves_publisher_enclosures_untouched_and_unkeyed(db):
+    _render(db, _rss(PUBLISHER_SERVER_SHAPED), mode='direct')
+    _set_mode(db, 'standard')
+    for kind, body in _serve_under_hold(db, _keys(db)).items():
+        assert ENCLOSURES.findall(body) == [PUBLISHER_SERVER_SHAPED], kind
+
+
+def test_a_document_rendered_in_another_mode_asks_for_a_re_render_once_a_refresh_is_possible(db):
+    _render(db, _rss('https://cdn.example.com/a.mp3'))
+    _set_mode(db, 'direct')
+    db.update_podcast(SLUG, last_refresh_attempt_at=(utc_now() - timedelta(hours=1)).strftime('%Y-%m-%dT%H:%M:%SZ'))
+    with app.test_client() as client, patch('main_app.feeds.refresh_rss_feed') as refresh:
+        assert client.get(f'/{SLUG}?key={GLOBAL_KEY}').status_code == 200
+    assert refresh.call_count == 1 and refresh.call_args.kwargs['force'] is True
+
+
+@pytest.mark.parametrize('before,after', [('standard', 'direct'), ('direct', 'standard')])
+def test_after_a_successful_refresh_the_document_is_in_the_new_mode(db, before, after):
+    from rss_parser import extract_cached_direct
+    body = _rss(PUBLISHER_SERVER_SHAPED)
+    _render(db, body, mode=before)
+    _set_mode(db, after)
+    with patch.object(feeds_mod.rss_parser, 'fetch_feed_conditional', return_value=(body, None, None)), \
+            patch.object(feeds_mod.storage, 'download_artwork'):
+        assert feeds_mod.refresh_rss_feed(SLUG, f'https://example.com/{SLUG}.xml', force=True).success
+    assert extract_cached_direct(routes_mod.storage.get_rss(SLUG)) is (after == 'direct')
+    for kind, key in _keys(db).items():
+        with app.test_client() as client, patch('main_app.feeds.refresh_rss_feed') as refresh:
+            text = client.get(f'/{SLUG}?key={key}').get_data(as_text=True)
+        refresh.assert_not_called()
+        enclosures = ENCLOSURES.findall(text)
+        if after == 'direct':
+            assert enclosures == [PUBLISHER_SERVER_SHAPED], kind
+        else:
+            assert enclosures and all(u.endswith(f'?key={key}') for u in enclosures), kind
+
+
+def test_a_direct_render_from_before_the_mode_field_is_never_keyed_and_is_sent_to_a_re_render(db):
+    """Its marker has no mode and its version is old: _at_current_key_state refuses it (untrusted, served 503) while the feed is direct."""
+    cached = _render(db, _rss(PUBLISHER_SERVER_SHAPED), mode='direct')
+    old = cached.replace(' mode=direct', '').replace(
+        f'minuspod-rss-render-version:{RSS_RENDER_VERSION}', f'minuspod-rss-render-version:{RSS_RENDER_VERSION - 1}')
+    assert old != cached
+    routes_mod.storage.save_rss(SLUG, old)
+    feeds_mod.invalidate_feed_cache()
+    sub = db.create_feed_subscriber_key(SLUG, 'Phone')['token']
+    with app.test_client() as client, patch('main_app.feeds.refresh_rss_feed') as refresh:
+        responses = [client.get(f'/{SLUG}?key={key}') for key in (GLOBAL_KEY, sub)]
+    assert [r.status_code for r in responses] == [503, 503]
+    assert refresh.call_count >= 1
+    assert routes_mod.storage.get_rss(SLUG) == old
+
+
+def test_the_background_stamper_marks_an_unmarked_cache_as_standard_and_leaves_a_direct_marker_alone(db):
+    import feed_key_state
+    direct = _render(db, _rss('https://cdn.example.com/a.mp3'), mode='direct')
+    assert feed_key_state.stamp_legacy_feed(SLUG, direct, BASE) is None
+    legacy = _legacy(_legacy_enclosure(SLUG))
+    stamped = feed_key_state.stamp_legacy_feed(SLUG, legacy, BASE, direct=False)
+    assert extract_cached_base_url(stamped) == BASE and ' mode=' not in stamped.split('<rss>')[0]
+    conn = db.get_connection()
+    conn.execute("DELETE FROM schema_migrations WHERE name = ?", (feed_key_state.STAMP_GATE,))
+    conn.commit()
+    _set_mode(db, 'direct')
+    routes_mod.storage.save_rss(SLUG, legacy)
+    feed_key_state.stamp_cached_feeds(db, routes_mod.storage)
+    assert ' mode=' not in routes_mod.storage.get_rss(SLUG).split('<rss>')[0]
+    assert extract_cached_base_url(routes_mod.storage.get_rss(SLUG)) == BASE

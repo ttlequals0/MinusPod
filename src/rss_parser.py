@@ -309,7 +309,7 @@ def _best_upstream_transcript_tag(tags):
     return best
 
 
-RSS_RENDER_VERSION = 10
+RSS_RENDER_VERSION = 11
 
 _EPISODE_TYPES = frozenset({'full', 'bonus', 'trailer'})
 
@@ -373,7 +373,7 @@ _RENDER_VERSION_RE = re.compile(r'<!-- minuspod-rss-render-version:(\d+) -->')
 _LEGACY_PROLOGUE = r'\A<\?xml[^>]*\?>\s*<!-- minuspod-rss-render-version:\d+ -->\s*'
 _LEGACY_PROLOGUE_RE = re.compile(_LEGACY_PROLOGUE)
 _PROLOGUE_RE = re.compile(
-    _LEGACY_PROLOGUE + r'(?P<marker><!-- minuspod-rss-render: base=(?P<base>\S+) key=(?P<key>none|[0-9a-f]{16}) -->)\s*')
+    _LEGACY_PROLOGUE + r'(?P<marker><!-- minuspod-rss-render: base=(?P<base>\S+) key=(?P<key>none|[0-9a-f]{16})(?P<mode> mode=direct)? -->)\s*')
 
 
 # The salt is fixed on purpose: every worker and every restart must compute the same fingerprint.
@@ -391,10 +391,10 @@ def feed_key_id(key: str | None) -> str:
     return _key_fingerprint(key) if key else 'none'
 
 
-def render_marker(base_url: str, feed_auth_key: str | None) -> str:
-    """The comment stating the base address and key state a feed was rendered with; the only thing read back for them."""
+def render_marker(base_url: str, feed_auth_key: str | None, direct: bool = False) -> str:
+    """The comment stating the base address, key state and mode a feed was rendered with; the only thing read back for them."""
     base = quote(base_url.rstrip('/'), safe=':/').replace('-', '%2D')
-    return f'<!-- minuspod-rss-render: base={base} key={feed_key_id(feed_auth_key)} -->'
+    return f'<!-- minuspod-rss-render: base={base} key={feed_key_id(feed_auth_key)}{" mode=direct" if direct else ""} -->'
 
 
 def extract_cached_base_url(cached_rss: str) -> str | None:
@@ -406,10 +406,19 @@ def extract_cached_base_url(cached_rss: str) -> str | None:
     return unquote(m.group('base')) if m else None
 
 
+def extract_cached_direct(cached_rss: str) -> bool:
+    """True when the prologue marker says the feed was rendered in direct mode; an unmarked or plain marker is standard."""
+    m = _PROLOGUE_RE.match(cached_rss)
+    return bool(m and m.group('mode'))
+
+
 def with_render_marker(rss: str, base_url: str, feed_auth_key: str | None) -> str | None:
-    """The feed with its prologue marker set to this base and key state, added if absent; None without a server prologue."""
-    marker = render_marker(base_url, feed_auth_key)
+    """The feed with its prologue marker set to this base and key state, added if absent; None without a server prologue.
+
+    The render mode is the document's own, so an existing marker keeps it and a new one is standard.
+    """
     found = _PROLOGUE_RE.match(rss)
+    marker = render_marker(base_url, feed_auth_key, bool(found and found.group('mode')))
     if found:
         return rss[:found.start('marker')] + marker + rss[found.end('marker'):]
     legacy = _LEGACY_PROLOGUE_RE.match(rss)
@@ -1303,7 +1312,7 @@ class RSSParser:
         lines = []
         lines.append('<?xml version="1.0" encoding="UTF-8"?>')
         lines.append(f'<!-- minuspod-rss-render-version:{RSS_RENDER_VERSION} -->')
-        lines.append(render_marker(self._resolved_base_url(), feed_auth_key))
+        lines.append(render_marker(self._resolved_base_url(), feed_auth_key, direct))
         registry = fp.NamespaceRegistry(feed_content)
         root_index = len(lines)
         lines.append('')

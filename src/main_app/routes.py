@@ -54,6 +54,7 @@ from storage import RssBuildLockTimeout
 from rss_parser import (
     RSS_RENDER_VERSION,
     extract_cached_base_url,
+    extract_cached_direct,
     extract_cached_feed_key_id,
     extract_cached_render_version,
     feed_key_id,
@@ -267,7 +268,7 @@ def _serves_a_foreign_key(served: str, slug: str, cached_base: str | None, direc
     return any(token != supplied for token in tokens)
 
 
-def _at_current_key_state(slug: str, cached_rss: str, direct: bool) -> str | None:
+def _at_current_key_state(slug: str, cached_rss: str) -> str | None:
     """The cached feed moved to the current base address and set to the current feed key state; None when it cannot be trusted.
 
     The marker is written by the renderer alone, so an older base in it is a past setting, not a threat: the links
@@ -276,6 +277,9 @@ def _at_current_key_state(slug: str, cached_rss: str, direct: bool) -> str | Non
     active = active_feed_key(db)
     current = get_base_url().rstrip('/')
     base = extract_cached_base_url(cached_rss)
+    direct = extract_cached_direct(cached_rss)
+    if not direct and extract_cached_render_version(cached_rss) != RSS_RENDER_VERSION and db.is_direct_feed_slug(slug):
+        return None  # an older render of a direct feed may have no mode in its marker: re-render it, never key it
     if base is None:
         # Not a marked rendering: safe only when no key is in force and no stored key or key-shaped link is in it, under any base.
         stored = db.get_setting('feed_auth_key')
@@ -286,17 +290,17 @@ def _at_current_key_state(slug: str, cached_rss: str, direct: bool) -> str | Non
     return rekey_cached_feed(cached_rss, active, slug, new_base=current, direct=direct)
 
 
-def _trusted_cache(slug: str, cached_rss: str, direct: bool) -> str | None:
+def _trusted_cache(slug: str, cached_rss: str) -> str | None:
     """The cached feed at the current base and key state, saved as the cache; None when it cannot be trusted."""
-    return _update_cache(slug, cached_rss, lambda text: _at_current_key_state(slug, _stamped(slug, text, direct), direct))
+    return _update_cache(slug, cached_rss, lambda text: _at_current_key_state(slug, _stamped(slug, text)))
 
 
-def _stamped(slug: str, cached_rss: str, direct: bool) -> str:
-    """A cache from before the marker with its marker added when its own links make that safe; otherwise unchanged."""
+def _stamped(slug: str, cached_rss: str) -> str:
+    """A cache from before the marker (always standard) with its marker added when its own links make that safe; otherwise unchanged."""
     if extract_cached_base_url(cached_rss) is not None:
         return cached_rss
-    return (stamp_legacy_feed(slug, cached_rss, get_base_url(), direct)
-            or stamp_former_base_feed(slug, cached_rss, db.get_setting('feed_auth_key'), direct)
+    return (stamp_legacy_feed(slug, cached_rss, get_base_url())
+            or stamp_former_base_feed(slug, cached_rss, db.get_setting('feed_auth_key'))
             or cached_rss)
 
 
@@ -316,7 +320,7 @@ def _update_cache(slug: str, cached_rss: str, update) -> str | None:
     return fixed
 
 
-def _personalize_rss_for_key(cached_rss: str, direct: bool = False) -> str:
+def _personalize_rss_for_key(cached_rss: str) -> str:
     """Re-key the cached feed's own links with the request's subscriber or device key; 503 if the global key would remain."""
     supplied = request.args.get('key') or ''
     if not SUBSCRIBER_KEY_RE.fullmatch(supplied):
@@ -325,6 +329,7 @@ def _personalize_rss_for_key(cached_rss: str, direct: bool = False) -> str:
     if extract_cached_base_url(cached_rss) is None:
         return cached_rss  # an unmarked cache reaches here only once judged clean: it holds no key to replace
     base_url = extract_cached_base_url(cached_rss).rstrip('/')
+    direct = extract_cached_direct(cached_rss)
     if not slug or base_url not in _own_bases():
         abort(503, description='cannot safely personalize scoped RSS')
     if slug == 'recents':
@@ -1034,7 +1039,7 @@ def register_routes(app):
             abort(404)
 
         _note_feed_request(slug)
-        direct = db.is_direct_feed_slug(slug)
+        feed_direct = db.is_direct_feed_slug(slug)
 
         # Check if RSS cache exists or is stale
         cached_rss = storage.get_rss(slug)
@@ -1052,14 +1057,16 @@ def register_routes(app):
         else:
             # Repairs re-render from the upstream feed, so each one waits out the refresh hold and a
             # minimum gap after the last attempt: a mismatch a refresh cannot fix never fetches per request.
-            cached_rss = _update_cache(slug, cached_rss, lambda text: _stamped(slug, text, direct))
-            trusted = _trusted_cache(slug, cached_rss, direct)
+            cached_rss = _update_cache(slug, cached_rss, lambda text: _stamped(slug, text))
+            trusted = _trusted_cache(slug, cached_rss)
             if trusted is not None:
                 cached_rss = trusted
             cached_base = extract_cached_base_url(cached_rss)
             repair = None
             if extract_cached_render_version(cached_rss) != RSS_RENDER_VERSION:
                 repair = "renderer version mismatch"
+            elif extract_cached_direct(cached_rss) != feed_direct:
+                repair = "render mode mismatch"  # served in its own mode until the re-render
             elif trusted is None:
                 repair = "cache cannot be trusted"
             if repair and _repair_allowed(slug, last_attempt, unmarked=trusted is None):
@@ -1106,7 +1113,7 @@ def register_routes(app):
                 _kick_background_refresh(slug, feed_map[slug]['in'])
 
         if refreshed:
-            trusted = _trusted_cache(slug, cached_rss, direct) if cached_rss else None
+            trusted = _trusted_cache(slug, cached_rss) if cached_rss else None
             cached_base = extract_cached_base_url(trusted) if trusted else None
         if cached_rss:
             cached_rss = trusted
@@ -1117,7 +1124,8 @@ def register_routes(app):
                 return busy
         if cached_rss:
             feed_logger.info(f"[{slug}] Serving RSS feed")
-            personalized = _personalize_rss_for_key(cached_rss, direct)
+            direct = extract_cached_direct(cached_rss)  # the document's mode, not the feed's current one
+            personalized = _personalize_rss_for_key(cached_rss)
             served = (_on_remote_address(personalized, cached_base) if is_culvert_request()
                       else _on_media_address(_on_served_address(personalized, cached_base, slug, direct), slug, direct))
             if _serves_a_foreign_key(served, slug, cached_base, direct):

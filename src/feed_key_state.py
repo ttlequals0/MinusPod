@@ -212,7 +212,7 @@ def stamp_cached_feeds(db, storage, should_stop=lambda: False, budget_seconds: f
                 continue
             with storage.rss_build_lock(slug, timeout=2):
                 cached = storage.get_rss(slug)
-                fixed = stamp_legacy_feed(slug, cached, base, bool(row['direct_enabled'])) if cached else None
+                fixed = stamp_legacy_feed(slug, cached, base)  # a cache without a marker is standard if cached else None
                 if fixed is not None:
                     storage.save_rss(slug, fixed)
                     stamped += 1

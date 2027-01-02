@@ -325,7 +325,7 @@ ENCLOSURE = re.compile(r'^\s*<enclosure [^>]*/>$', re.M)
 def test_the_served_feed_differs_only_in_its_enclosures(db):
     standard = _served(DIRECT, direct=False)
     direct = _served(DIRECT, direct=True)
-    assert ENCLOSURE.sub('', standard) == ENCLOSURE.sub('', direct)
+    assert ENCLOSURE.sub('', standard) == ENCLOSURE.sub('', direct.replace(' mode=direct', ''))
     assert len(ENCLOSURE.findall(direct)) == len(ENCLOSURE.findall(standard)) == 3
 
 
