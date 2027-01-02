@@ -1,5 +1,6 @@
 """The publisher's public link for a show or an episode: never a link of this server, never a keyed one."""
-from urllib.parse import urlsplit
+import math
+from urllib.parse import urldefrag, urlsplit
 
 from flask import request
 
@@ -40,16 +41,24 @@ def get_share_link(slug, episode_id):
     episode = db.get_client_episode(podcast['id'], episode_id)
     if episode is None:
         return client_error('Episode not found', 404, 'unknown_episode')
+    seconds = 0
     position = request.args.get('t')
     if position is not None:
         try:
-            if not float(position) >= 0:
+            value = float(position)
+            if not (math.isfinite(value) and value >= 0):
                 raise ValueError
+            seconds = int(value)
         except ValueError:
             return client_error('t must be a number of seconds from 0', 400)
     hosts = listed_public_hosts(db)
     if not address_is_public(podcast, hosts):
         return json_response({'url': None, 'showUrl': None})
     own = _own_hosts(db)
-    return json_response({'url': public_link(episode.get('item_link'), hosts, own),
+    link = episode.get('item_link')
+    # The public-link check refuses a fragment, and the position replaces it anyway.
+    url = public_link(urldefrag(link).url if isinstance(link, str) else link, hosts, own)
+    if url and seconds:
+        url = f'{url}#t={seconds}'
+    return json_response({'url': url,
                           'showUrl': public_link(podcast.get('website_url'), hosts, own)})

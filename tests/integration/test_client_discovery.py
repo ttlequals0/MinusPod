@@ -928,7 +928,35 @@ def test_a_share_link_is_the_publishers_episode_page_and_show_page(client, db, d
     response = share_get(client, device)
     assert_response_conforms('get', SHARE, response)
     assert response.get_json() == {'url': 'https://example.com/the-show/episode-one', 'showUrl': 'https://example.com/the-show'}
-    assert share_get(client, device, query='?t=754.5').get_json()['url'] == 'https://example.com/the-show/episode-one'
+    assert share_get(client, device, query='?t=0').get_json()['url'] == 'https://example.com/the-show/episode-one'
+
+
+def set_link(db, link):
+    conn = db.get_connection()
+    conn.execute("UPDATE episodes SET item_link = ? WHERE episode_id = 'aaaaaaaaaa01'", (link,))
+    conn.commit()
+
+
+def test_a_share_position_is_a_media_fragment_on_the_episode_link_only(client, db, device, shared):
+    body = share_get(client, device, query='?t=120').get_json()
+    assert body == {'url': 'https://example.com/the-show/episode-one#t=120', 'showUrl': 'https://example.com/the-show'}
+    assert share_get(client, device, query='?t=754.9').get_json()['url'].endswith('#t=754')
+
+
+def test_a_share_position_replaces_a_fragment_and_keeps_a_query(client, db, device, shared):
+    set_link(db, 'https://example.com/the-show/episode-one#comments')
+    assert share_get(client, device, query='?t=30').get_json()['url'] == 'https://example.com/the-show/episode-one#t=30'
+    set_link(db, 'https://example.com/the-show/episode-one?ref=feed')
+    assert share_get(client, device, query='?t=30').get_json()['url'] == 'https://example.com/the-show/episode-one?ref=feed#t=30'
+
+
+def test_a_share_position_on_an_episode_without_a_link_stays_null(client, db, device, shared):
+    assert share_get(client, device, episode_id='aaaaaaaaaa02', query='?t=5').get_json()['url'] is None
+
+
+@pytest.mark.parametrize('query', ['?t=-1', '?t=abc', '?t=nan', '?t=inf'])
+def test_an_invalid_share_position_is_400(client, db, device, shared, query):
+    assert share_get(client, device, query=query).status_code == 400
 
 
 def test_an_episode_without_a_stored_link_has_a_null_url_and_the_show_page(client, db, device, shared):
