@@ -259,7 +259,7 @@ def _serves_a_foreign_key(served: str, slug: str, cached_base: str | None, direc
     stored = db.get_setting('feed_auth_key')
     if stored and supplied != stored and stored in served:
         return True
-    bases = _own_bases() | {cached_base}
+    bases = _own_bases() | {cached_base, load_media_links(db).address}  # a moved link sits under the media address
     tokens = subscriber_keys_in_links(served, slug, bases, direct)
     if is_culvert_request():
         address = remote_address(db)

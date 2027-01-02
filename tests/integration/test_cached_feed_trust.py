@@ -1376,3 +1376,13 @@ def test_a_relayed_direct_feed_keeps_the_publisher_enclosure_and_a_relayed_stand
                 patch.object(routes_mod, 'remote_address', return_value=address):
             body = client.get(f'/{SLUG}?key={GLOBAL_KEY}').get_data(as_text=True)
         assert (f'<enclosure url="{PUBLISHER_SERVER_SHAPED}"' in body) is (mode == 'direct'), mode
+
+
+def test_the_guard_scans_links_moved_to_the_media_address(db, media):
+    media(MEDIA, send_keys=True)
+    other = db.create_feed_subscriber_key(SLUG, 'Other')['token']
+    mine = db.create_feed_subscriber_key(SLUG, 'Mine')['token']
+    body = f'<rss><channel><item><enclosure url="{MEDIA}/episodes/{SLUG}/{EP}.mp3?key={{}}"/></item></channel></rss>'
+    with app.test_request_context(f'/{SLUG}?key={mine}'):
+        assert routes_mod._serves_a_foreign_key(body.format(other), SLUG, BASE) is True
+        assert routes_mod._serves_a_foreign_key(body.format(mine), SLUG, BASE) is False
