@@ -87,18 +87,23 @@ def world(monkeypatch):
     for key, value in (('feed_auth_enabled', 'false'), ('feed_auth_key', KEY), ('media_base_url', ''),
                        ('media_send_feed_keys', 'false'), ('allow_public_processing', 'true')):
         db.set_setting(key, value, is_default=False)
-    for slug in (SLUG, OTHER):
-        _make_feed(slug)
-        rebuild(slug)
-    yield
-    for slug in (SLUG, OTHER, 'recents'):
-        db.delete_podcast(slug)
-    for key, value in (('feed_auth_enabled', 'false'), ('media_base_url', ''), ('media_send_feed_keys', 'false'),
-                       ('base_url', '')):
-        db.set_setting(key, value, is_default=False)
-    invalidate_feed_cache()
-    limiter.enabled = True
-    secrets_crypto.reset_cache()
+    owned = []
+    try:
+        for slug in (SLUG, OTHER):
+            assert not db.get_podcast_by_slug(slug), f'a podcast with slug {slug} was left behind by an earlier test'
+            owned.append(slug)
+            _make_feed(slug)
+            rebuild(slug)
+        yield
+    finally:
+        for slug in (*owned, 'recents'):
+            db.delete_podcast(slug)
+        for key, value in (('feed_auth_enabled', 'false'), ('media_base_url', ''), ('media_send_feed_keys', 'false'),
+                           ('base_url', '')):
+            db.set_setting(key, value, is_default=False)
+        invalidate_feed_cache()
+        limiter.enabled = True
+        secrets_crypto.reset_cache()
 
 
 def served(slug=SLUG, key=None):
