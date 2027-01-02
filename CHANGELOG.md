@@ -13,7 +13,7 @@ release notes.
 ### Fixed
 
 - A feed key could be added to a third-party link inside a feed when the publisher's text contained this server's address. Only the links that MinusPod writes itself now receive a key, and a cached feed records its own address and key state in a comment at the top.
-- A cached feed that could not be repaired was fetched from the publisher on every request. A repair now waits for the refresh hold and for at least 60 seconds after the last attempt. In the meantime, a feed rendered for an earlier key state returns 503 instead of outdated links. Each cached feed is rebuilt once after the update.
+- A cached feed that could not be repaired was fetched from the publisher on every request. A repair now waits for the refresh hold and for at least 60 seconds after the last attempt. Turning feed authentication on or off, or changing the key, now updates a cached feed's links in place without a fetch. Feeds cached by an earlier version are marked at startup and rebuilt at their next refresh.
 
 ## [2.107.7] - 2027-01-01
 
