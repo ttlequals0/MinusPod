@@ -1,7 +1,9 @@
 """Requesting processing: the prepare route, the daily request limit, and the counted audio starts."""
 import json
 import math
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
 import pytest
@@ -421,3 +423,68 @@ def test_the_reset_is_the_next_local_midnight_of_the_schedule_zone(client, db, d
             "SELECT day FROM client_processing_requests").fetchone()[0]
     finally:
         db.set_setting('notification_timezone', 'UTC', is_default=False)
+
+
+# --- the audio route reserves its request before it starts anything --------------
+
+def test_concurrent_first_time_starts_with_one_request_left_start_exactly_one(client, db):
+    _enable_keys(db)
+    db.set_setting('client_requests_per_day', '1', is_default=False)
+    device = issue_device(db, db.first_profile_id(), 'phone')
+    gate = threading.Barrier(4)
+
+    def slow_start(*args, **kwargs):
+        time.sleep(0.3)
+        return _start_marks_processing(*args, **kwargs)
+
+    def request_audio(ident):
+        gate.wait()
+        return _audio(app.test_client(), device['feed_key'], ident).status_code
+
+    with patch('main_app.processing.start_background_processing', side_effect=slow_start) as start:
+        with ThreadPoolExecutor(4) as pool:
+            codes = list(pool.map(request_audio, IDS[:4]))
+    assert sorted(codes) == [429, 429, 429, 503] and start.call_count == 1
+    assert len(ledger(db, counted=1)) == 1
+
+
+def test_a_ledger_write_failure_starts_nothing(client, db):
+    _enable_keys(db)
+    device = issue_device(db, db.first_profile_id(), 'phone')
+    with patch('main_app.processing.start_background_processing', side_effect=_start_marks_processing) as start, \
+            patch.object(type(db), 'record_client_requests', side_effect=RuntimeError('disk full')):
+        response = _audio(client, device['feed_key'])
+    assert response.status_code == 503 and not start.called
+    assert status_of(db, IDS[0]) == 'discovered' and ledger(db) == []
+
+
+def test_a_start_that_does_not_happen_gives_the_reservation_back(client, db):
+    _enable_keys(db)
+    device = issue_device(db, db.first_profile_id(), 'phone')
+    with patch('main_app.processing.start_background_processing', return_value=(False, 'already_processing')):
+        assert _audio(client, device['feed_key']).status_code == 503
+    assert ledger(db, counted=1) == [] and db.requests_used_today(db.first_profile_id()) == 0
+    with patch('main_app.processing.start_background_processing', side_effect=RuntimeError('boom')):
+        client.application.config['PROPAGATE_EXCEPTIONS'] = False
+        assert _audio(client, device['feed_key']).status_code == 500
+    assert db.requests_used_today(db.first_profile_id()) == 0
+
+
+def test_an_own_audio_feed_at_the_limit_serves_the_original_and_counts_nothing(client, db):
+    _enable_keys(db)
+    db.set_setting('client_requests_per_day', '1', is_default=False)
+    db.create_podcast('own-audio', 'local://own-audio', 'Own Audio', feed_type='local')
+    db.upsert_episode('own-audio', IDS[0], title='Own', status='discovered', original_url=f'https://example.com/{IDS[0]}.mp3')
+    original = routes_mod.storage.get_original_path('own-audio', IDS[0])
+    original.parent.mkdir(parents=True, exist_ok=True)
+    original.write_bytes(AUDIO)
+    db.upsert_episode('own-audio', IDS[0], original_file=f'episodes/{IDS[0]}-original.mp3')
+    device = issue_device(db, db.first_profile_id(), 'phone')
+    db.record_client_requests(db.first_profile_id(), None, [(db.get_podcast_row(SLUG)['id'], IDS[7])], 'prepare')
+    try:
+        with patch('main_app.processing.start_background_processing') as start:
+            response = client.get(f'/episodes/own-audio/{IDS[0]}.mp3?key={device["feed_key"]}')
+        assert response.status_code == 200 and response.get_data() == AUDIO
+        assert not start.called and len(ledger(db)) == 1
+    finally:
+        db.delete_podcast('own-audio')

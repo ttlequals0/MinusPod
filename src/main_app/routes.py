@@ -7,6 +7,7 @@ import os
 import re
 import threading
 import time
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from functools import lru_cache, wraps
 from pathlib import Path
@@ -39,6 +40,7 @@ from config import (
     user_agent_is_jit_blocked,
 )
 from ad_chapters import served_chapters_body
+from database.client_settings import client_limit
 from database.downloads import capture_request
 from database.podcasts import has_upstream_audio, is_youtube_feed
 from database.queue import compute_queue_priority
@@ -1113,23 +1115,51 @@ def register_routes(app):
             feed_logger.info(f"[{slug}:{episode_id}] Matched feed filters, serving original: {episode_title}")
             return redirect(original_url, code=302)
 
-        # A device key that would start processing counts against its profile's daily request limit.
+        # A device key that would start processing reserves a counted request first, so concurrent starts
+        # cannot pass the daily limit together. The row goes back when nothing was started or queued.
         profile_id = getattr(g, 'feed_profile_id', None)
         already_queued = profile_id is not None and (
             status == EpisodeStatus.PENDING or db.get_episode_job_states([episode_id]).get((slug, episode_id)) is not None)
-        if profile_id is not None and not already_queued and db.requests_remaining_today(profile_id) <= 0:
-            if serves_own_audio:
-                original_response = _routes._local_original_response(slug, episode_id, requested_version)
-                if original_response is not None:
-                    return original_response
-            return daily_limit_response(db)
+        reserved: list[int] = []
+        if profile_id is not None and not already_queued:
+            try:
+                reserved = db.record_client_requests(
+                    profile_id, g.feed_device['id'], [(podcast['id'], episode_id)], 'audio',
+                    limit=client_limit(db, 'requestsPerDay'))
+            except Exception:
+                feed_logger.exception(f"[{slug}:{episode_id}] Could not reserve the processing request")
+                reserved = False
+            if not reserved:
+                if serves_own_audio:
+                    original_response = _routes._local_original_response(slug, episode_id, requested_version)
+                    if original_response is not None:
+                        return original_response
+                if reserved is False:
+                    return Response('Could not record the request, retry soon', status=503, headers={'Retry-After': '30'})
+                return daily_limit_response(db)
 
-        def note_request(*, counted=True):
+        def release_request():
+            if reserved:
+                try:
+                    db.delete_client_requests(reserved)
+                except Exception:
+                    feed_logger.exception(f"[{slug}:{episode_id}] Could not release the processing request")
+                reserved.clear()
+
+        @contextmanager
+        def unreserve_on_error():
+            try:
+                yield
+            except BaseException:
+                release_request()
+                raise
+
+        def note_uncounted():
             if profile_id is None:
                 return
             try:
                 db.record_client_requests(profile_id, g.feed_device['id'], [(podcast['id'], episode_id)], 'audio',
-                                          counted=counted and not already_queued)
+                                          counted=False)
             except Exception:
                 feed_logger.exception(f"[{slug}:{episode_id}] Could not record the processing request")
 
@@ -1145,10 +1175,13 @@ def register_routes(app):
         # Streaming JIT (#1235): request a stream and hold the connection while the stream lane runs it;
         # a refusal leaves nothing queued and the classic path below answers.
         if stream_action == streaming_jit.SERVE_START and episode is not None:
-            if streaming_jit.request_stream_start(
+            with unreserve_on_error():
+                stream_started = streaming_jit.request_stream_start(
                     db, storage, slug, episode_id, relay=relay,
-                    source=_jit_start_source(slug, podcast, ep_data, podcast_name)):
-                note_request()
+                    source=_jit_start_source(slug, podcast, ep_data, podcast_name))
+            if stream_started:
+                if already_queued:
+                    note_uncounted()
                 resp = _stream_hold_response(slug, episode_id, podcast, episode, ep_data)
                 if serves_own_audio and resp.status_code == 503:
                     original_response = _routes._local_original_response(slug, episode_id, requested_version)
@@ -1156,25 +1189,26 @@ def register_routes(app):
                         return original_response
                 return resp
 
-        # An own-audio play is user intent; acquire treats a stamp as manual, never over an existing one.
-        if serves_own_audio:
-            _stamp_jit_play(slug, episode_id, episode)
-
-        # A plain GET of a pass-through episode can follow the download live.
         live = None
-        if (request.method == 'GET' and 'Range' not in request.headers and not serves_own_audio
-                and resolve_processing_mode(podcast, episode) == PROCESSING_MODE_PASSTHROUGH):
-            live = passthrough_stream.expect(slug, episode_id)
+        with unreserve_on_error():
+            # An own-audio play is user intent; acquire treats a stamp as manual, never over an existing one.
+            if serves_own_audio:
+                _stamp_jit_play(slug, episode_id, episode)
+
+            # A plain GET of a pass-through episode can follow the download live.
+            if (request.method == 'GET' and 'Range' not in request.headers and not serves_own_audio
+                    and resolve_processing_mode(podcast, episode) == PROCESSING_MODE_PASSTHROUGH):
+                live = passthrough_stream.expect(slug, episode_id)
 
         # Start background processing (non-blocking)
         started = False
         live_response = None
         try:
-            started, reason = start_background_processing(
-                slug, episode_id, original_url, episode_title,
-                podcast_name, episode_description, episode_artwork_url,
-                published_at=ep_data.get('published')
-            )
+            with unreserve_on_error():
+                started, reason = start_background_processing(
+                    slug, episode_id, original_url, episode_title,
+                    podcast_name, episode_description, episode_artwork_url,
+                    published_at=ep_data.get('published'))
             if started and live is not None:
                 live_response = _live_passthrough_response(slug, episode_id, live)
         finally:
@@ -1183,7 +1217,8 @@ def register_routes(app):
                 passthrough_stream.abandon(slug, episode_id, live)
 
         if started:
-            note_request()
+            if already_queued:
+                note_uncounted()
             feed_logger.info(f"[{slug}:{episode_id}] Started background processing")
             if live_response is not None:
                 return live_response
@@ -1197,7 +1232,8 @@ def register_routes(app):
                 headers={'Retry-After': '30'}
             )
         elif reason == "already_processing":
-            note_request(counted=False)
+            release_request()
+            note_uncounted()
             feed_logger.info(f"[{slug}:{episode_id}] Already processing")
             busy = Response(
                 "Episode is being processed",
@@ -1210,10 +1246,12 @@ def register_routes(app):
             # past the drainer's auto-process gate on a feed with auto-process off.
             # Never over an existing stamp: relabelling a person's reprocess as a
             # play request would let automatic policies act on their run.
-            if not serves_own_audio:
-                _stamp_jit_play(slug, episode_id, episode)
-            enqueue_play()
-            note_request()
+            with unreserve_on_error():
+                if not serves_own_audio:
+                    _stamp_jit_play(slug, episode_id, episode)
+                enqueue_play()
+            if already_queued:
+                note_uncounted()
             queue_position = status_service.get_queue_position(slug, episode_id)
             feed_logger.info(f"[{slug}:{episode_id}] Queue busy ({reason}), queued at position {queue_position}")
             busy = Response(
