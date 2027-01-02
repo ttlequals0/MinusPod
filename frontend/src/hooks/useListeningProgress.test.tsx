@@ -11,7 +11,7 @@ vi.mock('../demo/flag', () => ({ get IS_DEMO() { return demo.on; } }));
 
 const KEY = 'example-podcast/a1b2c3d4e5f6';
 const entry = (over: Partial<SavedListening> = {}): SavedListening => ({
-  positionSeconds: 120, durationSeconds: 600, played: false, cut: 'cut-1', savedAt: 1, ...over,
+  positionSeconds: 120, durationSeconds: 600, played: false, mediaVersion: 1, savedAt: 1, ...over,
 });
 
 describe('resumePosition', () => {
@@ -65,15 +65,15 @@ function makeAudio() {
   return audio;
 }
 
-function Harness({ audio, saved, cut = 'cut-1', onState }: {
+function Harness({ audio, saved, mediaVersion = 1, onState }: {
   audio: HTMLAudioElement;
   saved?: SavedListening | null;
-  cut?: string | null;
+  mediaVersion?: number | null;
   onState?: (state: ReturnType<typeof useListeningProgress>) => void;
 }) {
   const ref = useRef<HTMLAudioElement | null>(audio);
   useState(() => { if (saved) rememberSaved(KEY, saved); });
-  const state = useListeningProgress(ref, { slug: 'example-podcast', episodeId: 'a1b2c3d4e5f6', cut });
+  const state = useListeningProgress(ref, { slug: 'example-podcast', episodeId: 'a1b2c3d4e5f6', mediaVersion });
   onState?.(state);
   return null;
 }
@@ -124,7 +124,7 @@ describe('useListeningProgress', () => {
     time = 200;
     pause(audio);
     first.unmount();
-    expect(readSaved(KEY)).toMatchObject({ positionSeconds: 200, durationSeconds: 600, played: false, cut: 'cut-1' });
+    expect(readSaved(KEY)).toMatchObject({ positionSeconds: 200, durationSeconds: 600, played: false, mediaVersion: 1 });
     time = 0;
     render(<Harness audio={makeAudio()} />);
     await flush();
@@ -180,7 +180,7 @@ describe('useListeningProgress', () => {
 
   it('flags a position saved on a different cut as stale', async () => {
     let latest: ReturnType<typeof useListeningProgress> | null = null;
-    render(<Harness audio={makeAudio()} saved={entry({ positionSeconds: 185, cut: 'cut-1' })} cut="cut-2" onState={(s) => { latest = s; }} />);
+    render(<Harness audio={makeAudio()} saved={entry({ positionSeconds: 185, mediaVersion: 1 })} mediaVersion={2} onState={(s) => { latest = s; }} />);
     await flush();
     expect(time).toBe(185);
     expect(latest).toMatchObject({ resumedAt: 185, stale: true });
@@ -188,9 +188,17 @@ describe('useListeningProgress', () => {
 
   it('does not flag a position as stale when either cut is unknown', async () => {
     let latest: ReturnType<typeof useListeningProgress> | null = null;
-    render(<Harness audio={makeAudio()} saved={entry({ cut: null })} cut="cut-2" onState={(s) => { latest = s; }} />);
+    render(<Harness audio={makeAudio()} saved={entry({ mediaVersion: null })} mediaVersion={2} onState={(s) => { latest = s; }} />);
     await flush();
     expect(latest).toMatchObject({ resumedAt: 120, stale: false });
+  });
+
+  it('treats an entry saved with the old cut string as unknown, not stale', async () => {
+    let latest: ReturnType<typeof useListeningProgress> | null = null;
+    const legacy = { positionSeconds: 90, durationSeconds: 600, played: false, cut: '/episodes/example-podcast/a1b2c3d4e5f6-v1.mp3', savedAt: 1 };
+    render(<Harness audio={makeAudio()} saved={legacy as unknown as SavedListening} mediaVersion={2} onState={(s) => { latest = s; }} />);
+    await flush();
+    expect(latest).toMatchObject({ resumedAt: 90, stale: false });
   });
 
   it('saves when the page is hidden or unloads', async () => {

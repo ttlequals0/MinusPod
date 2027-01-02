@@ -176,7 +176,7 @@ describe('ConfigurationTransferSection', () => {
   });
 
   it('deduplicates feed slugs, ignores non-array listening fields, and keeps the browser positions on apply', async () => {
-    rememberSaved('example-feed/ep-1', { positionSeconds: 90, durationSeconds: 600, played: false, cut: null, savedAt: 10 });
+    rememberSaved('example-feed/ep-1', { positionSeconds: 90, durationSeconds: 600, played: false, mediaVersion: null, savedAt: 10 });
     const dupDoc = {
       ...document,
       feeds: [

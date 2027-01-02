@@ -24,7 +24,7 @@ from utils.markers import held_marker_window, held_review_proposal, is_auto_clos
 from utils.short_asks import is_short_ask
 from chapter_notes import format_chapter_block
 from utils.constants import EpisodeStatus
-from utils.episode_paths import episode_public_url
+from utils.episode_paths import episode_public_url, media_version
 import episode_runs
 import streaming_jit
 from api.episodes import common
@@ -303,6 +303,7 @@ def _episode_base_json(ep, *, slug=None, is_local=False, is_youtube=False, stora
         'duration': ep['original_duration'],
         'originalDuration': ep['original_duration'],
         'newDuration': ep['new_duration'],
+        'mediaVersion': media_version(ep),
         'adsRemoved': ep['ads_removed'],
         'timeSaved': time_saved,
         # True when this episode's original audio is still on disk (required

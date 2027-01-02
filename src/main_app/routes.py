@@ -52,7 +52,7 @@ from user_agent import download_user_agent
 from youtube import settings as yt_settings
 from youtube.feed import source_link as youtube_source_link
 from utils.constants import EpisodeStatus, REPROCESS_SOURCE_JIT
-from utils.episode_paths import published_episode_version
+from utils.episode_paths import MEDIA_VERSION_HEADER, published_episode_version, version_of_audio_path
 from utils.safe_http import ResponseDeadlineError, URLTrust, safe_head
 from utils.time import parse_iso_utc, utc_now_iso
 from utils.url import SSRFError
@@ -415,6 +415,21 @@ def _published_processed_path(slug, episode_id, episode,
     return None
 
 
+def _send_published(path, **kwargs):
+    """send_file for a published cut, stamped with the version of the file served."""
+    response = send_file(path, mimetype='audio/mpeg', **kwargs)
+    response.headers[MEDIA_VERSION_HEADER] = str(version_of_audio_path(path))
+    return response
+
+
+def _stamp_current_version(response, slug, episode_id):
+    """Header a transcript or chapters response with the episode's current media version."""
+    state = db.get_episode_state(slug, episode_id)
+    response.headers[MEDIA_VERSION_HEADER] = str((state or {}).get('processed_version') or 0)
+    response.headers['Access-Control-Expose-Headers'] = MEDIA_VERSION_HEADER
+    return response
+
+
 def _audio_head_response(size=None):
     resp = Response(status=200)
     resp.headers['Content-Type'] = 'audio/mpeg'
@@ -641,7 +656,7 @@ def _stored_after_live_miss(slug, episode_id, requested_version):
         return None
     _record_download(slug, episode_id)
     _note_episode_fetch(slug, episode_id)
-    return send_file(file_path, mimetype='audio/mpeg')
+    return _send_published(file_path)
 
 
 def _local_original_response(slug, episode_id, requested_version=None):
@@ -670,7 +685,7 @@ def _local_original_response(slug, episode_id, requested_version=None):
             f"[{slug}:{episode_id}] serving published processed file "
             "during reprocess window")
         _record_download(slug, episode_id)
-        response = send_file(processed_path, mimetype='audio/mpeg', conditional=True)
+        response = _send_published(processed_path, conditional=True)
         response.headers['Accept-Ranges'] = 'bytes'
         return response
 
@@ -970,7 +985,7 @@ def register_routes(app):
                 _record_download(slug, episode_id)
                 if not episode.get('first_fetched_at'):
                     _note_episode_fetch(slug, episode_id)
-                return send_file(file_path, mimetype='audio/mpeg')
+                return _send_published(file_path)
             else:
                 feed_logger.error(
                     f"[{slug}:{episode_id}] Published processed file missing")
@@ -1217,7 +1232,7 @@ def register_routes(app):
         response = Response(vtt_content, mimetype='text/vtt')
         response.headers['Access-Control-Allow-Origin'] = '*'
         response.headers['Cache-Control'] = 'private, no-cache'
-        return response
+        return _stamp_current_version(response, slug, episode_id)
 
     @app.route('/episodes/<slug>/<episode_id>/chapters.json')
     @validate_slug_and_episode_params
@@ -1246,7 +1261,7 @@ def register_routes(app):
         response = Response(json.dumps(body), mimetype='application/json+chapters')
         response.headers['Access-Control-Allow-Origin'] = '*'
         response.headers['Cache-Control'] = 'private, no-cache'
-        return response
+        return _stamp_current_version(response, slug, episode_id)
 
     @app.route('/episodes/<slug>/<episode_id>/chapter-images/<filename>')
     @validate_slug_and_episode_params

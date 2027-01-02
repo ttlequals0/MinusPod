@@ -322,11 +322,11 @@ describe('EpisodePlayer', () => {
   });
 
   it('shows listening resume status with Start over and stale cut notice', async () => {
-    rememberSaved('example-podcast/ep-1', { positionSeconds: 120, durationSeconds: 300, played: false, cut: 'cut-1', savedAt: 100 });
+    rememberSaved('example-podcast/ep-1', { positionSeconds: 120, durationSeconds: 300, played: false, mediaVersion: 1, savedAt: 100 });
     const { container } = render(
       <EpisodePlayer
         src="/a.mp3"
-        listening={{ slug: 'example-podcast', episodeId: 'ep-1', cut: 'cut-2' }}
+        listening={{ slug: 'example-podcast', episodeId: 'ep-1', mediaVersion: 2 }}
       />,
     );
     const audio = ready(container, 0);
@@ -339,11 +339,11 @@ describe('EpisodePlayer', () => {
   });
 
   it('shows a quiet Played badge when the saved position is marked played', async () => {
-    rememberSaved('example-podcast/ep-2', { positionSeconds: 300, durationSeconds: 300, played: true, cut: 'cut-1', savedAt: 100 });
+    rememberSaved('example-podcast/ep-2', { positionSeconds: 300, durationSeconds: 300, played: true, mediaVersion: 1, savedAt: 100 });
     const { container } = render(
       <EpisodePlayer
         src="/a.mp3"
-        listening={{ slug: 'example-podcast', episodeId: 'ep-2', cut: 'cut-1' }}
+        listening={{ slug: 'example-podcast', episodeId: 'ep-2', mediaVersion: 1 }}
       />,
     );
     const audio = ready(container, 0);

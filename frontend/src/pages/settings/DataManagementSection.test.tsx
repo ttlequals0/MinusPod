@@ -157,7 +157,7 @@ describe('DataManagementSection listening data reset', () => {
 
   it('requires a profile when there are several and clears only that profile', async () => {
     mockListProfiles.mockResolvedValue([OWNER, ALEX]);
-    rememberSaved('example-podcast/ep-1', { positionSeconds: 42, durationSeconds: 300, played: false, cut: null, savedAt: 10 });
+    rememberSaved('example-podcast/ep-1', { positionSeconds: 42, durationSeconds: 300, played: false, mediaVersion: null, savedAt: 10 });
     renderSection();
     await userEvent.click(screen.getByRole('button', { name: 'Clear profile listening data' }));
     const dialog = await screen.findByRole('dialog');
@@ -196,7 +196,7 @@ describe('DataManagementSection listening data reset', () => {
   });
 
   it('clears the positions saved in this browser without calling the server', async () => {
-    rememberSaved('example-podcast/ep-1', { positionSeconds: 42, durationSeconds: 300, played: false, cut: null, savedAt: 10 });
+    rememberSaved('example-podcast/ep-1', { positionSeconds: 42, durationSeconds: 300, played: false, mediaVersion: null, savedAt: 10 });
     renderSection();
     await userEvent.click(screen.getByRole('button', { name: 'Clear web player positions' }));
     expect(localStorage.getItem(LISTENING_STORAGE_KEY)).toBeNull();

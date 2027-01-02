@@ -328,6 +328,8 @@ export interface Episode {
   description?: string;
   published: string;
   duration?: number;
+  // Version of the published cut as stored; null without one.
+  mediaVersion?: number | null;
   status: EpisodeStatusKey;
   // Authoritative queue/run state, derived server-side from live queue rows
   // (distinct from `status`, which is the stored lifecycle value). Absent on

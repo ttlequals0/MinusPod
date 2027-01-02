@@ -48,7 +48,6 @@ import { formatConfidence, formatConfidenceTitle } from '../utils/confidence';
 import { isActionBlocked } from '../utils/processingStage';
 import { confirmLabel, isKeepLike, isKeptByCategory, rejectLabel, resolveCategoryAction } from '../utils/segmentCategory';
 import { useFeedSegmentActions } from '../hooks/useFeedSegmentActions';
-import { cutOf } from '../hooks/useListeningProgress';
 import { applyEpisodeJobState, jobStateFromError } from '../utils/jobStateCache';
 import AdEditor, { AdCorrection } from '../components/AdEditor';
 import AdReviewModal from '../components/AdReviewModal';
@@ -1808,7 +1807,7 @@ function EpisodeDetail() {
           <div className="mt-4 pt-4">
             <EpisodePlayer
               src={audioUrl}
-              listening={slug && episodeId ? { slug, episodeId, cut: cutOf(episode.processedUrl) } : undefined}
+              listening={slug && episodeId ? { slug, episodeId, mediaVersion: episode.mediaVersion } : undefined}
               chaptersPath={episode.chaptersAvailable && !IS_DEMO ? `/feeds/${slug}/episodes/${episodeId}/chapters` : undefined}
               timeSaved={episode.timeSaved}
               originalDuration={episode.originalDuration}
@@ -1828,7 +1827,7 @@ function EpisodeDetail() {
             <EpisodePlayer
               src={streamAudioUrl}
               listening={!liveStream && streamAudioUrl && slug && episodeId
-                ? { slug, episodeId, cut: cutOf(episode.processedUrl) }
+                ? { slug, episodeId, mediaVersion: episode.mediaVersion }
                 : undefined}
               live={!!liveStream}
               projectedDuration={liveStream?.duration != null

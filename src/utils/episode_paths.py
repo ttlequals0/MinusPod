@@ -21,6 +21,17 @@ def episode_version_suffix(version: int | None) -> str:
     return f"-v{int(version)}" if version and int(version) > 0 else ""
 
 
+# Names the media version of an audio, transcript or chapters response.
+MEDIA_VERSION_HEADER = 'Media-Version'
+_VERSION_SUFFIX_RE = re.compile(r'-v(\d+)\.mp3$')
+
+
+def version_of_audio_path(path: Path | str) -> int:
+    """The media version a versioned episode file name carries; 0 for the plain name."""
+    match = _VERSION_SUFFIX_RE.search(Path(path).name)
+    return int(match.group(1)) if match else 0
+
+
 def episode_filename(episode_id: str, version: int | None = None,
                       extension: str = ".mp3") -> str:
     """Return the bare filename: ``{episode_id}[-v{N}]{extension}``."""
@@ -48,6 +59,13 @@ def published_episode_version(episode: dict | None) -> int | None:
     if episode.get('processed_file') != episode_relative_path(episode_id, version):
         return None
     return version
+
+
+def media_version(episode: dict | None) -> int | None:
+    """The version of the episode's published cut as stored, or None without one."""
+    if not episode or not episode.get('processed_file'):
+        return None
+    return episode.get('processed_version') or 0
 
 
 def episode_public_url(base_url: str, slug: str, episode_id: str,

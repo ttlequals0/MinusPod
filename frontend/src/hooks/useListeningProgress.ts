@@ -5,8 +5,8 @@ export interface SavedListening {
   positionSeconds: number;
   durationSeconds: number | null;
   played: boolean;
-  // The processed cut the position was saved on; null if it was not known.
-  cut: string | null;
+  // The media version the position was saved on; null or absent (entries saved before 3.0) if it was not known.
+  mediaVersion: number | null;
   savedAt: number;
 }
 
@@ -15,8 +15,8 @@ type Resumable = Pick<SavedListening, 'positionSeconds' | 'durationSeconds' | 'p
 export interface ListeningTarget {
   slug: string;
   episodeId: string;
-  // Identifies the current processed cut, such as the audio path without its query.
-  cut?: string | null;
+  // The media version of the current cut, from the episode detail.
+  mediaVersion?: number | null;
 }
 
 export interface ListeningProgressState {
@@ -74,11 +74,9 @@ export function resumePosition(entry: Resumable | null | undefined, duration: nu
   return entry.positionSeconds;
 }
 
-// The processed audio path without its query identifies the cut: the file name carries the processed version.
-export const cutOf = (url: string | null | undefined): string | null => (url ? url.split('?')[0] : null);
-
-const isStale = (entry: SavedListening | null, cut: string | null | undefined) =>
-  Boolean(entry && entry.cut != null && cut != null && entry.cut !== cut);
+// An entry saved before media versions has no number, so it is never stale.
+const isStale = (entry: SavedListening | null, mediaVersion: number | null | undefined) =>
+  Boolean(entry && typeof entry.mediaVersion === 'number' && mediaVersion != null && entry.mediaVersion !== mediaVersion);
 
 export function useListeningProgress(
   audioRef: RefObject<HTMLAudioElement | null>,
@@ -86,9 +84,9 @@ export function useListeningProgress(
 ): ListeningProgressState {
   const slug = target?.slug;
   const episodeId = target?.episodeId;
-  const cut = target?.cut ?? null;
-  const cutRef = useRef(cut);
-  useEffect(() => { cutRef.current = cut; }, [cut]);
+  const mediaVersion = target?.mediaVersion ?? null;
+  const versionRef = useRef(mediaVersion);
+  useEffect(() => { versionRef.current = mediaVersion; }, [mediaVersion]);
   const startedRef = useRef(false);
   const lastSavedRef = useRef<{ position: number; played: boolean } | null>(null);
   const key = slug && episodeId ? `${slug}/${episodeId}` : null;
@@ -115,7 +113,7 @@ export function useListeningProgress(
       const at = resumePosition(entry, Number.isFinite(audio.duration) ? audio.duration : 0);
       if (at > 0) {
         audio.currentTime = at;
-        setState({ key, resumedAt: at, stale: isStale(entry, cutRef.current), played: false });
+        setState({ key, resumedAt: at, stale: isStale(entry, versionRef.current), played: false });
       } else {
         setState({ key, resumedAt: 0, stale: false, played: Boolean(entry?.played) });
       }
@@ -131,7 +129,7 @@ export function useListeningProgress(
         positionSeconds: position,
         durationSeconds: Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : null,
         played: finalPlayed,
-        cut: cutRef.current,
+        mediaVersion: versionRef.current,
         savedAt: Date.now(),
       });
     };
@@ -183,7 +181,7 @@ export function useListeningProgress(
       positionSeconds: 0,
       durationSeconds: audio && Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : null,
       played: false,
-      cut: cutRef.current,
+      mediaVersion: versionRef.current,
       savedAt: Date.now(),
     });
   }, [audioRef, key]);
