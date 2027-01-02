@@ -86,11 +86,12 @@ def models_request(base_url: str, api_key: str):
     return url, headers
 
 
-def check_openrouter_key(base_url: str, api_key: str, result: dict) -> dict:
+def check_openrouter_key(base_url: str, api_key: str, result: dict,
+                         request_headers: dict | None = None) -> dict:
     """On an OpenRouter base URL a models success proves nothing about the key; verify it."""
     if not (result.get('ok') and api_key and llm_client._host_is(base_url, 'openrouter.ai')):
         return result
-    key_result = probe_fixed_endpoint('openrouter', api_key)
+    key_result = probe_fixed_endpoint('openrouter', api_key, request_headers)
     if key_result['ok']:
         return result
     if key_result.get('status') in (401, 403):
@@ -102,12 +103,13 @@ def check_openrouter_key(base_url: str, api_key: str, result: dict) -> dict:
     return {**result, 'detail': f"{result['detail']} The key could not be checked."}
 
 
-def probe_models_endpoint(base_url: str, api_key: str) -> dict:
+def probe_models_endpoint(base_url: str, api_key: str, request_headers: dict | None = None) -> dict:
     """Probe the /models route used for startup discovery, plus the key on OpenRouter."""
-    return check_openrouter_key(base_url, api_key, _probe_models_request(base_url, api_key))
+    return check_openrouter_key(
+        base_url, api_key, _probe_models_request(base_url, api_key, request_headers), request_headers)
 
 
-def _probe_models_request(base_url: str, api_key: str) -> dict:
+def _probe_models_request(base_url: str, api_key: str, request_headers: dict | None = None) -> dict:
     url, headers = models_request(base_url, api_key)
     error, status, body_bytes = run_probe(
         lambda: safe_get(
@@ -117,6 +119,7 @@ def _probe_models_request(base_url: str, api_key: str) -> dict:
             max_redirects=HTTP_MAX_REDIRECTS_API,
             headers=headers,
             stream=True,
+            custom_headers=request_headers,
         ),
         HTTP_TIMEOUT_PROBE,
         log_context=safe_url_for_log(url),
@@ -158,13 +161,15 @@ def _probe_models_request(base_url: str, api_key: str) -> dict:
     return result
 
 
-def probe_systemone_connection(provider: str, base_url: str | None, api_key: str) -> dict:
+def probe_systemone_connection(provider: str, base_url: str | None, api_key: str,
+                               request_headers: dict | None = None) -> dict:
     """Check native model discovery without inference, plus the key on OpenRouter."""
-    result = _probe_systemone_catalog(provider, base_url, api_key)
-    return check_openrouter_key(base_url or '', api_key, result)
+    result = _probe_systemone_catalog(provider, base_url, api_key, request_headers)
+    return check_openrouter_key(base_url or '', api_key, result, request_headers)
 
 
-def _probe_systemone_catalog(provider: str, base_url: str | None, api_key: str) -> dict:
+def _probe_systemone_catalog(provider: str, base_url: str | None, api_key: str,
+                             request_headers: dict | None = None) -> dict:
     result = {'ok': False, 'reachable': False,
               'validation': 'model_catalog', 'inferenceChecked': False}
     if provider == PROVIDER_TYPESAFE:
@@ -179,7 +184,7 @@ def _probe_systemone_catalog(provider: str, base_url: str | None, api_key: str) 
         lambda: safe_get(
             url, trust=URLTrust.OPERATOR_CONFIGURED,
             timeout=HTTP_TIMEOUT_PROBE, max_redirects=HTTP_MAX_REDIRECTS_API,
-            headers=headers, stream=True,
+            headers=headers, stream=True, custom_headers=request_headers,
         ), HTTP_TIMEOUT_PROBE, log_context=safe_url_for_log(url),
         cap_bytes=MODELS_PROBE_CAP_BYTES,
     )
@@ -213,7 +218,8 @@ def finalize_probe_success(db, attempts, started: float) -> None:
 
 
 def probe_systemone_endpoint(provider: str, base_url: str | None, api_key: str,
-                             model: str, *, credential_slot='primary', db) -> dict:
+                             model: str, *, credential_slot='primary', db,
+                             request_headers: dict | None = None) -> dict:
     """Send one native inference probe and account its actual POST."""
     if not isinstance(model, str) or not model.strip():
         return {'ok': False, 'reachable': False,
@@ -223,7 +229,7 @@ def probe_systemone_endpoint(provider: str, base_url: str | None, api_key: str,
                 'detail': 'Save a TypeSafe API key for the selected slot before testing.'}
     client = llm_client.create_client_for_provider(
         provider, credential_slot=credential_slot, base_url=base_url,
-        api_key_override=api_key)
+        api_key_override=api_key, request_headers_override=request_headers or {})
     if client is None:
         return {'ok': False, 'reachable': False, 'detail': 'Provider unavailable.'}
     started = time.monotonic()
@@ -288,7 +294,7 @@ def fixed_probe_request(provider: str, api_key: str) -> tuple[str, dict]:
     return url, {**header_fn(api_key), 'User-Agent': app_user_agent()}
 
 
-def probe_fixed_endpoint(provider: str, api_key: str) -> dict:
+def probe_fixed_endpoint(provider: str, api_key: str, request_headers: dict | None = None) -> dict:
     """Probe a provider's canonical endpoint without sending its key elsewhere."""
     url, headers = fixed_probe_request(provider, api_key)
     error, status, body_bytes = run_probe(
@@ -299,6 +305,7 @@ def probe_fixed_endpoint(provider: str, api_key: str) -> dict:
             max_redirects=HTTP_MAX_REDIRECTS_API,
             headers=headers,
             stream=True,
+            custom_headers=request_headers,
         ),
         HTTP_TIMEOUT_PROBE,
         log_context=safe_url_for_log(url),

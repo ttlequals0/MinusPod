@@ -1582,3 +1582,34 @@ def test_overruled_trim_hold_is_never_corroborated():
     hold = dict(_hold(0.0, 100.0, 'reviewer_boundary_conflict'), reviewer_overruled_trim=True)
     ad = {'start': 0.0, 'end': 100.0, 'detection_stage': 'claude'}
     assert not main_app.verification_reconciliation._corroborates_hold([hold], ad, 0.9, 0.8)
+
+
+def _pass2_with_fp(fps):
+    processed = [{'start': 100.0, 'end': 160.0, 'confidence': 0.95}]
+    original = [{'start': 100.0, 'end': 160.0, 'marker': 'A'}]
+    return _validate_verification_ads(
+        'show', 'ep1', processed, original, _segments(), ads_to_remove=[],
+        episode_description=None, min_cut_confidence=0.8, db=_db(),
+        processed_duration=600.0, false_positive_corrections=fps)[0]
+
+
+def test_pass2_keeps_released_seconds_of_a_not_ad_in_processed_time():
+    fp = {'id': 2, 'start': 100.0, 'end': 190.0}
+    assert _pass2_with_fp([fp]) == []
+    assert len(_pass2_with_fp([dict(fp, released=[[100.0, 160.0]])])) == 1
+
+
+def test_pass2_maps_released_seconds_through_pass1_cuts():
+    cut = {'start': 20.0, 'end': 30.0, 'replacement_duration': 0.0}
+    fp = {'id': 2, 'start': 110.0, 'end': 200.0, 'released': [[110.0, 170.0]]}
+    with patch.object(verify, '_build_timestamp_map', wraps=verify._build_timestamp_map), \
+            patch.object(detect, '_build_validator', wraps=detect._build_validator) as build:
+        _validate_verification_ads(
+            'show', 'ep1', [{'start': 100.0, 'end': 160.0, 'confidence': 0.95}],
+            [{'start': 110.0, 'end': 170.0}], _segments(), ads_to_remove=[cut],
+            episode_description=None, min_cut_confidence=0.8, db=_db(),
+            processed_duration=590.0, false_positive_corrections=[fp])
+    mapped = build.call_args.kwargs['false_positive_corrections'][0]
+    assert mapped['id'] == 2
+    assert (mapped['start'], mapped['end']) == (100.0, 190.0)
+    assert mapped['released'] == [[100.0, 160.0]]

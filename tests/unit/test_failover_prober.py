@@ -720,7 +720,7 @@ def test_probe_uses_the_captured_config_when_stale_cache_is_repopulated():
             failover.llm_client._provider_cache.set('openai_api_key', 'stale-key')
         return context
 
-    def record_request(endpoint, api_key):
+    def record_request(endpoint, api_key, request_headers=None):
         requests.append((endpoint, api_key))
         return {'ok': True, 'reachable': True, 'status': 200, 'detail': ''}
 

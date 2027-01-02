@@ -183,12 +183,14 @@ def test_newer_boundary_adjustment_overrides_older_trimmed_confirm(temp_db):
             'start': 120.0,
             'end': 180.0,
             'confirmed_span': {'start': 125.0, 'end': 175.0},
+            'id': 2,
             'correction_type': 'boundary_adjustment',
         },
         {
             'start': 100.0,
             'end': 200.0,
             'confirmed_span': {'start': 120.0, 'end': 180.0},
+            'id': 1,
             'correction_type': 'confirm',
         },
     ]
@@ -230,10 +232,10 @@ def test_corrections_are_scoped_when_episode_ids_collide(temp_db):
         correction_type='confirm', podcast_id=podcast_b,
         episode_id=shared_id, original_bounds={'start': 70, 'end': 80})
 
-    assert temp_db.get_false_positive_corrections(
-        podcast_a, shared_id) == [{'start': 10, 'end': 20}]
-    assert temp_db.get_false_positive_corrections(
-        podcast_b, shared_id) == [{'start': 30, 'end': 40}]
+    assert [(c['start'], c['end']) for c in temp_db.get_false_positive_corrections(
+        podcast_a, shared_id)] == [(10, 20)]
+    assert [(c['start'], c['end']) for c in temp_db.get_false_positive_corrections(
+        podcast_b, shared_id)] == [(30, 40)]
     assert temp_db.get_confirmed_corrections(
         podcast_a, shared_id)[0]['start'] == 50
     assert temp_db.get_confirmed_corrections(

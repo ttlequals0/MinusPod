@@ -48,6 +48,7 @@ from config import (
 from systemone.tuning import profile_payload
 from llm_route import review_route_is_systemone
 from api.podcast_search import resolve_search_provider, search_provider_ready
+from request_headers import header_names
 from database.community_snapshots import SnapshotServerMismatch
 from database.settings import (
     SETTINGS_REGISTRY,
@@ -836,6 +837,7 @@ def _build_settings_payload():
         'secondaryProvider': _sv('secondary_provider', secondary_provider),
         'secondaryProviderBaseUrl': _sv('secondary_provider_base_url', secondary_provider_base_url),
         'secondaryProviderApiKeyConfigured': secondary_provider_api_key_configured,
+        'secondaryProviderHeaderNames': header_names(db, 'secondary_provider_api_key'),
         'providerRequestsPerMin': _sv('provider_requests_per_min', provider_requests_per_min),
         'providerRequestsPerDay': _sv('provider_requests_per_day', provider_requests_per_day),
         'secondaryProviderRequestsPerMin': _sv(
@@ -863,6 +865,7 @@ def _build_settings_payload():
             'failover_llm_verification_model', failover_llm_verification_model),
         'failoverLlmChaptersModel': _sv('failover_llm_chapters_model', failover_llm_chapters_model),
         'failoverLlmApiKeyConfigured': failover_llm_api_key_configured,
+        'failoverLlmHeaderNames': header_names(db, 'failover_llm_api_key'),
         'failoverWhisperEnabled': _sv('failover_whisper_enabled', failover_whisper_enabled),
         'failoverWhisperBackend': _sv('failover_whisper_backend', failover_whisper_backend),
         'failoverWhisperModel': _sv('failover_whisper_model', failover_whisper_model),
@@ -874,6 +877,7 @@ def _build_settings_payload():
         'failoverWhisperMaxAttempts': _sv('failover_whisper_max_attempts', failover_whisper_max_attempts),
         'failoverWhisperLanguage': _sv('failover_whisper_language', failover_whisper_language),
         'failoverWhisperApiKeyConfigured': failover_whisper_api_key_configured,
+        'failoverWhisperHeaderNames': header_names(db, 'failover_whisper_api_key'),
         'failoverProbeIntervalMinutes': _sv(
             'failover_probe_interval_minutes', failover_probe_interval_minutes),
         'failoverRecoveryProbes': _sv('failover_recovery_probes', failover_recovery_probes),
@@ -896,6 +900,7 @@ def _build_settings_payload():
         'whisperBackend': _sv('whisper_backend', whisper_backend),
         'whisperApiBaseUrl': _sv('whisper_api_base_url', whisper_api_base_url),
         'whisperApiKeyConfigured': bool(whisper_api_key),
+        'whisperHeaderNames': header_names(db, 'whisper_api_key'),
         'whisperApiModel': _sv('whisper_api_model', whisper_api_model),
         'whisperLanguage': _sv('whisper_language', whisper_language),
         'whisperComputeType': _sv('whisper_compute_type', whisper_compute_type),

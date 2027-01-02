@@ -344,7 +344,7 @@ On the Ads tab, a row with a saved correction displays a **Remove correction** b
 
 ### Waveform Ad Editor
 
-The editor is a wavesurfer.js waveform for reviewing and adjusting ad detections. Drag the green start and red end pins to set boundaries. On an ad that is already cut, Confirm enables once a boundary moves and saves the adjustment; the audio changes at the next Reprocess > Recut audio.
+The editor is a wavesurfer.js waveform for reviewing and adjusting ad detections. Drag the green start and red end pins to set boundaries. On an ad that is already cut, Confirm enables once a boundary moves and saves the adjustment; the audio changes at the next Reprocess > Recut audio. Seconds that an adjustment adds to an ad are cut even if a neighboring part marked **Not ad** or trimmed covers them, in either save order. A **Not ad** saved later that lies wholly inside the added seconds takes precedence.
 
 - **Playback**: an orange playhead, 1x to 20x zoom (slider or mouse wheel), and a transport bar (skip back, rewind 10s, play, forward 10s, skip forward, stop). A speed dropdown (0.5x to 2x) is alongside play.
 - **Scrubber**: a full-episode scrubber under the zoom slider jumps anywhere regardless of zoom. It shows a muted gray band for the visible slice, a primary-color fill tracking playback, and a thumb at the current position. Click or drag to seek; Arrow keys nudge by 5s (Shift = 10s); Home and End jump to the ends.

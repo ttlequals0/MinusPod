@@ -50,7 +50,8 @@ from llm_client import (
 )
 
 from utils.correction_guard import usable_confirmed_corrections
-from utils.markers import finite_number, held_review_window, parse_ad_markers, user_confirms
+from utils.markers import (finite_number, held_review_window, parse_ad_markers, release_false_positives,
+                           user_confirms)
 from utils.errors import ServiceUnavailableError
 from utils.short_asks import is_clampable_short_ask, unflag
 from utils.time import format_duration
@@ -552,6 +553,7 @@ def _load_user_corrections(slug, episode_id, db, episode=None):
     confirmed_corrections = _usable_confirmed(
         slug, episode_id, db, confirmed_corrections, false_positive_corrections,
         episode=episode)
+    false_positive_corrections = release_false_positives(false_positive_corrections, confirmed_corrections)
     if confirmed_corrections:
         audio_logger.info(f"[{slug}:{episode_id}] Loaded {len(confirmed_corrections)} confirmed corrections")
 

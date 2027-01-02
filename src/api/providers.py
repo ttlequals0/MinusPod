@@ -44,6 +44,10 @@ from provider_probe import (
     same_server as _same_server,
 )
 from rate_limit_hold import clear_holds_for_provider_change
+from request_headers import (
+    HeaderValidationError, apply_header_updates, header_names, header_setting_for, request_headers_for,
+    write_request_headers,
+)
 from secrets_crypto import is_available as crypto_available
 from utils.safe_http import URLTrust, safe_get
 from utils.secret_writes import SecretWriteRejected, set_or_clear_secret
@@ -114,6 +118,7 @@ def _provider_status(db, cfg):
         entry['baseUrl'] = db.get_setting(cfg['base_url']) or ''
     if cfg['model']:
         entry['model'] = db.get_setting(cfg['model']) or ''
+    entry['headerNames'] = header_names(db, cfg['secret'])
     return entry
 
 
@@ -149,6 +154,9 @@ def update_provider(provider):
         if api_key is not None and not isinstance(api_key, str):
             return error_response('apiKey must be a string or null', 400)
 
+    if 'headers' in body and not isinstance(body['headers'], dict):
+        return error_response('headers must be an object of header names to values or null', 400)
+
     if cfg['base_url'] and 'baseUrl' in body:
         url = body['baseUrl']
         if url is not None and not isinstance(url, str):
@@ -172,6 +180,10 @@ def update_provider(provider):
                 set_or_clear_secret(db, cfg['secret'], body['apiKey'])
                 credentials_changed = True
 
+            if body.get('headers'):
+                write_request_headers(db, cfg['secret'], body['headers'])
+                credentials_changed = True
+
             if cfg['base_url'] and 'baseUrl' in body:
                 url = body['baseUrl']
                 if url:
@@ -188,6 +200,8 @@ def update_provider(provider):
                 db, previous_model_identities, {})
     except SecretWriteRejected:
         return error_response('provider_crypto_unavailable', 409)
+    except HeaderValidationError as exc:
+        return error_response(str(exc), 400)
 
     # Identity is read either side of the cache flush: before the write the
     # cache is still current, and after it the next read is fresh.
@@ -233,6 +247,7 @@ def clear_provider(provider):
     with db.settings_transaction():
         previous_model_identities = _model_identity_snapshot(db)
         db.clear_secret(cfg['secret'])
+        db.clear_secret(header_setting_for(cfg['secret']))
         if cfg['base_url']:
             db.set_setting(cfg['base_url'], '')
         changed_stages = _clear_models_for_identity_changes(
@@ -297,7 +312,8 @@ def test_provider(provider):
     cfg = _PROVIDERS[provider]
     db = Database()
     api_key = _resolve_key(db, cfg)
-    if not api_key and provider != 'systemone-compatible':
+    headers = request_headers_for(cfg['secret'], db)
+    if not api_key and not headers and provider != 'systemone-compatible':
         return json_response({'ok': False, 'error': 'no key configured'}, 200)
 
     if provider in (PROVIDER_TYPESAFE, PROVIDER_SYSTEMONE_COMPATIBLE):
@@ -311,11 +327,11 @@ def test_provider(provider):
             except SSRFError:
                 return json_response(
                     {'ok': False, 'error': 'base URL failed SSRF validation'}, 200)
-        result = _probe_systemone_connection(provider, base, api_key or '')
+        result = _probe_systemone_connection(provider, base, api_key or '', headers)
         return json_response(result, 200)
 
     if provider in _FIXED_PROVIDER_PROBES:
-        url, headers = _fixed_probe_request(provider, api_key)
+        url, probe_headers = _fixed_probe_request(provider, api_key)
     else:
         base = db.get_customized_setting(cfg['base_url']) or os.environ.get(cfg['base_env'], '')
         if not base:
@@ -328,7 +344,7 @@ def test_provider(provider):
             # The real client appends /v1 for Ollama; without it a base URL
             # that works for episodes 404s here.
             base = _normalize_base_url_for_provider(PROVIDER_OLLAMA, base)
-        url, headers = _models_request(base, api_key)
+        url, probe_headers = _models_request(base, api_key)
 
     try:
         r = safe_get(
@@ -336,7 +352,8 @@ def test_provider(provider):
             trust=URLTrust.OPERATOR_CONFIGURED,
             timeout=HTTP_TIMEOUT_PROBE,
             max_redirects=HTTP_MAX_REDIRECTS_API,
-            headers=headers,
+            headers=probe_headers,
+            custom_headers=headers,
         )
     except SSRFError:
         return json_response({'ok': False, 'error': 'base URL failed SSRF validation'}, 200)
@@ -347,7 +364,7 @@ def test_provider(provider):
     if r.status_code >= 400:
         return json_response({'ok': False, 'error': f'HTTP {r.status_code}'}, 200)
     if provider == 'openai':
-        checked = _check_openrouter_key(base, api_key, {'ok': True})
+        checked = _check_openrouter_key(base, api_key, {'ok': True}, headers)
         if not checked['ok']:
             return json_response({'ok': False, 'error': checked['detail']}, 200)
     return json_response({'ok': True}, 200)
@@ -394,8 +411,13 @@ def _whisper_connection_test(saved: dict, body: dict):
              'detail': 'Enter a base URL first.'}, 200)
     base = base.strip()
 
-    # Saved key goes out only when the tested URL is the saved server (#544).
-    api_key = saved_key if _same_server(base, saved_base) else ''
+    # Saved key and headers go out only when the tested URL is the saved server (#544).
+    saved_server = _same_server(base, saved_base)
+    api_key = saved_key if saved_server else ''
+    headers, err = _test_headers(
+        saved.get('request_headers') if saved_server else None, body)
+    if err:
+        return err
 
     model = body.get('model') or saved['api_model']
     if not isinstance(model, str):
@@ -404,13 +426,13 @@ def _whisper_connection_test(saved: dict, body: dict):
     if not isinstance(skip_flac, bool):
         return error_response('skipFlacCompression must be a boolean', 400)
     result = transcriber.remote.probe_transcription_endpoint(
-        base, api_key=api_key, model=model, skip_flac_compression=skip_flac)
+        base, api_key=api_key, model=model, skip_flac_compression=skip_flac, request_headers=headers)
     if result.get('ok'):
         # refresh=True: re-probe rather than report a cached result. If a
         # probe for this backend is already running, that one's result is
         # reused instead.
         health = transcriber.remote.probe_whisper_health(
-            base_url=base, api_key=api_key, refresh=True)
+            base_url=base, api_key=api_key, refresh=True, request_headers=headers)
         result['health'] = health
         summary = _health_detail(health)
         if summary:
@@ -418,7 +440,17 @@ def _whisper_connection_test(saved: dict, body: dict):
     return json_response(result, 200)
 
 
-def _probe_models_for_base(provider, base, saved_key, gate_base):
+def _test_headers(saved: dict | None, body: dict):
+    """(headers, error response): the saved set, if allowed, with the body's unsaved `headers` applied for one request."""
+    if 'headers' not in body:
+        return dict(saved or {}), None
+    try:
+        return apply_header_updates(saved or {}, body['headers']), None
+    except HeaderValidationError as exc:
+        return None, error_response(str(exc), 400)
+
+
+def _probe_models_for_base(provider, base, saved_key, gate_base, saved_headers, body):
     """Validate a tested base URL and probe its models endpoint (#544)."""
     if base is not None and not isinstance(base, str):
         return error_response('baseUrl must be a string', 400)
@@ -433,14 +465,18 @@ def _probe_models_for_base(provider, base, saved_key, gate_base):
     # The saved API key goes out only when the tested URL points at the same server as the
     # explicitly saved base URL; otherwise any session could exfiltrate the stored key by
     # "testing" a URL they control.
-    api_key = saved_key if _same_server(base, gate_base) else ''
+    saved_server = _same_server(base, gate_base)
+    api_key = saved_key if saved_server else ''
+    headers, err = _test_headers(saved_headers if saved_server else None, body)
+    if err:
+        return err
 
     # The real client appends /v1 for Ollama; the probe must match or a
     # URL that works for episodes would fail the test and vice versa.
     norm = _normalize_base_url_for_provider(
         PROVIDER_OLLAMA if provider == PROVIDER_OLLAMA
         else PROVIDER_OPENAI_COMPATIBLE, base)
-    return json_response(_probe_models_endpoint(norm, api_key), 200)
+    return json_response(_probe_models_endpoint(norm, api_key, headers), 200)
 
 
 def _json_object_body():
@@ -475,9 +511,12 @@ def test_provider_connection(provider):
         # Fixed public endpoint: nothing configurable to accept from the
         # body, saved key only.
         api_key = _resolve_key(Database(), _PROVIDERS[provider]) or ''
+        headers, err = _test_headers(request_headers_for(_PROVIDERS[provider]['secret']), body)
+        if err:
+            return err
         if provider == PROVIDER_TYPESAFE:
-            return json_response(_probe_systemone_connection(provider, None, api_key), 200)
-        return json_response(_probe_fixed_endpoint(provider, api_key), 200)
+            return json_response(_probe_systemone_connection(provider, None, api_key, headers), 200)
+        return json_response(_probe_fixed_endpoint(provider, api_key, headers), 200)
 
     if provider == 'whisper':
         # Saved values come from the resolver the real transcription path uses, so the probe
@@ -506,8 +545,12 @@ def test_provider_connection(provider):
         # (or an operator-set env var) may receive the stored key.
         gate_base = db.get_customized_setting(cfg['base_url']) \
             or os.environ.get(cfg['base_env'], '')
-        api_key = saved_key if _same_server(base, gate_base) else ''
-        return json_response(_probe_systemone_connection(provider, base, api_key), 200)
+        saved_server = _same_server(base, gate_base)
+        api_key = saved_key if saved_server else ''
+        headers, err = _test_headers(request_headers_for(cfg['secret'], db) if saved_server else None, body)
+        if err:
+            return err
+        return json_response(_probe_systemone_connection(provider, base, api_key, headers), 200)
 
     # Resolve the default like the real LLM client (DB, then env, then default);
     # the key gate below only ever sees an explicitly saved URL, never that
@@ -521,7 +564,8 @@ def test_provider_connection(provider):
         or os.environ.get(cfg['base_env'], '')
 
     base = body['baseUrl'] if 'baseUrl' in body else saved_base
-    return _probe_models_for_base(provider, base, saved_key, gate_base)
+    return _probe_models_for_base(
+        provider, base, saved_key, gate_base, request_headers_for(cfg['secret'], db), body)
 
 
 # Provider types the secondary slot accepts, matching VALID_LLM_PROVIDERS
@@ -552,7 +596,7 @@ def test_secondary_provider_connection():
     return _llm_slot_connection_test(
         db.get_setting('secondary_provider'), db.get_customized_setting('secondary_provider_base_url') or '',
         get_effective_secondary_provider_api_key, body,
-        'Configure a secondary provider type first.')
+        'Configure a secondary provider type first.', key_setting='secondary_provider_api_key')
 
 
 @api.route('/settings/providers/failover/test-connection', methods=['POST'])
@@ -567,12 +611,13 @@ def test_failover_provider_connection():
         failover.failover_llm_config()['provider'],
         Database().get_customized_setting('failover_llm_base_url') or '',
         get_effective_failover_llm_api_key, body,
-        'Configure a failover provider type first.', allow_systemone=False)
+        'Configure a failover provider type first.', allow_systemone=False,
+        key_setting='failover_llm_api_key')
 
 
 def _llm_slot_connection_test(saved_type, gate_base: str, saved_key_fn, body: dict,
-                              missing_type_detail: str, allow_systemone=True):
-    """Test a provider slot, reusing its saved key only for the saved provider type."""
+                              missing_type_detail: str, allow_systemone=True, *, key_setting: str):
+    """Test a provider slot, reusing its saved key and headers only for the saved provider type."""
     provider = body['provider'] if 'provider' in body else saved_type
     if provider is not None and not isinstance(provider, str):
         return error_response('provider must be a string', 400)
@@ -589,8 +634,10 @@ def _llm_slot_connection_test(saved_type, gate_base: str, saved_key_fn, body: di
     # override must not borrow it: that would ship the key to a vendor the
     # operator never designated.
     saved_key = ''
+    saved_headers = None
     if provider == (saved_type or ''):
         saved_key = saved_key_fn() or ''
+        saved_headers = request_headers_for(key_setting)
 
     if provider in (PROVIDER_TYPESAFE, PROVIDER_SYSTEMONE_COMPATIBLE):
         base = (body['baseUrl'] if 'baseUrl' in body else gate_base) \
@@ -609,18 +656,26 @@ def _llm_slot_connection_test(saved_type, gate_base: str, saved_key_fn, body: di
                 return json_response(
                     {'ok': False, 'reachable': False,
                      'detail': 'Base URL failed SSRF validation.'}, 200)
-            api_key = saved_key if _same_server(base, gate_base) else ''
+            saved_server = _same_server(base, gate_base)
+            api_key = saved_key if saved_server else ''
+            saved_headers = saved_headers if saved_server else None
         else:
             api_key = saved_key
-        return json_response(_probe_systemone_connection(provider, base, api_key), 200)
+        headers, err = _test_headers(saved_headers, body)
+        if err:
+            return err
+        return json_response(_probe_systemone_connection(provider, base, api_key, headers), 200)
 
     if provider in _FIXED_PROVIDER_PROBES:
-        return json_response(_probe_fixed_endpoint(provider, saved_key), 200)
+        headers, err = _test_headers(saved_headers, body)
+        if err:
+            return err
+        return json_response(_probe_fixed_endpoint(provider, saved_key, headers), 200)
 
     # Effective default matches llm_route; the key gate below sees only an
     # explicitly saved URL, never that default.
     base = body['baseUrl'] if 'baseUrl' in body else (gate_base or DEFAULT_OPENAI_BASE_URL)
-    return _probe_models_for_base(provider, base, saved_key, gate_base)
+    return _probe_models_for_base(provider, base, saved_key, gate_base, saved_headers, body)
 
 
 @api.route('/settings/providers/failover-whisper/test-connection', methods=['POST'])

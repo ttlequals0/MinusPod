@@ -251,6 +251,54 @@ def _fmt_feed_refresh_failed(ctx):
                            'detail.')
 
 
+def _feed_library_rows(ctx):
+    return [
+        ('Podcast', f"{_value(ctx.get('podcast_name'))} ({_value(ctx.get('slug'))})"),
+        ('Feed type', _value(ctx.get('feed_type'))),
+        ('Source', _value(ctx.get('feed_url'))),
+    ]
+
+
+def _fmt_feed_added_or_removed(event):
+    def fmt(ctx):
+        subject = f"[MinusPod] {event}: {ctx.get('podcast_name', 'unknown')}"
+        rows = _feed_library_rows(ctx) + [('Timestamp', _display_timestamp(ctx))]
+        return subject, rows, None
+    return fmt
+
+
+_fmt_feed_added = _fmt_feed_added_or_removed('Feed Added')
+_fmt_feed_removed = _fmt_feed_added_or_removed('Feed Removed')
+
+
+def _fmt_feed_updated(ctx):
+    subject = f"[MinusPod] Feed Updated: {ctx.get('podcast_name', 'unknown')}"
+    rows = _feed_library_rows(ctx)
+    rows.append(('Changed', ', '.join(ctx.get('changed') or []) or 'unknown'))
+    if ctx.get('previous_name'):
+        rows.append(('Previous name', _value(ctx.get('previous_name'))))
+    rows.append(('Timestamp', _display_timestamp(ctx)))
+    return subject, rows, None
+
+
+FEEDS_IMPORTED_MAX_NAMES = 50
+
+
+def _fmt_feeds_imported(ctx):
+    count = ctx.get('count') or 0
+    noun = 'feed' if count == 1 else 'feeds'
+    subject = f"[MinusPod] Feeds Imported: {count} {noun}"
+    source = {'opml': 'OPML', 'config': 'Configuration'}.get(ctx.get('source'), _value(ctx.get('source')))
+    rows = [('Import type', source), ('Feeds added', _value(count))]
+    feeds = ctx.get('feeds') or []
+    for feed in feeds[:FEEDS_IMPORTED_MAX_NAMES]:
+        rows.append(('Feed', f"{_value(feed.get('podcast_name'))} ({_value(feed.get('slug'))})"))
+    if count > FEEDS_IMPORTED_MAX_NAMES:
+        rows.append(('More', f"{count - FEEDS_IMPORTED_MAX_NAMES} more feeds added"))
+    rows.append(('Timestamp', _display_timestamp(ctx)))
+    return subject, rows, None
+
+
 def _fmt_feed_refresh_recovered(ctx):
     subject = f"[MinusPod] Feed Refresh Recovered: {ctx.get('podcast_name', 'unknown')}"
     rows = [
@@ -374,6 +422,10 @@ FORMATTERS = {
     'Rate Limit Structural': _fmt_rate_limit_structural,
     'Feed Refresh Failed': _fmt_feed_refresh_failed,
     'Feed Refresh Recovered': _fmt_feed_refresh_recovered,
+    'Feed Added': _fmt_feed_added,
+    'Feed Updated': _fmt_feed_updated,
+    'Feed Removed': _fmt_feed_removed,
+    'Feeds Imported': _fmt_feeds_imported,
     'Update Available': _fmt_update_available,
     'Cue Template Quiet': _fmt_cue_template_quiet,
     'Queue Held': _fmt_queue_held,

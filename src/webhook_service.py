@@ -33,6 +33,10 @@ EVENT_RATE_LIMIT_STRUCTURAL = 'Rate Limit Structural'
 EVENT_LIMIT_EXCEEDED = 'Limit Exceeded'
 EVENT_FEED_REFRESH_FAILED = 'Feed Refresh Failed'
 EVENT_FEED_REFRESH_RECOVERED = 'Feed Refresh Recovered'
+EVENT_FEED_ADDED = 'Feed Added'
+EVENT_FEED_UPDATED = 'Feed Updated'
+EVENT_FEED_REMOVED = 'Feed Removed'
+EVENT_FEEDS_IMPORTED = 'Feeds Imported'
 EVENT_UPDATE_AVAILABLE = 'Update Available'
 EVENT_CUE_TEMPLATE_QUIET = 'Cue Template Quiet'
 EVENT_QUEUE_HELD = 'Queue Held'
@@ -51,6 +55,10 @@ VALID_EVENTS = {
     EVENT_LIMIT_EXCEEDED,
     EVENT_FEED_REFRESH_FAILED,
     EVENT_FEED_REFRESH_RECOVERED,
+    EVENT_FEED_ADDED,
+    EVENT_FEED_UPDATED,
+    EVENT_FEED_REMOVED,
+    EVENT_FEEDS_IMPORTED,
     EVENT_UPDATE_AVAILABLE,
     EVENT_CUE_TEMPLATE_QUIET,
     EVENT_QUEUE_HELD,
@@ -62,6 +70,7 @@ VALID_EVENTS = {
 }
 _EPISODE_EVENTS = frozenset((
     EVENT_EPISODE_PROCESSED, EVENT_EPISODE_AWAITING_APPROVAL, EVENT_EPISODE_PENDING_REVIEW))
+FEEDS_IMPORTED_MAX_LISTED = 500
 
 # Maps the API-facing failover target names to webhook/email payload values,
 # kept local to avoid importing failover (which imports this module).
@@ -200,6 +209,36 @@ _ALERT_SAMPLE_CONTEXTS = {
         'podcast_name': 'My Podcast',
         'feed_url': 'https://feeds.example.com',
         'failure_count': 3,
+    },
+    EVENT_FEED_ADDED: {
+        'slug': 'my-podcast',
+        'podcast_name': 'My Podcast',
+        'feed_type': 'subscribed',
+        'feed_url': 'https://feeds.example.com',
+    },
+    EVENT_FEED_UPDATED: {
+        'slug': 'my-podcast',
+        'podcast_name': 'My Podcast',
+        'feed_type': 'subscribed',
+        'feed_url': 'https://feeds.example.com',
+        'changed': ['title'],
+        'previous_name': 'Old Podcast Name',
+    },
+    EVENT_FEED_REMOVED: {
+        'slug': 'my-podcast',
+        'podcast_name': 'My Podcast',
+        'feed_type': 'subscribed',
+        'feed_url': 'https://feeds.example.com',
+    },
+    EVENT_FEEDS_IMPORTED: {
+        'source': 'opml',
+        'count': 2,
+        'feeds': [
+            {'slug': 'my-podcast', 'podcast_name': 'My Podcast', 'feed_type': 'subscribed',
+             'feed_url': 'https://feeds.example.com'},
+            {'slug': 'other-podcast', 'podcast_name': 'Other Podcast', 'feed_type': 'subscribed',
+             'feed_url': 'https://feeds.example.com'},
+        ],
     },
     EVENT_UPDATE_AVAILABLE: {
         'version': '2.74.0',
@@ -629,6 +668,60 @@ def fire_feed_refresh_failed_event(slug, podcast_name, feed_url, error_message,
         'failure_count': failure_count,
     }, f"slug={slug}, failures={failure_count}",
         dedup_key=f"{EVENT_FEED_REFRESH_FAILED}:{slug}")
+
+
+def _public_source(source_url):
+    """Scheme and host of an upstream source; empty for local feeds."""
+    return safe_url_for_log(source_url) if str(source_url).startswith('http') else ''
+
+
+def fire_feed_library_event(event, slug, podcast_name, feed_type, source_url,
+                            changed=None, previous_name=None):
+    """Fire Feed Added, Feed Updated or Feed Removed. Never raises; undeduplicated."""
+    context = {
+        'slug': slug,
+        'podcast_name': podcast_name,
+        'feed_type': feed_type,
+        'feed_url': _public_source(source_url),
+    }
+    if changed is not None:
+        context['changed'] = changed
+    if previous_name is not None:
+        context['previous_name'] = previous_name
+    try:
+        return _fire_alert_event(event, context, f"slug={slug}", dedup=False)
+    except Exception:
+        logger.exception("Failed to fire %s event for %s", event, slug)
+        return False
+
+
+def imported_feed_entry(slug, podcast_name, feed_type, source_url):
+    """One feed of a Feeds Imported event."""
+    return {'slug': slug, 'podcast_name': podcast_name, 'feed_type': feed_type, 'source_url': source_url}
+
+
+def fire_feeds_imported_event(source, feeds):
+    """Fire one Feeds Imported event; the payload list is capped, `count` is the real total. Never raises."""
+    if not feeds:
+        return False
+    context = {
+        'source': source,
+        'count': len(feeds),
+        'feeds': [{
+            'slug': f['slug'],
+            'podcast_name': f['podcast_name'],
+            'feed_type': f['feed_type'],
+            'feed_url': _public_source(f.get('source_url')),
+        } for f in feeds[:FEEDS_IMPORTED_MAX_LISTED]],
+    }
+    if len(feeds) > FEEDS_IMPORTED_MAX_LISTED:
+        context['truncated'] = True
+    try:
+        return _fire_alert_event(EVENT_FEEDS_IMPORTED, context, f"source={source}, count={len(feeds)}",
+                                 dedup=False)
+    except Exception:
+        logger.exception("Failed to fire %s event", EVENT_FEEDS_IMPORTED)
+        return False
 
 
 def fire_feed_refresh_recovered_event(slug, podcast_name, feed_url, failure_count):

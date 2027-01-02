@@ -149,7 +149,7 @@ def _clamped_concurrency(value) -> int:
 
 def probe_whisper_health(base_url: str | None = None, samples: int = 8,
                          timeout: float = 5.0, api_key: str | None = None,
-                         refresh: bool = False,
+                         refresh: bool = False, request_headers: dict | None = None,
                          budget: float = _HEALTH_PROBE_BUDGET_SECONDS) -> dict:
     """Sample a self-hosted Whisper backend's optional /health endpoint.
 
@@ -169,6 +169,8 @@ def probe_whisper_health(base_url: str | None = None, samples: int = 8,
         return {'available': False}
     if api_key is None:
         api_key = whisper_settings['api_key'] if whisper_settings else ''
+    if request_headers is None:
+        request_headers = whisper_settings.get('request_headers') if whisper_settings else {}
 
     cache_key = base_url.rstrip('/')
     if not refresh:
@@ -189,14 +191,15 @@ def probe_whisper_health(base_url: str | None = None, samples: int = 8,
         return (_health_cache.get(cache_key) or _last_good_health(cache_key)
                 or {'available': False})
     try:
-        return _probe_whisper_health(cache_key, samples, timeout, api_key, refresh, budget)
+        return _probe_whisper_health(cache_key, samples, timeout, api_key, refresh, budget, request_headers)
     finally:
         with _health_inflight_lock:
             _health_inflight.discard(cache_key)
 
 
 def _probe_whisper_health(cache_key: str, samples: int, timeout: float,
-                          api_key: str | None, refresh: bool, budget: float) -> dict:
+                          api_key: str | None, refresh: bool, budget: float,
+                          request_headers: dict | None = None) -> dict:
     """probe_whisper_health's body, run with this backend marked in flight."""
     url = f"{cache_key}/health"
     headers = _bearer_headers(api_key)
@@ -210,7 +213,8 @@ def _probe_whisper_health(cache_key: str, samples: int, timeout: float,
             break
         try:
             response = safe_get(url, trust=URLTrust.OPERATOR_CONFIGURED,
-                                timeout=timeout, headers=headers)
+                                timeout=timeout, headers=headers,
+                                custom_headers=request_headers)
             if response.status_code != 200:
                 continue
             body = response.json()
@@ -311,7 +315,8 @@ def _probe_upload(skip_flac_compression: bool) -> tuple[str, bytes]:
 
 def probe_transcription_endpoint(base_url: str, api_key: str = '',
                                  model: str = 'whisper-1',
-                                 skip_flac_compression: bool = True) -> dict:
+                                 skip_flac_compression: bool = True,
+                                 request_headers: dict | None = None) -> dict:
     """End-to-end reachability test for a remote transcription endpoint (#544).
 
     Uploads one second of generated audio with the real path's URL, auth header,
@@ -344,6 +349,7 @@ def probe_transcription_endpoint(base_url: str, api_key: str = '',
             data=form_data,
             headers=headers,
             stream=True,
+            custom_headers=request_headers,
         ),
         probe_timeout,
         log_context=safe_url_for_log(url),
@@ -453,6 +459,7 @@ def _post_once(url, headers, transcribe_path, form_data, whisper_settings, max_a
                         files={'file': (os.path.basename(transcribe_path), audio_file)},
                         data=form_data,
                         headers=headers,
+                        custom_headers=whisper_settings.get('request_headers'),
                     )
         except requests.RequestException as exc:
             logger.warning(

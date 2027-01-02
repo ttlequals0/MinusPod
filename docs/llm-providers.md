@@ -14,6 +14,7 @@
 - [Using LLMTR](#using-llmtr)
 - [Using System One](#using-system-one)
 - [What is sent to the LLM provider](#what-is-sent-to-the-llm-provider)
+- [Custom request headers](#custom-request-headers)
 - [Running without an LLM](#running-without-an-llm)
 - [Per-Stage Providers](#per-stage-providers)
 - [LLM Pricing](#llm-pricing)
@@ -417,6 +418,18 @@ The switch is off by default. Only the OpenAI-compatible and OpenRouter provider
 Audio tokens bill as normal input tokens unless the provider reports a cost. A model with a separate audio rate can make the estimated cost differ from the bill.
 
 If a clip cannot be cut, or the provider fails or refuses a request that included audio, the server logs an error and repeats the same review from text alone. The review and the episode are not failed. See [Ad Reviewer](configuration.md#ad-reviewer) and the `REVIEWER_AUDIO_ENABLED` entry in [Environment variables](environment-variables.md).
+
+## Custom request headers
+
+A provider behind a gateway, such as Cloudflare Access, can need extra HTTP headers besides the API key. Each key set (each provider's API key, the secondary provider, the LLM failover provider, the transcription API, and the transcriber failover) has its own optional header set, for example, `CF-Access-Client-Id` and `CF-Access-Client-Secret` with their values. Set them under the key field in Settings > AI and transcription, in **Custom request headers**, or with `headers` on `PUT /api/v1/settings/providers/{provider}`.
+
+- Values are write-only. They are stored encrypted like the API key, and only the header names are displayed afterward.
+- A header is sent only with requests made with that key set: episode processing, connection tests, model lists, and transcription. It is never sent with another key set's requests.
+- A configured header replaces a header MinusPod would send under the same name. `Host`, `Content-Length`, `Transfer-Encoding`, and `Connection` cannot be set.
+- A redirect to a different host drops the custom headers. A key set is limited to 10 headers.
+- A connection test sends the saved headers only when the tested URL is the saved server. Headers typed into the form are used for that test only.
+- Clearing only the API key keeps the headers, because a gateway can be the only authentication. Deleting the provider removes its headers, and resetting the ad detection settings removes the headers of each key that the reset clears. Remove a single header by sending its name with a null value.
+- Configuration export includes the headers, and an import that moves the endpoint without new headers removes the saved ones.
 
 ## Running without an LLM
 

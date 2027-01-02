@@ -1327,6 +1327,10 @@ export interface Settings {
   failoverWhisperMaxAttempts: SettingValueNumberOrNull;
   failoverWhisperLanguage: SettingValue;
   failoverWhisperApiKeyConfigured: boolean;
+  secondaryProviderHeaderNames?: string[];
+  failoverLlmHeaderNames?: string[];
+  failoverWhisperHeaderNames?: string[];
+  whisperHeaderNames?: string[];
   failoverProbeIntervalMinutes: SettingValueNumber;
   failoverRecoveryProbes: SettingValueNumber;
   // Blank per-provider overrides fall back to the provider type's default
@@ -1753,6 +1757,10 @@ export interface UpdateSettingsPayload {
   failoverLlmVerificationModel?: string;
   failoverLlmChaptersModel?: string;
   failoverLlmApiKey?: string;
+  secondaryProviderHeaders?: Record<string, string | null>;
+  failoverLlmHeaders?: Record<string, string | null>;
+  failoverWhisperHeaders?: Record<string, string | null>;
+  whisperHeaders?: Record<string, string | null>;
   failoverWhisperEnabled?: boolean;
   failoverWhisperBackend?: WhisperBackend;
   failoverWhisperModel?: string;

@@ -15,7 +15,7 @@ from scripts.demo.export_allowlist import (
 )
 from secrets_crypto import SECRET_SETTING_KEYS
 
-DENY = re.compile(r'(_api_key|_secret|password|_url|webhook|email_|_dest|salt|flask_|auth_|youtube_proxy|ytdlp_extra_args)')
+DENY = re.compile(r'(_api_key|_request_headers|_secret|password|_url|webhook|email_|_dest|salt|flask_|auth_|youtube_proxy|ytdlp_extra_args)')
 
 EMPTIED = {
     'processing_runs', 'upload_reservations', 'auto_process_queue',

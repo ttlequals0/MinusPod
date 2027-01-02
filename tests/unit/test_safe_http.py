@@ -449,3 +449,9 @@ def test_safe_head_stops_at_its_total_deadline():
             safe_http.safe_head('http://127.0.0.1:1/', URLTrust.OPERATOR_CONFIGURED, deadline=time.monotonic() + 0.1)
         assert time.monotonic() - start < 2.0
         release.set()
+
+
+def test_custom_headers_refuse_a_plain_session():
+    with pytest.raises(ValueError, match='custom_headers'):
+        safe_post('http://127.0.0.1:1/', URLTrust.OPERATOR_CONFIGURED, session=MagicMock(),
+                  custom_headers={'X-Key': 'v'})

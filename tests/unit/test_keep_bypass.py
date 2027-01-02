@@ -29,6 +29,7 @@ from audio_processor import AudioProcessor
 from config import count_pending_review, HOLD_REASON_VERIFICATION_KEPT_CONFLICT
 from tests.unit.marker_test_utils import applied_cut
 from utils.markers import mark_distinct_merge
+from utils.time import ranges_overlap
 from tests.unit.pipeline_test_utils import SEGMENTS, _run_pipeline
 from tests.unit.recut_test_utils import _recut_render_call
 
@@ -875,7 +876,7 @@ class TestLateKeepPartitionBeforeSweeps:
         assert len(audio_segments) == 1
         assert audio_segments[0]['start'] == 90.0
         assert not any(
-            verify.ranges_overlap(s['start'], s['end'], 70.0, 85.0)
+            ranges_overlap(s['start'], s['end'], 70.0, 85.0)
             for s in audio_segments
         )
 
