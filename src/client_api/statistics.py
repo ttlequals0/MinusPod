@@ -72,9 +72,12 @@ def listening_history():
     return json_response(page)
 
 
-@client.route('/listening/wrap/<int:year>', methods=['GET'])
+@client.route('/listening/wrap/<year>', methods=['GET'])
 @library_limit
 def listening_year_wrap(year):
+    if not (year.isascii() and year.isdigit()):  # an int converter would answer the router's non-JSON 404
+        return client_error('No listening in that year', 404)
+    year = int(year)
     try:
         offset = _offset()
     except ValueError as exc:

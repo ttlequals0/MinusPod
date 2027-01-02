@@ -136,7 +136,7 @@ def test_history_pages_with_a_cursor(db, device):
 
 def test_the_wrap_is_404_for_a_year_without_listening_and_a_future_year(db, device):
     upload(device, listened(1, DEC_28))
-    for year in (2025, 2099, 1999, 2101):
+    for year in (2025, 2099, 1999, 2101, 'x', '-1', '20.5'):
         reply = get(device, f'/listening/wrap/{year}')
         assert reply.status_code == 404, year
         assert_response_conforms('get', '/client/listening/wrap/{year}', reply, status=404)
