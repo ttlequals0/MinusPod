@@ -13,6 +13,7 @@ CLIENT_LIMITS = {
     'pairingCodeMinutes': ('client_pairing_code_minutes', 10, 1, 60),
     'pairingPinAttempts': ('client_pairing_max_attempts', 5, 3, 10),
     'requestsPerDay': ('client_requests_per_day', 50, 1, 1000),
+    'newFeedsPerProfilePerDay': ('client_new_feeds_per_profile_per_day', 50, 1, 500),
 }
 
 def client_limit(db, name: str) -> int:

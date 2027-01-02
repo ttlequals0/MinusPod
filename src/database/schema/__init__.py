@@ -311,6 +311,7 @@ class SchemaMixin(DeferredUpgradeMixin):
         'client_processing_requests',
         'client_events',
         'profile_follows',
+        'client_feed_additions',
         'episode_downloads',
         'ip_geo_cache',
         'provider_spend_reservations',
@@ -785,6 +786,8 @@ class SchemaMixin(DeferredUpgradeMixin):
             conn, 'device_tokens', 'app_version', 'TEXT', self._get_table_columns(conn, 'device_tokens'))
         self._add_column_if_missing(
             conn, 'profiles', 'requests_reset_at', 'TEXT', self._get_table_columns(conn, 'profiles'))
+        self._add_column_if_missing(
+            conn, 'profiles', 'first_match_at', 'TEXT', self._get_table_columns(conn, 'profiles'))
         self._add_column_if_missing(
             conn, 'device_tokens', 'feed_key_secret_enc', 'TEXT', self._get_table_columns(conn, 'device_tokens'))
         ledger_cols = self._get_table_columns(conn, 'llm_call_usage')
@@ -1764,6 +1767,9 @@ class SchemaMixin(DeferredUpgradeMixin):
             conn.execute("CREATE INDEX IF NOT EXISTS idx_podcasts_network_id ON podcasts(network_id)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_podcasts_dai_platform ON podcasts(dai_platform)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_podcasts_source_guid ON podcasts(lower(source_guid))")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_podcasts_source_url ON podcasts(source_url)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_episodes_original_url ON episodes(original_url)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_episodes_latest ON episodes(COALESCE(published_at, created_at), id)")
             conn.commit()
         except Exception as e:
             logger.debug(f"Index creation (may already exist): {e}")

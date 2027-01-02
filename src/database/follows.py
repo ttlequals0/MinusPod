@@ -50,6 +50,13 @@ class FollowMixin:
             "SELECT 1 FROM profile_follows WHERE profile_id = ? AND podcast_id = ?",
             (profile_id, podcast_id)).fetchone() is not None
 
+    def get_profile_follow(self, profile_id: int, podcast_id: int) -> dict | None:
+        """The profile's follow of a show: podcast_id, route, created_at; None when it does not follow."""
+        row = self.get_connection().execute(
+            "SELECT podcast_id, route, created_at FROM profile_follows WHERE profile_id = ? AND podcast_id = ?",
+            (profile_id, podcast_id)).fetchone()
+        return dict(row) if row else None
+
     def list_profile_follows(self, profile_id: int) -> list[dict]:
         """A profile's follows, oldest first: podcast_id, route, created_at."""
         rows = self.get_connection().execute(

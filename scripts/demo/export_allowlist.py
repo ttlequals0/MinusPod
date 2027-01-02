@@ -31,7 +31,7 @@ _EMPTIED = (
     'provider_spend_reservations', 'cue_candidate_scans', 'cue_threshold_scans',
     'cue_cross_episode_scans', 'cue_window_optimize_scans', 'auth_failures', 'api_tokens',
     'profiles', 'device_tokens', 'pairing_codes', 'client_processing_requests', 'client_events',
-    'profile_follows', 'search_index_changes', 'search_index', 'text_patterns',
+    'profile_follows', 'client_feed_additions', 'search_index_changes', 'search_index', 'text_patterns',
     '_orphaned_audio_fingerprints', 'episode_feed_details', 'episode_snap_stats',
     'episode_detection_markers',
     'audio_fingerprint_matches', 'deferred_upgrade_steps', 'community_pattern_snapshots', 'community_outbox',
@@ -321,7 +321,7 @@ DEMO_SETTINGS_EXCLUDE: frozenset[str] = RUN_STATE_SETTINGS | frozenset({
     'client_pairing_code_minutes', 'client_pairing_max_attempts', 'client_addresses',
     'client_sessions_per_profile', 'client_items_per_profile', 'client_item_bytes_per_profile',
     'client_statistics_rows_per_profile', 'client_event_retention_days', 'client_latest_per_request',
-    'client_requests_per_day', 'client_retention_protect_days', 'client_device_can_add_show',
+    'client_requests_per_day', 'client_new_feeds_per_profile_per_day', 'client_retention_protect_days', 'client_device_can_add_show',
     'client_retention_protect_in_use', 'client_feedback_mode', 'client_poke_allowed_hosts',
     'client_poke_access_tokens',
     # The demo serves its own files: no media address and no key switch

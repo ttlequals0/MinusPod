@@ -75,7 +75,8 @@ def test_the_defaults_match_the_contract(session):
     assert body['limits'] == {
         'profiles': 50, 'devicesPerProfile': 25, 'sessionsPerProfile': 500000, 'itemsPerProfile': 200000,
         'itemBytesPerProfile': 67108864, 'statisticsRowsPerProfile': 1000000, 'eventRetentionDays': 30,
-        'latestPerRequest': 10, 'pairingCodeMinutes': 10, 'pairingPinAttempts': 5, 'requestsPerDay': 50}
+        'latestPerRequest': 10, 'pairingCodeMinutes': 10, 'pairingPinAttempts': 5, 'requestsPerDay': 50,
+        'newFeedsPerProfilePerDay': 50}
     assert len(body['addresses']) == 1
 
 
@@ -86,7 +87,7 @@ def test_a_change_round_trips_without_a_restart(session, db):
             'limits': {'profiles': 7, 'devicesPerProfile': 3, 'pairingCodeMinutes': 5, 'pairingPinAttempts': 4,
                        'sessionsPerProfile': 20000, 'itemsPerProfile': 30000, 'itemBytesPerProfile': 9000000,
                        'statisticsRowsPerProfile': 200000, 'eventRetentionDays': 14, 'latestPerRequest': 20,
-                       'requestsPerDay': 100}}
+                       'requestsPerDay': 100, 'newFeedsPerProfilePerDay': 20}}
     resp = _put(session, body)
     assert_response_conforms('put', '/settings/client', resp)
     saved = session.get(URL).get_json()

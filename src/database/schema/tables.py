@@ -735,7 +735,8 @@ TABLE_DDL['profiles'] = """CREATE TABLE IF NOT EXISTS profiles (
     listening_library_id TEXT,
     listening_purged_seq INTEGER NOT NULL DEFAULT 0,
     listening_items_purged_seq INTEGER NOT NULL DEFAULT 0,
-    requests_reset_at TEXT
+    requests_reset_at TEXT,
+    first_match_at TEXT
 )"""
 
 TABLE_DDL['device_tokens'] = """CREATE TABLE IF NOT EXISTS device_tokens (
@@ -803,6 +804,13 @@ TABLE_DDL['profile_follows'] = """CREATE TABLE IF NOT EXISTS profile_follows (
     route TEXT NOT NULL CHECK(route IN ('direct', 'minuspod')),
     created_at TEXT NOT NULL,
     PRIMARY KEY (profile_id, podcast_id)
+)"""
+
+TABLE_DDL['client_feed_additions'] = """CREATE TABLE IF NOT EXISTS client_feed_additions (
+    profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+    day TEXT NOT NULL,
+    added INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (profile_id, day)
 )"""
 
 CLIENT_IDENTITY_INDEX_SQL = (
@@ -1583,6 +1591,7 @@ CREATE INDEX IF NOT EXISTS idx_feed_subscriber_keys_podcast
 """ + TABLE_DDL['client_processing_requests'] + """;
 """ + TABLE_DDL['client_events'] + """;
 """ + TABLE_DDL['profile_follows'] + """;
+""" + TABLE_DDL['client_feed_additions'] + """;
 """ + ";\n".join(CLIENT_IDENTITY_INDEX_SQL) + """;
 
 """ + TABLE_DDL['episode_downloads'] + """;
@@ -1651,6 +1660,8 @@ CREATE INDEX IF NOT EXISTS idx_queue_pending_lane ON auto_process_queue(status, 
 
 CREATE INDEX IF NOT EXISTS idx_podcasts_slug ON podcasts(slug);
 CREATE INDEX IF NOT EXISTS idx_podcasts_source_guid ON podcasts(lower(source_guid));
+CREATE INDEX IF NOT EXISTS idx_podcasts_source_url ON podcasts(source_url);
+CREATE INDEX IF NOT EXISTS idx_episodes_original_url ON episodes(original_url);
 CREATE INDEX IF NOT EXISTS idx_episodes_podcast_id ON episodes(podcast_id);
 CREATE INDEX IF NOT EXISTS idx_episodes_episode_id ON episodes(episode_id);
 CREATE INDEX IF NOT EXISTS idx_episodes_podcast_episode ON episodes(podcast_id, episode_id);
