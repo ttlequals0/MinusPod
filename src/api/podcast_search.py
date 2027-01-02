@@ -158,20 +158,25 @@ def search_directory(query: str) -> tuple[list[dict], str]:
     return results, provider
 
 
+def directory_search_response(query: str, fail):
+    """The search answer for a query; `fail(message, status)` builds the caller's error response."""
+    query = query.strip()
+    if not query:
+        return fail('Query parameter "q" is required', 400)
+    try:
+        results, provider = search_directory(query)
+    except DirectorySearchError as e:
+        return fail(str(e), e.status)
+    return json_response({'results': results, 'provider': provider})
+
+
 @api.route('/podcast-search', methods=['GET'])
 @log_request
 @limiter.limit("30 per minute")
 def search_podcasts():
     """Search for podcasts via the configured provider: iTunes (keyless default) or
     PodcastIndex.org, both mapped to the same result shape."""
-    query = request.args.get('q', '').strip()
-    if not query:
-        return error_response('Query parameter "q" is required', 400)
-    try:
-        results, provider = search_directory(query)
-    except DirectorySearchError as e:
-        return error_response(str(e), e.status)
-    return json_response({'results': results, 'provider': provider})
+    return directory_search_response(request.args.get('q', ''), error_response)
 
 
 @api.route('/settings/podcast-index/test', methods=['POST'])

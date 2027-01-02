@@ -18660,6 +18660,59 @@ paths:
                   - { $ref: '#/components/schemas/ClientError' }
                   - { $ref: '#/components/schemas/RateLimitError' }
 
+  /client/podcast-search:
+    get:
+      tags: [Client]
+      operationId: clientSearchPodcasts
+      summary: Search for shows by name
+      description: A client mount of searchPodcasts, with the same parameters and response. Counts toward the search allowance of the device.
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string, minLength: 1 } }
+      responses:
+        '200':
+          description: The searchPodcasts response.
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+        '502':
+          description: The search provider did not answer. The message is fixed and carries nothing from the provider.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientError' }
+        '503':
+          description: The configured provider has no credentials.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientError' }
+
+  /client/youtube/search:
+    get:
+      tags: [Client]
+      operationId: clientSearchYoutube
+      summary: Search YouTube sources
+      description: A client mount of searchYoutubeSources, with the same parameters and response. Counts toward the search allowance of the device.
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string, minLength: 1 } }
+      responses:
+        '200':
+          description: The searchYoutubeSources response.
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+        '502':
+          description: The search failed. The message is fixed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientError' }
+
   /profiles:
     get:
       tags: [Client admin]

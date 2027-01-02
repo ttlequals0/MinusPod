@@ -940,6 +940,8 @@ Client routes:
 - `POST /api/v1/client/resolve` - Turn up to 500 references (a `feedUrl` or `podcastGuid`, with an `itemGuid` or `enclosureUrl`) into episodes with their playback object, or `found: false`. Fetches nothing.
 - `GET /api/v1/client/feeds/{slug}` - One feed of the server as a library show, with `following` false and the feed's default route when the profile does not follow it.
 - `GET /api/v1/client/library/latest` - The newest episodes across the followed shows, in pages of `limit` (default 50, at most 200) with an opaque `nextCursor`.
+- `GET /api/v1/client/podcast-search` - Search the configured directory for shows by name (`q`). The answer is that of `GET /api/v1/podcast-search`, and a failure carries a fixed message and the client error shape. Limited to 30 per minute per device, shared with the other search routes.
+- `GET /api/v1/client/youtube/search` - Search YouTube playlists and channels (`q`). The answer is that of `GET /api/v1/youtube/search`, with `enabled` false when YouTube feeds are off. A failure returns 502 with a fixed message. Limited to 30 per minute per device, shared with the other search routes.
 - `GET /api/v1/client/capabilities` - The server version, the contract version, the server identity, the enabled features, and the limits.
 
 Admin routes for the client API. They accept a session or an API token unless stated.
