@@ -235,6 +235,13 @@ def export(client, headers):
     return body
 
 
+def test_the_export_names_the_profile_display_name(client, db, device, seeded):
+    db.update_profile(db.first_profile_id(), display_name='Example Listener')
+    body = export(client, device())
+    assert body['profile'] == {'username': 'owner', 'displayName': 'Example Listener'}
+    assert list(Draft202012Validator(SCHEMA).iter_errors(body)) == []
+
+
 def test_both_routes_need_a_device_token(client, db):
     assert client.get(EXPORT).status_code == 401
     assert client.delete(DATA, json={'username': 'owner'}).status_code == 401
@@ -256,7 +263,7 @@ def test_an_export_holds_the_stored_values_of_every_part(client, db, device, see
     public_key = show_key_of(db, PUBLIC[0])
     assert body['format'] == 'minuspod-import' and body['version'] == 1
     assert body['source']['app'] == 'minuspod' and isinstance(body['source']['exportedAt'], int)
-    assert body['profile'] == {'username': 'owner'}
+    assert body['profile'] == {'username': 'owner', 'displayName': 'Owner'}
     shows = {s['title']: s for s in body['shows']}
     assert shows['Public Show'] == {
         'sourceId': public_key, 'title': 'Public Show', 'podcastGuid': GUID, 'author': 'An Author',
@@ -336,7 +343,7 @@ def test_an_export_holds_nothing_of_another_profile_a_device_or_a_counter(client
     for secret in ('token_hash', 'feed_key', 'Bearer', 'match_allowance', 'match_lease', 'added', 'newFeeds'):
         assert secret not in text
     tablet = export(client, device('tablet', other))
-    assert tablet['profile'] == {'username': 'second.user'}
+    assert tablet['profile'] == {'username': 'second.user', 'displayName': 'Second'}
     assert {s['title'] for s in tablet['shows']} >= {'Unfollowed Show'}
 
 
@@ -391,7 +398,7 @@ def test_an_export_after_an_erase_is_the_empty_form(client, db, device, seeded):
     assert client.delete(DATA, json={'username': 'owner'}, headers=device()).status_code == 204
     body = export(client, device())
     assert list(Draft202012Validator(SCHEMA).iter_errors(body)) == []
-    assert body['profile'] == {'username': 'owner'}
+    assert body['profile'] == {'username': 'owner', 'displayName': 'Owner'}
     assert body['shows'] == [] and not body.get('episodes') and not body.get('upNext') and not body.get('items')
     assert body.get('sessions') == [] and body.get('rollups') == []
 
@@ -576,7 +583,7 @@ def test_the_route_sends_the_file_and_removes_it_when_the_response_ends(client, 
     assert response.mimetype == 'application/json' and response.is_streamed
     data = response.get_data()
     assert int(response.headers['Content-Length']) == len(data)
-    assert json.loads(data)['profile'] == {'username': 'owner'}
+    assert json.loads(data)['profile'] == {'username': 'owner', 'displayName': 'Owner'}
     response.close()
     assert leftovers(db) == []
     assert oct(profile_data.export_dir(db.data_dir).stat().st_mode & 0o777) == '0o700'

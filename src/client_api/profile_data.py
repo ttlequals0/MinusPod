@@ -158,7 +158,8 @@ def _export_head(db, profile: dict, exported_at: int) -> dict:
             listed.add(key)
     out = {'format': FORMAT, 'version': FORMAT_VERSION,
            'source': {'app': 'minuspod', 'appVersion': APP_VERSION, 'exportedAt': exported_at},
-           'profile': {'username': profile['username']},
+           'profile': {'username': profile['username'],
+                       **({'displayName': profile['display_name']} if profile.get('display_name') else {})},
            'shows': shows, 'episodes': list(episodes.values()), 'rollups': rollups,
            'upNext': [{'episodeSourceId': f'{_source_id(by_slug[r["slug"]])}/{r["episodeId"]}'} for r in up_next],
            'items': [{'kind': i['kind'], 'id': i['id'], 'value': i['value'], 'changedAt': i['changedAt']}
