@@ -7,6 +7,7 @@ from unittest.mock import MagicMock
 import pytest
 
 import listening_rollup
+import session_archive
 import listening_sync
 from database import Database
 from listening_sync import validate_request
@@ -70,7 +71,7 @@ def totals(db, profile_id=1):
 
 
 def files(db, profile_id=1):
-    folder = listening_rollup.archive_dir(db.data_dir, profile_id)
+    folder = session_archive.archive_dir(db.data_dir, profile_id)
     return sorted(folder.glob('*')) if folder.exists() else []
 
 
@@ -215,7 +216,7 @@ def test_profile_deletion_removes_sessions_rollups_archives(db, two):
     assert db.delete_profile(two)
     assert_removed(db, two)
     assert snapshot(db, 1) == other
-    assert not listening_rollup.archive_dir(db.data_dir, two).exists()
+    assert not session_archive.archive_dir(db.data_dir, two).exists()
 
 
 def test_erase_my_data_removes_the_same_and_keeps_profile_and_devices(db, two):
@@ -231,19 +232,19 @@ def test_a_file_that_cannot_be_removed_is_logged_and_does_not_undo_the_erase(db,
     def refuse(path, ignore_errors=False, onerror=None, *, onexc=None, **_):
         onexc(Path.unlink, str(path), PermissionError('secret detail'))
 
-    monkeypatch.setattr(listening_rollup.shutil, 'rmtree', refuse)
+    monkeypatch.setattr(session_archive.shutil, 'rmtree', refuse)
     with caplog.at_level(logging.WARNING):
         assert db.erase_profile_data(1)
     assert count(db, 'listening_sessions') == 0 and count(db, 'listening_rollups') == 0
     assert len(files(db)) == 1
     text = caplog.text
     assert 'PermissionError' in text and 'profile 1' in text and 'secret detail' not in text
-    assert listening_rollup.remove_archive(db.data_dir, 1) is True
+    assert session_archive.remove_archive(db.data_dir, 1) is True
 
 
 def test_remove_archive_reports_nothing_left_when_it_is_clean(db, two):
-    assert listening_rollup.remove_archive(db.data_dir, 1) is False
-    assert listening_rollup.remove_archive(db.data_dir, 1) is False
+    assert session_archive.remove_archive(db.data_dir, 1) is False
+    assert session_archive.remove_archive(db.data_dir, 1) is False
 
 
 def test_deleting_a_feed_or_an_episode_leaves_sessions_parts_rollups_and_totals(db, two):
@@ -268,7 +269,7 @@ def raise_limit_low(db):
 @pytest.fixture
 def no_wait(monkeypatch):
     """A removal that meets the roll's lock gives up at once, as another worker's erase would after its wait."""
-    monkeypatch.setattr(listening_rollup, 'REMOVE_LOCK_WAIT', 0)
+    monkeypatch.setattr(session_archive, 'REMOVE_LOCK_WAIT', 0)
     monkeypatch.setattr(listening_rollup, 'ROLLUP_LOCK_WAIT', 0)
 
 
@@ -283,7 +284,7 @@ def test_a_clear_that_lands_before_the_archive_write_leaves_no_file_and_no_chang
 
     monkeypatch.setattr(listening_rollup, 'archive_sessions', clear_first)
     assert listening_rollup.roll_up_if_needed(db, 1) == 0
-    assert files(db) == [] and not listening_rollup.archive_dir(db.data_dir, 1).exists()
+    assert files(db) == [] and not session_archive.archive_dir(db.data_dir, 1).exists()
     assert count(db, 'listening_rollups') == 0 and count(db, 'listening_rolled_ids') == 0
 
 
@@ -302,7 +303,7 @@ def test_a_clear_that_lands_between_the_archive_write_and_the_transaction_leaves
 
     monkeypatch.setattr(listening_rollup, 'archive_sessions', clear_after)
     assert listening_rollup.roll_up_if_needed(db, 1) == 0
-    assert files(db) == [] and not listening_rollup.archive_dir(db.data_dir, 1).exists()
+    assert files(db) == [] and not session_archive.archive_dir(db.data_dir, 1).exists()
     assert count(db, 'listening_rollups') == 0 and count(db, 'listening_rolled_ids') == 0
 
 
@@ -326,7 +327,7 @@ def test_a_rollup_that_starts_after_an_erase_writes_nothing(db):
     raise_limit_low(db)
     db.erase_profile_data(1)
     assert listening_rollup.roll_up_if_needed(db, 1) == 0
-    assert not listening_rollup.archive_dir(db.data_dir, 1).exists()
+    assert not session_archive.archive_dir(db.data_dir, 1).exists()
     assert count(db, 'listening_rollups') == 0 and count(db, 'listening_rolled_ids') == 0
 
 
@@ -336,7 +337,7 @@ def test_an_erase_after_a_completed_rollup_removes_the_file(db):
     assert listening_rollup.roll_up_if_needed(db, 1) == 8
     assert len(files(db)) == 1
     db.erase_profile_data(1)
-    assert not listening_rollup.archive_dir(db.data_dir, 1).exists() and count(db, 'listening_rollups') == 0
+    assert not session_archive.archive_dir(db.data_dir, 1).exists() and count(db, 'listening_rollups') == 0
 
 
 def test_the_same_batch_rolled_twice_leaves_one_file_with_every_session_and_the_totals(db):
@@ -376,11 +377,11 @@ def test_the_lock_is_released_when_the_work_under_it_raises(db):
 
 def test_a_removal_that_meets_the_lock_reports_a_file_left_behind(db, two, caplog):
     with listening_rollup.archive_lock(db.data_dir, 1, 0):
-        listening_rollup.REMOVE_LOCK_WAIT, saved = 0, listening_rollup.REMOVE_LOCK_WAIT
+        session_archive.REMOVE_LOCK_WAIT, saved = 0, session_archive.REMOVE_LOCK_WAIT
         try:
-            assert listening_rollup.remove_archive(db.data_dir, 1) is True
+            assert session_archive.remove_archive(db.data_dir, 1) is True
         finally:
-            listening_rollup.REMOVE_LOCK_WAIT = saved
+            session_archive.REMOVE_LOCK_WAIT = saved
     assert len(files(db)) == 1
 
 

@@ -18,11 +18,12 @@ bootstrap('client_profile_data_', secret_key='client-profile-data-secret', passp
 
 import database  # noqa: E402
 import listening_rollup  # noqa: E402
+import session_archive  # noqa: E402
 from api import limiter  # noqa: E402
 from client_api import profile_data  # noqa: E402
 from client_api.playback import show_key  # noqa: E402
 from database.listening import LISTENING_TABLES  # noqa: E402
-from listening_rollup import archive_dir, export_session  # noqa: E402
+from session_archive import archive_dir, export_session  # noqa: E402
 from main_app import app  # noqa: E402
 from utils.source_guid import derived_guid  # noqa: E402
 
@@ -51,7 +52,7 @@ def wipe(d):
     conn.execute("DELETE FROM profiles WHERE username != 'owner'")
     conn.execute("DELETE FROM podcasts")
     conn.commit()
-    shutil.rmtree(Path(d.data_dir) / listening_rollup.ARCHIVE_DIR, ignore_errors=True)
+    shutil.rmtree(Path(d.data_dir) / session_archive.ARCHIVE_DIR, ignore_errors=True)
     shutil.rmtree(profile_data.export_dir(d.data_dir), ignore_errors=True)
     shutil.rmtree(Path(d.data_dir) / 'export-test', ignore_errors=True)
     for lock in Path(d.data_dir).glob('.export-*.lock'):

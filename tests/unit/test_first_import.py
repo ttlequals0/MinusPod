@@ -9,7 +9,7 @@ import pytest
 
 SRC = Path(__file__).resolve().parents[2] / 'src'
 CLIENT_MODULES = sorted(f'client_api.{p.stem}' for p in (SRC / 'client_api').glob('*.py') if p.stem != '__init__')
-MODULES = ['client_api', *CLIENT_MODULES, 'media_address', 'feed_key_state', 'main_app.routes']
+MODULES = ['client_api', *CLIENT_MODULES, 'media_address', 'feed_key_state', 'main_app.routes', 'listening_rollup', 'listening_sessions', 'listening_time', 'session_archive']
 
 
 @pytest.mark.parametrize('module', MODULES)

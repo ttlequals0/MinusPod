@@ -16,7 +16,7 @@ from client_api.auth import client_error
 from client_api.limits import library_limit
 from client_api.playback import show_key
 from client_api.shapes import ms
-from listening_rollup import export_session
+from session_archive import export_session
 from utils.app_version import APP_VERSION
 from utils.opml import podcast_title
 from utils.publisher_data import clean_url

@@ -5,7 +5,7 @@ import uuid
 from itertools import chain
 
 from listening_position import convert_progress, to_original
-from listening_rollup import remove_show_from_archive
+from session_archive import remove_show_from_archive
 from utils.source_guid import show_key
 from utils.time import parse_applied_cuts
 

@@ -5,7 +5,7 @@ import uuid
 from itertools import chain
 
 from database.listening import CHUNK, _chunks, _pairs_sql
-from listening_rollup import remove_archive
+from session_archive import remove_archive
 from listening_sessions import session_amounts, session_parts
 from listening_time import day_bit, month_of
 from utils.source_guid import show_key

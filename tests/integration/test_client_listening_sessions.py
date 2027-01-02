@@ -11,7 +11,7 @@ from tests.integration.openapi_conformance import assert_response_conforms
 bootstrap('listening_sessions_', secret_key='listening-sessions-secret', passphrase='listening-sessions-passphrase')
 
 import database
-import listening_rollup
+import session_archive
 import listening_sync
 from api import limiter
 from main_app import app
@@ -33,7 +33,7 @@ def clean(conn, db=None):
     conn.execute("DELETE FROM settings WHERE key = 'client_sessions_per_profile'")
     conn.commit()
     if db is not None:
-        listening_rollup.remove_archive(db.data_dir, db.first_profile_id())
+        session_archive.remove_archive(db.data_dir, db.first_profile_id())
 
 
 @pytest.fixture

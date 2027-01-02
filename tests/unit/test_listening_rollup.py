@@ -7,6 +7,7 @@ import pytest
 from jsonschema import Draft202012Validator
 
 import listening_rollup
+import session_archive
 from database import Database
 from listening_sessions import session_amounts
 from listening_time import mask_days, month_of, streaks
@@ -194,11 +195,11 @@ def test_failed_archive_write_changes_nothing(db, monkeypatch):
 
     def boom(*_a, **_k):
         raise OSError('disk full')
-    monkeypatch.setattr(listening_rollup.os, 'replace', boom)
+    monkeypatch.setattr(session_archive.os, 'replace', boom)
     assert listening_rollup.roll_up_if_needed(db, 1) == 0
     assert {t: count(db, t) for t in tables} == tables and snapshot(db) == before
     assert [p for p in archive_files(db) if p.suffix == '.json'] == [] and not [p for p in archive_files(db) if p.suffix == '.tmp']
-    monkeypatch.setattr(listening_rollup.os, 'replace', real)
+    monkeypatch.setattr(session_archive.os, 'replace', real)
     assert listening_rollup.roll_up_if_needed(db, 1) == 1500
     assert snapshot(db) == before and len(archive_files(db)) == 1
 
@@ -264,7 +265,7 @@ def test_removing_one_show_from_the_archive_rewrites_the_files(db):
     [path] = archive_files(db)
     before = json.loads(path.read_text())
     gone = SHOWS[0]
-    removed = listening_rollup.remove_show_from_archive(Path(db.data_dir), 1, gone)
+    removed = session_archive.remove_show_from_archive(Path(db.data_dir), 1, gone)
     after = json.loads(path.read_text())
     assert removed == sum(1 for s in before['sessions'] if s['showSourceId'] == gone) > 0
     assert all(s['showSourceId'] != gone for s in after['sessions'])
@@ -278,13 +279,13 @@ def test_removing_the_last_show_of_a_file_deletes_it(db):
     store(db, [make(n, show=SHOWS[0]) for n in range(1, 2501)])
     set_limit(db, 2000)
     listening_rollup.roll_up_if_needed(db, 1)
-    assert listening_rollup.remove_show_from_archive(Path(db.data_dir), 1, SHOWS[0]) == 1500
+    assert session_archive.remove_show_from_archive(Path(db.data_dir), 1, SHOWS[0]) == 1500
     assert archive_files(db) == []
 
 
 def test_removing_from_a_profile_without_an_archive_is_a_no_op(tmp_path):
-    assert listening_rollup.remove_show_from_archive(tmp_path, 7, SHOWS[0]) == 0
-    listening_rollup.remove_archive(tmp_path, 7)
+    assert session_archive.remove_show_from_archive(tmp_path, 7, SHOWS[0]) == 0
+    session_archive.remove_archive(tmp_path, 7)
 
 
 def test_removing_a_profiles_archive_leaves_other_profiles(db):
@@ -294,5 +295,5 @@ def test_removing_a_profiles_archive_leaves_other_profiles(db):
     other = Path(db.data_dir) / 'session-archive' / '2'
     other.mkdir(parents=True)
     (other / 'sessions-1-1-aaaaaaaa.json').write_text('{}')
-    listening_rollup.remove_archive(Path(db.data_dir), 1)
+    session_archive.remove_archive(Path(db.data_dir), 1)
     assert archive_files(db) == [] and (other / 'sessions-1-1-aaaaaaaa.json').exists()
