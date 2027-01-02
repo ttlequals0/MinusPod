@@ -297,6 +297,13 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/ClientUnauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '429':
+          description: The profile reached its daily limit of new feeds. code is daily_feed_limit, and resetAt states when the count resets.
+          headers:
+            Retry-After: { $ref: '#/components/headers/RetryAfter' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientError' }
     delete:
       tags: [Client]
       operationId: clientUnfollowShow
@@ -377,6 +384,19 @@ paths:
                         show: { $ref: '#/components/schemas/LibraryShow' }
                         error: { type: string }
         '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '429':
+          description: A match from the same profile is already running.
+          headers:
+            Retry-After: { $ref: '#/components/headers/RetryAfter' }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/RateLimitError' }
+                  - type: object
+                    required: [pollAfter]
+                    properties:
+                      pollAfter: { type: integer, minimum: 1, description: 'Seconds, the same value as Retry-After.' }
 
   /client/resolve:
     post:
@@ -987,7 +1007,8 @@ paths:
       summary: Charts by category, from the configured provider
       security: [{ deviceToken: [] }]
       parameters:
-        - { name: category, in: query, required: false, schema: { type: string } }
+        - { name: category, in: query, required: false, schema: { type: string, pattern: '^[A-Za-z0-9 _&-]{1,40}$' } }
+        - { name: country, in: query, required: false, description: 'Two letters. Used by the iTunes provider only.', schema: { type: string, pattern: '^[A-Za-z]{2}$', default: us } }
         - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
       responses:
         '200':
@@ -1042,6 +1063,7 @@ paths:
               schema: { $ref: '#/components/schemas/ShowPreview' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
 
   /client/search:
     get:
@@ -1739,6 +1761,7 @@ components:
         - device_mismatch
         - limit_reached
         - daily_request_limit
+        - daily_feed_limit
         - poke_host_not_allowed
         - original_not_retained
         - feature_disabled
@@ -1750,7 +1773,7 @@ components:
         - type: object
           properties:
             code: { $ref: '#/components/schemas/ClientErrorCode' }
-            resetAt: { type: integer, minimum: 0, description: 'Present with daily_request_limit.' }
+            resetAt: { type: integer, minimum: 0, description: 'Present with daily_request_limit and daily_feed_limit.' }
 
     Username: { type: string, pattern: '^[a-z0-9._-]{5,32}$', description: 'Unique on the server. Compared without regard to case.', example: owner }
     ShowRoute: { type: string, enum: [direct, minuspod] }
@@ -1910,7 +1933,7 @@ components:
             deviceCanAddProcessedShow: { type: boolean }
         limits:
           type: object
-          required: [syncItemsPerRequest, devicesPerProfile, sessionsPerProfile, itemsPerProfile, itemBytesPerProfile, statisticsRowsPerProfile, eventRetentionDays, latestPerRequest, requestsPerDay]
+          required: [syncItemsPerRequest, devicesPerProfile, sessionsPerProfile, itemsPerProfile, itemBytesPerProfile, statisticsRowsPerProfile, eventRetentionDays, latestPerRequest, requestsPerDay, newFeedsPerDay]
           properties:
             syncItemsPerRequest: { type: integer, const: 500 }
             devicesPerProfile: { type: integer }
@@ -1921,6 +1944,7 @@ components:
             eventRetentionDays: { type: integer }
             latestPerRequest: { type: integer }
             requestsPerDay: { type: integer }
+            newFeedsPerDay: { type: integer, minimum: 1, maximum: 500 }
         relayMarkers: { type: array, items: { type: string }, example: [offline, limited, timeout, origin_error, expired, unknown_token] }
 
     LibraryShow:
@@ -2318,6 +2342,7 @@ components:
             pairingCodeMinutes: { type: integer, minimum: 1, maximum: 60, default: 10 }
             pairingPinAttempts: { type: integer, minimum: 3, maximum: 10, default: 5 }
             requestsPerDay: { type: integer, minimum: 1, maximum: 1000, default: 50 }
+            newFeedsPerDay: { type: integer, minimum: 1, maximum: 500, default: 50 }
 
     StorageUploadState: { type: string, enum: [waiting, uploading, confirmed, failed] }
     StorageOverride: { type: string, enum: [inherit, enabled, disabled], default: inherit, description: 'A per-feed override of a global object storage setting. Set on the feed settings as storageEnabled, storagePublicLinks, and storageRemoveLocal.' }
