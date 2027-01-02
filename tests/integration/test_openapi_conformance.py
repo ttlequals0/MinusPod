@@ -78,6 +78,7 @@ GET_ROUTES = [
     ('/profiles', ''),
     ('/profiles/{profileId}/devices', ''),
     ('/settings/client', ''),
+    ('/settings/media-address', ''),
     ('/auth/status', ''),
     ('/auth/tokens', ''),
     ('/feeds', ''),
@@ -398,7 +399,7 @@ MUTATIONS = [
 
 # GET carries read-only fields (enabled, nextSyncAt) that PUT refuses; its PUT is covered in test_community_sync_settings_routes.
 # GET wraps the keys in `preferences`; PUT takes them bare (test_ui_preferences_api).
-ECHO_EXCLUDED = {'/settings/community-sync', '/settings/preferences'}
+ECHO_EXCLUDED = {'/settings/community-sync', '/settings/preferences', '/settings/media-address'}
 
 ECHO_PUTS = [p for p in _spec_paths_with_json_200('get', '/settings')
              if p not in ECHO_EXCLUDED and p in _spec_paths_with_json_200('put', '/settings')]
@@ -509,6 +510,12 @@ def test_put_echoing_current_settings_matches_spec(seeded, template):
     client, headers = seeded
     current = client.get(f'/api/v1{template}', headers=headers).get_json()
     assert_response_conforms('put', template, client.put(f'/api/v1{template}', json=current, headers=headers))
+
+
+def test_put_media_address_matches_spec(seeded):
+    client, headers = seeded
+    assert_response_conforms('put', '/settings/media-address', client.put(
+        '/api/v1/settings/media-address', json={'mediaAddress': None, 'sendFeedKeys': False}, headers=headers))
 
 
 @pytest.mark.parametrize('value', ['oldest_first', 'newest_first', 'queued', None])
