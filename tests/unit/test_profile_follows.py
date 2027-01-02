@@ -96,6 +96,14 @@ def test_follower_counts_cover_every_id_in_one_query(temp_db):
     assert len([s for s in statements if 'profile_follows' in s]) == 1
 
 
+def test_unfollowed_ids(temp_db):
+    db = temp_db
+    followed = db.create_podcast('followed', 'https://example.com/a.xml', follow=False)
+    lonely = db.create_podcast('lonely', 'https://example.com/b.xml', follow=False)
+    db.follow_show(_second_profile(db), followed)
+    assert db.get_unfollowed_podcast_ids() == {lonely}
+
+
 def test_deleting_a_profile_or_a_feed_removes_its_follows(temp_db):
     db = temp_db
     pid = db.create_podcast('example-show', 'https://example.com/a.xml', follow=False)

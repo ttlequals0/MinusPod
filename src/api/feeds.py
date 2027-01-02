@@ -1276,12 +1276,21 @@ def list_feeds():
     if sort_dir not in _FEEDS_SORT_DIRS:
         return error_response("sortDir must be 'asc' or 'desc'", 400)
 
+    followers = request.args.get('followers')
+    if followers not in (None, 'none'):
+        return error_response("followers must be 'none'", 400)
+
+    def whole_list():
+        podcasts = db.get_all_podcasts()
+        if followers:
+            unfollowed = db.get_unfollowed_podcast_ids()
+            podcasts = [p for p in podcasts if p['id'] in unfollowed]
+        return _sort_podcasts(podcasts, sort_by, sort_dir) if sort_by else podcasts
+
     limit_param = request.args.get('limit', type=int)
     page_param = request.args.get('page', type=int)
     if limit_param is None and page_param is None:
-        podcasts = db.get_all_podcasts()
-        if sort_by:
-            podcasts = _sort_podcasts(podcasts, sort_by, sort_dir)
+        podcasts = whole_list()
         total = len(podcasts)
         limit = total
         page = 1
@@ -1289,14 +1298,15 @@ def list_feeds():
         limit = min(max(1, limit_param or _FEEDS_DEFAULT_LIMIT), _FEEDS_MAX_LIMIT)
         page = max(1, page_param or 1)
         offset = (page - 1) * limit
-        if sort_by:
-            # The paged query orders by created_at only, so an explicit sort
+        if sort_by or followers:
+            # The paged query orders by created_at only, so an explicit sort or a filter
             # is applied to the full list and the page taken from that.
-            ordered = _sort_podcasts(db.get_all_podcasts(), sort_by, sort_dir)
+            ordered = whole_list()
             total = len(ordered)
             podcasts = ordered[offset:offset + limit]
         else:
             podcasts, total = db.get_podcasts_page(limit, offset)
+    follower_counts = db.get_follower_counts([p['id'] for p in podcasts])
 
     feed_auth_key = get_feed_auth_key(db)
     podping = _podping_context(db)
@@ -1325,6 +1335,7 @@ def list_feeds():
             **_podcast_base_json(podcast, feed_url, db, feed_auth_key, global_actions=global_actions),
             **_podcast_listing_fields(podcast, podping, dormant_days),
             'lastEpisodeDate': podcast.get('last_episode_date'),
+            'followerCount': follower_counts[podcast['id']],
         }
         if include_latest:
             feed_json['latestEpisodes'] = [
@@ -2072,6 +2083,7 @@ def get_feed(slug):
     return json_response({
         **_podcast_base_json(podcast, feed_url, db, feed_auth_key),
         **_podcast_listing_fields(podcast, _podping_context_for_feed(db)),
+        'followerCount': db.get_follower_counts([podcast['id']])[podcast['id']],
         'description': podcast.get('description'),
         'daiLikely': dai_likely,
         'refreshState': _refresh_state_fields(podcast),

@@ -68,6 +68,12 @@ class FollowMixin:
             counts.update({r['podcast_id']: r['followers'] for r in rows})
         return counts
 
+    def get_unfollowed_podcast_ids(self) -> set[int]:
+        """Ids of the feeds no profile follows."""
+        rows = self.get_connection().execute(
+            "SELECT id FROM podcasts p WHERE NOT EXISTS (SELECT 1 FROM profile_follows f WHERE f.podcast_id = p.id)")
+        return {r['id'] for r in rows}
+
     def follow_new_feed(self, podcast_id: int, *, conn=None) -> bool:
         """Make the first profile follow a feed added outside the client API, through MinusPod."""
         profile_id = (conn or self.get_connection()).execute("SELECT MIN(id) FROM profiles").fetchone()[0]
