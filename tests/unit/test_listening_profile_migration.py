@@ -245,6 +245,7 @@ def test_the_indexes_and_triggers_are_the_per_profile_ones(tmp_path):
     assert 'profile_id, seq' in sql['idx_listening_progress_seq']
     assert 'profile_id, seq' in sql['idx_listening_statistics_seq']
     assert 'profile_id, seq' in sql['idx_listening_items_seq']
+    assert 'podcast_id, episode_id' in sql['idx_listening_up_next_episode']
     assert len([n for n in sql if n.startswith('listening_totals_')]) == 5
     assert all('profile_id' in sql[n] for n in sql if n.startswith('listening_totals_'))
     assert not [n for n in sql if n.endswith('_new')]
@@ -447,3 +448,21 @@ def test_the_items_horizon_starts_at_the_old_shared_horizon_on_an_existing_datab
     conn = Database(data_dir=str(tmp_path)).get_connection()
     assert [tuple(r) for r in conn.execute(
         "SELECT listening_purged_seq, listening_items_purged_seq FROM profiles")] == [(7, 7)]
+
+
+def _index_names(conn):
+    return {r['name'] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'index'")}
+
+
+def test_a_new_database_has_the_up_next_episode_index(tmp_path):
+    _reset()
+    assert 'idx_listening_up_next_episode' in _index_names(Database(data_dir=str(tmp_path)).get_connection())
+
+
+def test_an_existing_database_without_the_up_next_episode_index_gets_it(tmp_path):
+    _reset()
+    db = Database(data_dir=str(tmp_path))
+    db.get_connection().execute("DROP INDEX idx_listening_up_next_episode")
+    db.get_connection().commit()
+    _reset()
+    assert 'idx_listening_up_next_episode' in _index_names(Database(data_dir=str(tmp_path)).get_connection())

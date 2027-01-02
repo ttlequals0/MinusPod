@@ -10,6 +10,7 @@ from config import (
     resolve_fetched_retention_grace_days,
     resolve_unfetched_retention_days,
 )
+from database.client_settings import client_bool_setting, client_int_setting
 from database.fingerprint_cleanup import delete_pattern_dependents, move_matches
 from utils.community_tags import own_source_sql
 from utils.pattern_merge import is_local_only
@@ -151,14 +152,10 @@ class MaintenanceMixin:
         return f"(e.status = 'processed' AND ({clause}))", tuple(params)
 
     def _in_use_keep_clause(self):
-        """(SQL predicate, params) for episodes a profile is using, ('', ()) when protection is off.
-
-        In use: in any profile's Up Next; partly played and not finished within the protect window; or
-        requested by a profile and still queued or running.
-        """
-        if not self.get_setting_bool('client_retention_protect_in_use', True):
+        """(SQL predicate, params) for episodes a profile is using (Up Next, partly played, or requested and running), or ('', ()) when off."""
+        if not client_bool_setting(self, 'retentionProtectInUse'):
             return '', ()
-        days = self.get_setting_int('client_retention_protect_days', 30)
+        days = client_int_setting(self, 'retentionProtectDays')
         window_start = now_ms() - int(timedelta(days=days).total_seconds() * 1000)
         clause = (
             "(EXISTS (SELECT 1 FROM listening_up_next u WHERE u.podcast_id = e.podcast_id AND u.episode_id = e.episode_id)"

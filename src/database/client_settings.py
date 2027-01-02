@@ -32,6 +32,18 @@ CLIENT_BOOL_SETTINGS = {
     'retentionProtectInUse': ('client_retention_protect_in_use', True),
 }
 
+
+def client_int_setting(db, name: str) -> int:
+    """The stored value of a whole-number client setting, or its default when missing or not a number."""
+    key, default, *_ = CLIENT_INT_SETTINGS[name]
+    return db.get_setting_int(key, default)
+
+
+def client_bool_setting(db, name: str) -> bool:
+    """The stored value of a true or false client setting, or its default when missing."""
+    key, default = CLIENT_BOOL_SETTINGS[name]
+    return db.get_setting_bool(key, default)
+
 FEEDBACK_MODES = ('review', 'direct')
 DEFAULT_FEEDBACK_MODE = 'review'
 DEFAULT_SERVER_NAME = 'MinusPod'

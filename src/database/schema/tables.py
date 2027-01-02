@@ -702,6 +702,7 @@ LISTENING_INDEX_SQL = (
     "CREATE INDEX IF NOT EXISTS idx_listening_progress_episode ON listening_progress(podcast_id, episode_id)",
     "CREATE INDEX IF NOT EXISTS idx_listening_statistics_seq ON listening_statistics(profile_id, seq)",
     "CREATE INDEX IF NOT EXISTS idx_listening_items_seq ON listening_items(profile_id, seq)",
+    "CREATE INDEX IF NOT EXISTS idx_listening_up_next_episode ON listening_up_next(podcast_id, episode_id)",
 )
 
 TABLE_DDL['feed_subscriber_keys'] = """CREATE TABLE IF NOT EXISTS feed_subscriber_keys (
@@ -1784,7 +1785,7 @@ CREATE INDEX IF NOT EXISTS idx_addressing_log_podcast ON addressing_log(podcast_
 """ + TABLE_DDL['listening_statistics'] + """;
 """ + TABLE_DDL['listening_items'] + """;
 """ + TABLE_DDL['listening_totals'] + """;
-""" + ";\n".join(LISTENING_INDEX_SQL) + """;
 """ + TABLE_DDL['listening_up_next'] + """;
 """ + TABLE_DDL['listening_up_next_state'] + """;
+""" + ";\n".join(LISTENING_INDEX_SQL) + """;
 """
