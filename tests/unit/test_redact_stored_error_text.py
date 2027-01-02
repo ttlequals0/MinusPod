@@ -82,8 +82,9 @@ def _upgrade(db, run=True):
 def _snapshot(db):
     conn = db.get_connection()
     tables = [r['name'] for r in conn.execute(
-        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' "
-        "AND name NOT IN ('schema_migrations', 'search_index', 'deferred_upgrade_steps', 'episode_marker_refs') AND name NOT LIKE 'search_index_%'")]
+        "SELECT name FROM pragma_table_list WHERE schema = 'main' AND type = 'table' AND wr = 0 "
+        "AND name NOT LIKE 'sqlite_%' "
+        "AND name NOT IN ('schema_migrations', 'search_index', 'deferred_upgrade_steps') AND name NOT LIKE 'search_index_%'")]
     out = {}
     for table in tables:
         for row in conn.execute(f'SELECT rowid AS rid, * FROM "{table}"'):  # noqa: S608
@@ -466,3 +467,14 @@ def test_an_unknown_saved_key_restarts_the_step(tmp_path, monkeypatch):
     conn.commit()
     assert db.run_deferred_upgrade_steps(clock=lambda: 5000.0)
     assert _error_cells(db) == reference
+
+
+def test_the_step_completes_with_a_without_rowid_table_holding_text(temp_db):
+    _seed(temp_db)
+    conn = temp_db.get_connection()
+    conn.execute("CREATE TABLE example_keyed (k TEXT PRIMARY KEY, note TEXT) WITHOUT ROWID")
+    conn.execute("INSERT INTO example_keyed VALUES ('a', ?)", (RAW,))
+    conn.commit()
+    _upgrade(temp_db)
+    assert conn.execute("SELECT note FROM example_keyed").fetchone()['note'] == RAW
+    assert conn.execute("SELECT error_message FROM episodes WHERE episode_id = 'a1b2c3d4e5f6'").fetchone()[0] == CLEAN
