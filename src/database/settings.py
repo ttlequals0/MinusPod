@@ -15,6 +15,7 @@ from collections.abc import Callable
 from flask import g, has_request_context
 
 import config
+from database import write_generation
 from database.client_settings import (
     CLIENT_BOOL_SETTINGS, CLIENT_INT_SETTINGS, CLIENT_LIMITS, DEFAULT_FEEDBACK_MODE, DEFAULT_SERVER_NAME, FEEDBACK_MODES,
 )
@@ -1619,12 +1620,13 @@ def migration_recorded(conn, name: str) -> bool:
 
 
 def _request_settings(conn) -> dict | None:
-    """The setting values read so far in this request, dropped once the connection has changed any row."""
+    """The setting values read so far in this request, dropped once any connection in the process commits a write."""
     if not has_request_context():
         return None
+    stamp = (conn.total_changes, write_generation.current())
     cached = g.get('_settings_cache')
-    if cached is None or cached[0] is not conn or cached[1] != conn.total_changes:
-        cached = g._settings_cache = (conn, conn.total_changes, {})
+    if cached is None or cached[0] is not conn or cached[1] != stamp:
+        cached = g._settings_cache = (conn, stamp, {})
     return cached[2]
 
 

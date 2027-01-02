@@ -1,4 +1,6 @@
 """get_setting serves repeat reads inside one request and never across requests or outside one."""
+import threading
+
 from tests.app_bootstrap import bootstrap
 
 bootstrap('request_settings_cache_')
@@ -48,4 +50,28 @@ def test_nothing_is_cached_outside_a_request_or_across_requests():
         assert db.get_setting(KEY) == 'one'
     db.set_setting(KEY, 'two')
     with app.test_request_context():
+        assert db.get_setting(KEY) == 'two'
+
+
+def test_a_write_on_another_connection_is_read_fresh_in_the_same_request():
+    db = database.Database()
+    db.set_setting(KEY, 'one')
+    with app.test_request_context():
+        assert db.get_setting(KEY) == 'one'
+        other = database.Database()
+        other.set_setting(KEY, 'two')
+        assert db.get_setting(KEY) == 'two'
+        other.get_connection().execute("DELETE FROM settings WHERE key = ?", (KEY,))
+        other.get_connection().commit()
+        assert db.get_setting(KEY) is None
+
+
+def test_a_write_on_another_thread_is_read_fresh_in_the_same_request():
+    db = database.Database()
+    db.set_setting(KEY, 'one')
+    with app.test_request_context():
+        assert db.get_setting(KEY) == 'one'
+        worker = threading.Thread(target=lambda: database.Database().set_setting(KEY, 'two'))
+        worker.start()
+        worker.join()
         assert db.get_setting(KEY) == 'two'

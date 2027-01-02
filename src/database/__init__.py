@@ -7,6 +7,7 @@ import logging
 from contextlib import contextmanager
 from pathlib import Path
 
+from database import write_generation
 from database.schema import SchemaMixin
 from database.podcasts import PodcastMixin
 from database.episodes import EpisodeMixin
@@ -104,6 +105,7 @@ class TracedConnection(sqlite3.Connection):
 
     def _traced(self, run, sql, *args):
         was_in_tx = self.in_transaction
+        changes = self.total_changes
         started = time.monotonic()
         try:
             return run(sql, *args)
@@ -114,6 +116,8 @@ class TracedConnection(sqlite3.Connection):
                 super().rollback()
             raise
         finally:
+            if self.total_changes != changes and not self.in_transaction:
+                write_generation.bump()  # autocommitted write
             self._note_statement(sql, started, was_in_tx)
 
     def commit(self):
@@ -126,6 +130,7 @@ class TracedConnection(sqlite3.Connection):
             _record_sqlite_metric('failedCommits')
             raise
         else:
+            write_generation.bump()
             _record_sqlite_metric('commit', (time.monotonic() - started) * 1000)
             self._note_transaction_end('commit', tx_started, tx_opener)
 
