@@ -18199,6 +18199,50 @@ paths:
               schema: { $ref: '#/components/schemas/PairingCode' }
         '401': { $ref: '#/components/responses/ClientUnauthorized' }
 
+  /client/me/export:
+    get:
+      tags: [Client]
+      operationId: clientExportProfile
+      summary: Everything stored for this profile, as one JSON file
+      description: The profile, the shows that it follows with their routes, its episode progress, Up Next, and shared items, in the MinusPod import format. The file has no sessions, rollups, or reports, because the server stores none. It has no device token, feed key, or limit counter. A feed flagged private has no feedUrl and no enclosureUrl.
+      security: [{ deviceToken: [] }]
+      responses:
+        '200':
+          description: The export. Its shape is the MinusPod import format, so an export can be imported.
+          content:
+            application/json:
+              schema:
+                type: object
+                description: 'See minuspod-import.schema.json.'
+                required: [format, version, source, shows]
+                properties:
+                  format: { type: string, enum: [minuspod-import] }
+                  version: { type: integer, enum: [1] }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+
+  /client/me/data:
+    delete:
+      tags: [Client]
+      operationId: clientEraseProfileData
+      summary: Erase this profile's data
+      description: Erases the listening progress, Up Next, shared items and their deletion markers, daily listening counters, follows, and change-feed events of the profile, in one transaction. The profile, its username, its devices, and its limit counters remain, and so do the feeds and episodes. A missing or incorrect username erases nothing.
+      security: [{ deviceToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username]
+              properties:
+                username: { type: string, description: 'Must equal the profile''s username, compared without regard to case.' }
+      responses:
+        '204': { description: 'Erased.' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+
   /client/capabilities:
     get:
       tags: [Client]
