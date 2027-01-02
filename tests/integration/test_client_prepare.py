@@ -25,6 +25,7 @@ from database.client_requests import next_reset  # noqa: E402
 from database.settings import instance_zone  # noqa: E402
 from main_app import app, db as app_db  # noqa: E402
 from processing_queue import set_processing_paused  # noqa: E402
+from status_service import StatusService  # noqa: E402
 
 PW = 'correct-password-123456'
 SLUG = 'prepare-example'
@@ -82,6 +83,7 @@ def db():
     d.set_setting('client_requests_per_day', '50', is_default=False)
     _clean(conn)
     d.delete_podcast(SLUG)
+    StatusService().remove_feed_from_queue(SLUG)
     feeds_mod.invalidate_feed_cache()
 
 
