@@ -632,6 +632,62 @@ def test_slices_read_the_partial_download_then_the_renamed_original():
     assert _manifest(storage)['done'] is True
 
 
+def test_slice_retries_on_finished_download(tmp_path):
+    original = tmp_path / 'e-original.mp3'
+    part = tmp_path / 'e-original.part.mp3'
+    part.write_bytes(b'partial')
+    done = threading.Event()
+    pipeline = streaming_jit._ParallelTranscriber(FakeTranscriber(), 's', 'e', original, download_done=done)
+    inputs = []
+
+    def finish_download(timeout):
+        os.replace(part, original)
+        done.set()
+        return True
+
+    def fake_ffmpeg(*args):
+        source = args[args.index('-i') + 1]
+        inputs.append(source)
+        if source == part:
+            raise subprocess.CalledProcessError(1, 'ffmpeg')
+        Path(args[-1]).write_bytes(b'slice')
+
+    try:
+        with patch.object(streaming_jit, '_ffmpeg', side_effect=fake_ffmpeg), \
+                patch.object(done, 'wait', side_effect=finish_download):
+            assert pipeline._slice(0, 30).read_bytes() == b'slice'
+    finally:
+        pipeline.close()
+    assert inputs == [part, original]
+
+
+def test_slice_failure_on_finished_source(tmp_path):
+    original = tmp_path / 'e-original.mp3'
+    original.write_bytes(b'invalid')
+    pipeline = streaming_jit._ParallelTranscriber(FakeTranscriber(), 's', 'e', original)
+    try:
+        with patch.object(streaming_jit, '_ffmpeg', side_effect=subprocess.CalledProcessError(1, 'ffmpeg')) as ffmpeg:
+            with pytest.raises(subprocess.CalledProcessError):
+                pipeline._slice(0, 30)
+            ffmpeg.assert_called_once()
+    finally:
+        pipeline.close()
+
+
+def test_slice_failed_download(tmp_path):
+    original = tmp_path / 'e-original.mp3'
+    done = threading.Event()
+    done.set()
+    pipeline = streaming_jit._ParallelTranscriber(FakeTranscriber(), 's', 'e', original, download_done=done)
+    try:
+        with patch.object(streaming_jit, '_ffmpeg', side_effect=subprocess.CalledProcessError(1, 'ffmpeg')) as ffmpeg:
+            with pytest.raises(subprocess.CalledProcessError):
+                pipeline._slice(0, 30)
+            ffmpeg.assert_called_once()
+    finally:
+        pipeline.close()
+
+
 def test_slice_source_is_chosen_at_each_read(tmp_path):
     original = tmp_path / 'e-original.mp3'
     part = tmp_path / 'e-original.part.mp3'
