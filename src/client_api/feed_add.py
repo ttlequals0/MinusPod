@@ -20,7 +20,7 @@ from database.podcasts import BUILTIN_FEED_SLUGS
 from rss_parser import RSSParser
 from utils.http import log_ssrf_failure, safe_url_for_log
 from utils.publisher_data import MAX_URL_LENGTH
-from utils.safe_http import DEVICE_ADDED_FEED, validate_feed_source_url
+from utils.safe_http import DEVICE_ADDED_FEED, ResponseDeadlineError, call_within_deadline, validate_feed_source_url
 from utils.source_guid import derived_guid, device_feed_identity, resolve_source_guid
 from utils.url import SSRFError, classify_ssrf, reject_url_whitespace
 from utils.validation import is_valid_slug
@@ -208,8 +208,8 @@ def start_refresh(slug: str) -> None:
 def fetch_many(parser: RSSParser, urls: list[str]) -> dict[str, FetchedFeed | FeedAddError]:
     """Fetch checked addresses for one profile's match; an address not done in time or by the ceiling answers a retryable timeout.
 
-    A fetch needs a slot of the match's own and a shared one, and ends within MATCH_ITEM_SECONDS and before the ceiling, so
-    every slot is free by the ceiling; a slot is given back only when its fetch has ended.
+    A fetch needs a slot of the match's own and a shared one, and its address check and fetch end within MATCH_ITEM_SECONDS
+    and before the ceiling. The call returns only when every worker has ended, so the caller's lease covers all slot use.
     """
     results: dict[str, FetchedFeed | FeedAddError] = {}
     ceiling = time.monotonic() + MATCH_CEILING_SECONDS
@@ -223,7 +223,7 @@ def fetch_many(parser: RSSParser, urls: list[str]) -> dict[str, FetchedFeed | Fe
         except FutureTimeout:
             future.cancel()
             results[url] = FeedAddError(TIMEOUT)
-    pool.shutdown(wait=False, cancel_futures=True)
+    pool.shutdown(wait=True, cancel_futures=True)
     return results
 
 
@@ -235,11 +235,16 @@ def _fetch_quietly(app, parser: RSSParser, url: str, mine: threading.BoundedSema
         if not _match_slots.acquire(timeout=max(ceiling - time.monotonic(), 0)):
             return FeedAddError(TIMEOUT)
         try:
-            allowed = min(MATCH_ITEM_SECONDS, ceiling - time.monotonic())
-            if allowed <= 0:
+            # One deadline for the item, fixed before any DNS work; the address check and the fetch both end by it.
+            deadline = min(time.monotonic() + MATCH_ITEM_SECONDS, ceiling)
+            checked = call_within_deadline(lambda: check_feed_url(url), deadline, url)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
                 return FeedAddError(TIMEOUT)
             with app.app_context():
-                return fetch_feed(parser, check_feed_url(url), allowed)
+                return fetch_feed(parser, checked, remaining)
+        except ResponseDeadlineError:
+            return FeedAddError(TIMEOUT)
         except FeedAddError as exc:
             return exc
         except Exception as exc:

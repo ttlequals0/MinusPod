@@ -719,6 +719,41 @@ def test_a_plain_follow_is_not_starved_by_matches(client, db, device, web):
             feed_add._match_slots.release()
 
 
+def test_a_stalled_address_check_times_out_and_frees_its_slot_within_one_item_timeout(monkeypatch):
+    monkeypatch.setattr(feed_add, 'MATCH_ITEM_SECONDS', 0.3)
+    monkeypatch.setattr(feed_add, 'MATCH_CEILING_SECONDS', 0.6)
+    monkeypatch.setattr(feed_add, 'check_feed_url', lambda url: time.sleep(1) or url)
+    fetched = []
+    monkeypatch.setattr(feed_add, 'fetch_feed', lambda parser, url, deadline_seconds=None: fetched.append(url))
+    started = time.monotonic()
+    with app.app_context():
+        results = feed_add.fetch_many(None, [f'https://stall-{n}.example.com/f.xml' for n in range(6)])
+    assert time.monotonic() - started < feed_add.MATCH_CEILING_SECONDS + feed_add.MATCH_ITEM_SECONDS
+    assert {r.category for r in results.values()} == {'timeout'} and fetched == []
+    assert feed_add._match_slots._value == feed_add.MATCH_WORKERS
+    time.sleep(1.2)
+
+
+def test_a_second_match_of_a_profile_is_refused_until_the_first_matchs_workers_have_ended(client, db, device, web, monkeypatch):
+    monkeypatch.setattr(feed_add, 'MATCH_ITEM_SECONDS', 0.2)
+    monkeypatch.setattr(feed_add, 'MATCH_CEILING_SECONDS', 0.3)
+    web.delay = 1.0
+    url = 'https://late.example.com/f.xml'
+    web.feeds[url] = feed_xml('Late')
+    results = []
+    holder = threading.Thread(target=lambda: results.append(_post_match(device(), [url])))
+    holder.start()
+    deadline = time.monotonic() + 5
+    while not web.fetched and time.monotonic() < deadline:
+        time.sleep(0.02)
+    time.sleep(0.4)
+    assert _post_match(device(), [url]).status_code == 429
+    holder.join(10)
+    assert results[0].status_code == 200
+    web.delay = 0.0
+    assert _post_match(device(), [url]).status_code == 200
+
+
 def _allowance(db, profile_id):
     return db.get_connection().execute(
         "SELECT match_allowance_remaining FROM profiles WHERE id = ?", (profile_id,)).fetchone()[0]

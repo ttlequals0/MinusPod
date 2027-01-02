@@ -405,6 +405,24 @@ def _call_within_deadline(call, timeout: float, deadline: float | None, on_aband
     return box['value']
 
 
+class _Returned:
+    """A value with the close() that an abandoned worker calls on a late result."""
+
+    def __init__(self, value):
+        self.value = value
+
+    def close(self) -> None:
+        pass
+
+
+def call_within_deadline(call, deadline: float, url: str = ''):
+    """Run call() under a time.monotonic() deadline, for work that cannot be interrupted such as a DNS lookup.
+
+    Raises ResponseDeadlineError when it has not returned by then; the late call runs on in a counted, abandoned thread.
+    """
+    return _call_within_deadline(lambda _timeout: _Returned(call()), 0.0, deadline, host=_host_key(url)).value
+
+
 def _send(session, owned: bool, stream: bool, timeout: float, deadline: float | None, call, url: str = ''):
     """Run the request; an owned session is closed here unless a stream succeeded, or by the worker when it was abandoned."""
     try:
