@@ -51,6 +51,17 @@
         }
       }
     },
+    "profile": {
+      "type": "object",
+      "description": "The profile that the file was exported from. An import ignores it.",
+      "properties": {
+        "username": {
+          "type": "string",
+          "pattern": "^[a-z0-9._-]{5,32}$",
+          "description": "Unique on the server. Compared without regard to case."
+        }
+      }
+    },
     "shows": {
       "type": "array",
       "items": {
@@ -88,6 +99,14 @@
           "subscribed": {
             "type": "boolean",
             "default": true
+          },
+          "route": {
+            "type": "string",
+            "enum": [
+              "direct",
+              "minuspod"
+            ],
+            "description": "The route that the listener chose for the show. An import applies it when present."
           }
         }
       }
