@@ -350,6 +350,9 @@ class FakeDb:
     def auto_process_block(self, slug, podcast=None):
         return None
 
+    def record_client_event(self, event_type, **fields):
+        return None
+
 
 class Sequence:
     """Drives tick rows and queued runs against one in-memory episode row."""
