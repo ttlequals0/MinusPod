@@ -131,7 +131,7 @@ def _add_feed(db, profile_id: int, url: str, requested: str | None):
         return _fetch_error_response(exc)
     day = db.reserve_new_feed(profile_id, client_limit(db, 'newFeedsPerDay'))
     if day is None:
-        return daily_limit_response(db, 'The daily limit of new feeds is reached.')
+        return daily_limit_response(db, 'The daily limit of new feeds is reached.', 'daily_feed_limit')
     added = False
 
     def created():

@@ -528,7 +528,7 @@ def test_capabilities_match_the_contract(db, owner, anon):
     assert body['contractVersion'] == CONTRACT_VERSION and body['stable'] is False
     assert set(body['limits']) == {
         'syncItemsPerRequest', 'devicesPerProfile', 'sessionsPerProfile', 'itemsPerProfile', 'itemBytesPerProfile',
-        'statisticsRowsPerProfile', 'eventRetentionDays', 'latestPerRequest', 'requestsPerDay'}
+        'statisticsRowsPerProfile', 'eventRetentionDays', 'latestPerRequest', 'requestsPerDay', 'newFeedsPerDay'}
     assert body['limits']['syncItemsPerRequest'] == 500 and body['limits']['devicesPerProfile'] == 25
     features = body['features']
     assert features['poke'] == [] and features['feedbackMode'] == 'review'

@@ -440,7 +440,7 @@ def test_the_daily_allowance_blocks_a_new_feed_before_any_fetch(client, db, devi
     blocked = put_show(client, derived_guid(urls[1]), device(), feedUrl=urls[1])
     assert blocked.status_code == 429
     body = blocked.get_json()
-    assert body['code'] == 'daily_request_limit' and isinstance(body['resetAt'], int) and 'Retry-After' in blocked.headers
+    assert body['code'] == 'daily_feed_limit' and isinstance(body['resetAt'], int) and 'Retry-After' in blocked.headers
     assert web.fetched == [urls[0]]
     assert db.get_connection().execute('SELECT COUNT(*) FROM podcasts').fetchone()[0] == 1
 
@@ -1147,7 +1147,7 @@ def test_the_429_has_the_exact_message_and_resets_at_the_instance_zones_next_mid
     put_show(client, derived_guid(urls[0]), device(), feedUrl=urls[0])
     body = put_show(client, derived_guid(urls[1]), device(), feedUrl=urls[1]).get_json()
     zone = instance_zone(db)
-    assert body['error'] == 'The daily limit of new feeds is reached.' and body['code'] == 'daily_request_limit'
+    assert body['error'] == 'The daily limit of new feeds is reached.' and body['code'] == 'daily_feed_limit'
     assert body['resetAt'] == int(next_reset(zone).timestamp() * 1000)
     local = datetime.fromtimestamp(body['resetAt'] / 1000, tz=zone)
     assert (local.hour, local.minute, local.second) == (0, 0, 0)
