@@ -12,7 +12,10 @@ vi.mock('../../../api/clientAdmin', () => ({
   updateClientSettings: (c: unknown) => api.update(c),
 }));
 
-const limits = { profiles: 50, devicesPerProfile: 25, pairingCodeMinutes: 10, pairingPinAttempts: 5 };
+const limits = {
+  profiles: 50, devicesPerProfile: 25, itemsPerProfile: 200_000, itemBytesPerProfile: 67_108_864,
+  statisticsRowsPerProfile: 1_000_000, eventRetentionDays: 30, pairingCodeMinutes: 10, pairingPinAttempts: 5,
+};
 
 function renderBlock() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -25,12 +28,16 @@ beforeEach(() => {
 });
 
 describe('ClientLimitsBlock', () => {
-  it('shows the four limits', async () => {
+  it('shows the eight limits', async () => {
     renderBlock();
     expect((await screen.findByLabelText('Profiles per server') as HTMLInputElement).value).toBe('50');
     expect((screen.getByLabelText('Devices per profile') as HTMLInputElement).value).toBe('25');
     expect((screen.getByLabelText('Pairing code lifetime (minutes)') as HTMLInputElement).value).toBe('10');
     expect((screen.getByLabelText('Incorrect PINs before a code is void') as HTMLInputElement).value).toBe('5');
+    expect((screen.getByLabelText('Sync items per profile') as HTMLInputElement).value).toBe('200000');
+    expect((screen.getByLabelText('Stored item size per profile (bytes)') as HTMLInputElement).value).toBe('67108864');
+    expect((screen.getByLabelText('Statistics rows per profile') as HTMLInputElement).value).toBe('1000000');
+    expect((screen.getByLabelText('Change history retention (days)') as HTMLInputElement).value).toBe('30');
     expect((screen.getByRole('button', { name: 'Save limits' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
@@ -63,6 +70,53 @@ describe('ClientLimitsBlock', () => {
     await user.clear(field);
     await user.type(field, '501');
     expect(screen.getByText('Enter a whole number from 1 to 500.')).toBeTruthy();
+  });
+
+  it.each([
+    ['Sync items per profile', '9999', 'Enter a whole number from 10,000 to 2,000,000.'],
+    ['Stored item size per profile (bytes)', '8388607', 'Enter a whole number from 8,388,608 to 1,073,741,824.'],
+    ['Statistics rows per profile', '10000001', 'Enter a whole number from 100,000 to 10,000,000.'],
+    ['Change history retention (days)', '366', 'Enter a whole number from 1 to 365.'],
+  ])('blocks %s outside its range', async (label, value, message) => {
+    const user = userEvent.setup();
+    renderBlock();
+    const field = await screen.findByLabelText(label);
+    await user.clear(field);
+    await user.type(field, value);
+    expect(screen.getByText(message)).toBeTruthy();
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    expect((screen.getByRole('button', { name: 'Save limits' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('saves the new limits with the others', async () => {
+    const user = userEvent.setup();
+    renderBlock();
+    const bytes = await screen.findByLabelText('Stored item size per profile (bytes)');
+    await user.clear(bytes);
+    await user.type(bytes, '134217728');
+    const days = screen.getByLabelText('Change history retention (days)');
+    await user.clear(days);
+    await user.type(days, '60');
+    await user.click(screen.getByRole('button', { name: 'Save limits' }));
+    await waitFor(() => expect(api.update).toHaveBeenCalledWith({ limits: { ...limits, itemBytesPerProfile: 134_217_728, eventRetentionDays: 60 } }));
+    expect(await screen.findByText('Limits saved.')).toBeTruthy();
+  });
+
+  it('shows a server error for a new limit', async () => {
+    api.update.mockRejectedValue(new ApiError('limits.itemsPerProfile must be a whole number from 10000 to 2000000', 400));
+    const user = userEvent.setup();
+    renderBlock();
+    const field = await screen.findByLabelText('Sync items per profile');
+    await user.clear(field);
+    await user.type(field, '300000');
+    await user.click(screen.getByRole('button', { name: 'Save limits' }));
+    expect(await screen.findByText('limits.itemsPerProfile must be a whole number from 10000 to 2000000')).toBeTruthy();
+  });
+
+  it('does not load settings while the section is closed', () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={queryClient}><ClientLimitsBlock enabled={false} /></QueryClientProvider>);
+    expect(api.get).not.toHaveBeenCalled();
   });
 
   it('shows a server error', async () => {
