@@ -1,51 +1,40 @@
-import { useId, useMemo, useState, type FormEvent } from 'react';
+import { useId, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import ChevronCaret from '../../../components/ChevronCaret';
-import Checkbox from '../../../components/Checkbox';
 import DropdownMenu from '../../../components/DropdownMenu';
 import { DemoDisabled } from '../../../components/DemoDisabled';
 import { ConfirmModal, Modal, dialogFooterBtn } from '../../../components/Modal';
-import { btnBase, btnDestructive, btnDestructiveOutline, btnOutline, btnPrimary } from '../../../components/buttonStyles';
-import { focusRing, inputBase, labelBase } from '../../../components/fieldStyles';
+import { btnBase, btnOutline, btnPrimary } from '../../../components/buttonStyles';
+import { focusRing, inputBase, invalidFieldBase, labelBase } from '../../../components/fieldStyles';
 import { cardTitle, subHeading } from '../../../components/pageStyles';
 import { tableBody, tableCard } from '../../../components/tableStyles';
-import { ApiError, getApiErrorCode, getErrorMessage } from '../../../api/client';
+import { getApiErrorCode, getErrorMessage } from '../../../api/client';
 import {
-  PROFILES_QUERY_KEY, createProfile, deleteProfile, devicesQueryKey, listDevices, listProfiles,
-  removeAllDevices, removeDevice, updateProfile, type ClientDevice, type ClientProfile,
+  PROFILES_QUERY_KEY, createProfile, deleteProfile, listProfiles, profileLabel, removeAllDevices, updateProfile,
+  type ClientProfile,
 } from '../../../api/clientAdmin';
-import { formatTimeAgo } from '../../../utils/format';
+import DevicesPanel from './DevicesPanel';
 import PairingDialog from './PairingDialog';
+import { refreshProfile } from './refreshProfile';
 
 const USERNAME_HELP = '5 to 32 characters: lowercase letters, digits, hyphens, underscores, and periods.';
 const USERNAME_CODES = new Set(['invalid_username', 'username_taken']);
 
-const profileName = (p: ClientProfile) => p.displayName || p.username;
 const countLabel = (n: number) => (n === 0 ? 'No devices' : n === 1 ? '1 device' : `${n} devices`);
 
-// Every device that was paired, directly or through another device, by the given one.
-export function pairedDescendants(devices: ClientDevice[], deviceId: string): ClientDevice[] {
-  const found: ClientDevice[] = [];
-  const seen = new Set([deviceId]);
-  const queue = [deviceId];
-  while (queue.length) {
-    const parent = queue.shift();
-    for (const d of devices) {
-      if (d.pairedBy.deviceId === parent && !seen.has(d.deviceId)) {
-        seen.add(d.deviceId);
-        found.push(d);
-        queue.push(d.deviceId);
-      }
-    }
-  }
-  return found;
-}
-
-function pairedByText(d: ClientDevice): string {
-  const { source, deviceName } = d.pairedBy;
-  if (source === 'web_ui') return 'Paired from this page';
-  if (source === 'migration') return 'Added during an upgrade';
-  return deviceName ? `Paired by ${deviceName}` : 'Paired by another device';
+// A username problem shows under the username field; anything else shows under the form.
+function useProfileFormErrors(fallback: string) {
+  const [usernameError, setUsernameError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const route = (e: unknown) => {
+    const message = getErrorMessage(e, fallback);
+    const code = getApiErrorCode(e);
+    const forUsername = code !== undefined && USERNAME_CODES.has(code);
+    setUsernameError(forUsername ? message : null);
+    setError(forUsername ? null : message);
+  };
+  const clear = () => { setUsernameError(null); setError(null); };
+  return { usernameError, error, route, clear, clearUsername: () => setUsernameError(null) };
 }
 
 function ProfileFields({ idPrefix, username, displayName, onUsername, onDisplayName, usernameError, disabled }: {
@@ -74,7 +63,7 @@ function ProfileFields({ idPrefix, username, displayName, onUsername, onDisplayN
           aria-describedby={`${idPrefix}-username-help${usernameError ? ` ${idPrefix}-username-error` : ''}`}
           onChange={(e) => onUsername(e.target.value)}
           placeholder="alex-k"
-          className={`${inputBase} w-full aria-invalid:border-destructive aria-invalid:ring-2 aria-invalid:ring-destructive`}
+          className={`${inputBase} ${invalidFieldBase} w-full`}
         />
         <p id={`${idPrefix}-username-help`} className="mt-1 text-sm text-muted-foreground">{USERNAME_HELP}</p>
         {usernameError && <p id={`${idPrefix}-username-error`} role="alert" className="mt-1 text-sm text-destructive">{usernameError}</p>}
@@ -101,24 +90,17 @@ function AddProfileForm() {
   const id = useId();
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
-  const [usernameError, setUsernameError] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { usernameError, error, route, clear, clearUsername } = useProfileFormErrors('Could not add the profile.');
 
   const mutation = useMutation({
     mutationFn: () => createProfile(username.trim(), displayName.trim()),
     onSuccess: () => {
       setUsername('');
       setDisplayName('');
-      setUsernameError(null);
-      setError(null);
+      clear();
       queryClient.invalidateQueries({ queryKey: PROFILES_QUERY_KEY });
     },
-    onError: (e) => {
-      const message = getErrorMessage(e, 'Could not add the profile.');
-      const code = getApiErrorCode(e);
-      setUsernameError(code && USERNAME_CODES.has(code) ? message : null);
-      setError(code && USERNAME_CODES.has(code) ? null : message);
-    },
+    onError: route,
   });
 
   const submit = (e: FormEvent) => {
@@ -132,7 +114,7 @@ function AddProfileForm() {
         idPrefix={id}
         username={username}
         displayName={displayName}
-        onUsername={(v) => { setUsername(v); setUsernameError(null); }}
+        onUsername={(v) => { setUsername(v); clearUsername(); }}
         onDisplayName={setDisplayName}
         usernameError={usernameError}
         disabled={mutation.isPending}
@@ -152,8 +134,7 @@ function RenameDialog({ profile, onClose }: { profile: ClientProfile; onClose: (
   const titleId = useId();
   const [username, setUsername] = useState(profile.username);
   const [displayName, setDisplayName] = useState(profile.displayName);
-  const [usernameError, setUsernameError] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { usernameError, error, route, clearUsername } = useProfileFormErrors('Could not save the profile.');
   const changed = username.trim() !== profile.username || displayName.trim() !== profile.displayName;
 
   const mutation = useMutation({
@@ -165,12 +146,7 @@ function RenameDialog({ profile, onClose }: { profile: ClientProfile; onClose: (
       queryClient.invalidateQueries({ queryKey: PROFILES_QUERY_KEY });
       onClose();
     },
-    onError: (e) => {
-      const message = getErrorMessage(e, 'Could not save the profile.');
-      const code = getApiErrorCode(e);
-      setUsernameError(code && USERNAME_CODES.has(code) ? message : null);
-      setError(code && USERNAME_CODES.has(code) ? null : message);
-    },
+    onError: route,
   });
 
   const submit = (e: FormEvent) => {
@@ -200,7 +176,7 @@ function RenameDialog({ profile, onClose }: { profile: ClientProfile; onClose: (
           idPrefix={titleId}
           username={username}
           displayName={displayName}
-          onUsername={(v) => { setUsername(v); setUsernameError(null); }}
+          onUsername={(v) => { setUsername(v); clearUsername(); }}
           onDisplayName={setDisplayName}
           usernameError={usernameError}
           disabled={mutation.isPending}
@@ -211,182 +187,34 @@ function RenameDialog({ profile, onClose }: { profile: ClientProfile; onClose: (
   );
 }
 
-function RemoveDeviceDialog({ profile, device, devices, onClose }: {
-  profile: ClientProfile;
-  device: ClientDevice;
-  devices: ClientDevice[];
-  onClose: () => void;
-}) {
-  const queryClient = useQueryClient();
-  const known = useMemo(() => pairedDescendants(devices, device.deviceId), [devices, device.deviceId]);
-  const [withPaired, setWithPaired] = useState(false);
-  const [leftover, setLeftover] = useState<ClientDevice[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const refresh = () => {
-    queryClient.invalidateQueries({ queryKey: devicesQueryKey(profile.id) });
-    queryClient.invalidateQueries({ queryKey: PROFILES_QUERY_KEY });
-  };
-  const mutation = useMutation({
-    mutationFn: () => removeDevice(profile.id, device.deviceId, withPaired),
-    onSuccess: (result) => {
-      refresh();
-      if (result.pairedDevices.length > 0) setLeftover(result.pairedDevices);
-      else onClose();
-    },
-    onError: (e) => setError(getErrorMessage(e, 'Could not remove the device.')),
-  });
-  const removeLeftover = useMutation({
-    // Removing one device with its paired devices can already take out a later entry.
-    mutationFn: async (list: ClientDevice[]) => {
-      for (const d of list) {
-        try {
-          await removeDevice(profile.id, d.deviceId, true);
-        } catch (e) {
-          if (!(e instanceof ApiError && e.status === 404)) throw e;
-        }
-      }
-    },
-    onSuccess: () => {
-      refresh();
-      onClose();
-    },
-    onError: (e) => {
-      refresh();
-      setError(getErrorMessage(e, 'Could not remove the devices.'));
-    },
-  });
-
-  if (leftover) {
-    return (
-      <Modal
-        onClose={onClose}
-        closeOnEscape={!removeLeftover.isPending}
-        closeDisabled={removeLeftover.isPending}
-        ariaLabel="Remove the devices it paired?"
-        panelClassName="max-w-md w-full"
-        header={<h2 className="min-w-0 break-words text-lg font-semibold text-foreground">Remove the devices it paired?</h2>}
-        footer={(
-          <div className="flex w-full justify-end gap-2 max-sm:[&>*]:flex-auto">
-            <button type="button" onClick={onClose} disabled={removeLeftover.isPending} className={`${dialogFooterBtn} ${btnOutline}`}>Keep devices</button>
-            <button type="button" onClick={() => removeLeftover.mutate(leftover)} disabled={removeLeftover.isPending} className={`${dialogFooterBtn} ${btnDestructive}`}>
-              {removeLeftover.isPending ? 'Removing...' : 'Remove devices'}
-            </button>
-          </div>
-        )}
-      >
-        <div className="p-4 space-y-3 text-sm text-foreground">
-          <p>{device.name} was removed. It paired these devices, which are still signed in:</p>
-          <ul className="list-disc pl-5 space-y-0.5">
-            {leftover.map((d) => <li key={d.deviceId} className="break-words">{d.name}</li>)}
-          </ul>
-          {error && <p role="alert" className="text-destructive">{error}</p>}
-        </div>
-      </Modal>
-    );
-  }
-
-  return (
-    <ConfirmModal
-      title="Remove device?"
-      confirmLabel={withPaired ? 'Remove devices' : 'Remove device'}
-      busyLabel="Removing..."
-      pending={mutation.isPending}
-      onCancel={onClose}
-      onConfirm={() => mutation.mutate()}
-    >
-      <p>{device.name} signs out and stops syncing. It can pair again with a new code.</p>
-      {known.length > 0 && (
-        <>
-          <p>{device.name} paired these devices:</p>
-          <ul className="list-disc pl-5 space-y-0.5">
-            {known.map((d) => <li key={d.deviceId} className="break-words">{d.name}</li>)}
-          </ul>
-        </>
-      )}
-      <Checkbox checked={withPaired} onChange={setWithPaired} label="Also remove the devices it paired" />
-      {error && <p role="alert" className="text-destructive">{error}</p>}
-    </ConfirmModal>
-  );
-}
-
-function DevicesPanel({ profile }: { profile: ClientProfile }) {
-  const [removing, setRemoving] = useState<ClientDevice | null>(null);
-  const { data: devices, isError, isLoading } = useQuery({
-    queryKey: devicesQueryKey(profile.id),
-    queryFn: () => listDevices(profile.id),
-  });
-  return (
-    <div className="border-t border-border bg-muted/40">
-      {isLoading ? (
-        <p className="p-4 text-sm text-muted-foreground">Loading devices...</p>
-      ) : isError || !devices ? (
-        <p role="alert" className="p-4 text-sm text-destructive">Could not load devices.</p>
-      ) : devices.length === 0 ? (
-        <p className="p-4 text-sm text-muted-foreground">No devices are paired with this profile.</p>
-      ) : (
-        <ul className="divide-y divide-border">
-          {devices.map((d) => {
-            const app = [d.appId, d.appVersion].filter(Boolean).join(' ');
-            return (
-              <li key={d.deviceId} className="flex items-center justify-between gap-3 px-4 py-3">
-                <div className="min-w-0 text-sm">
-                  <p className="break-words font-medium text-foreground">{d.name}</p>
-                  {app && <p className="break-all font-mono text-xs text-muted-foreground">{app}</p>}
-                  <p className="text-xs text-muted-foreground">
-                    {d.lastSeenAt ? `Last seen ${formatTimeAgo(new Date(d.lastSeenAt).toISOString())}` : 'Never seen'}
-                  </p>
-                  <p className="text-xs text-muted-foreground break-words">{pairedByText(d)}</p>
-                </div>
-                <DemoDisabled>
-                  <button
-                    type="button"
-                    onClick={() => setRemoving(d)}
-                    aria-label={`Remove ${d.name}`}
-                    className={`${btnBase} ${btnDestructiveOutline} shrink-0`}
-                  >
-                    Remove
-                  </button>
-                </DemoDisabled>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      {removing && devices && (
-        <RemoveDeviceDialog profile={profile} device={removing} devices={devices} onClose={() => setRemoving(null)} />
-      )}
-    </div>
-  );
-}
+type RowDialog = 'pair' | 'rename' | 'delete' | 'removeAll';
 
 function ProfileRow({ profile, isLast }: { profile: ClientProfile; isLast: boolean }) {
   const queryClient = useQueryClient();
   const panelId = useId();
   const [open, setOpen] = useState(false);
-  const [pairing, setPairing] = useState(false);
-  const [renaming, setRenaming] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  const [removingAll, setRemovingAll] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const name = profileName(profile);
+  const [dialog, setDialog] = useState<RowDialog | null>(null);
+  const name = profileLabel(profile);
 
   const deleteMutation = useMutation({
     mutationFn: () => deleteProfile(profile.id),
     onSuccess: () => {
-      setDeleting(false);
+      setDialog(null);
       queryClient.invalidateQueries({ queryKey: PROFILES_QUERY_KEY });
     },
-    onError: (e) => setError(getErrorMessage(e, 'Could not delete the profile.')),
   });
   const removeAllMutation = useMutation({
     mutationFn: () => removeAllDevices(profile.id),
     onSuccess: () => {
-      setRemovingAll(false);
-      queryClient.invalidateQueries({ queryKey: devicesQueryKey(profile.id) });
-      queryClient.invalidateQueries({ queryKey: PROFILES_QUERY_KEY });
+      setDialog(null);
+      refreshProfile(queryClient, profile.id);
     },
-    onError: (e) => setError(getErrorMessage(e, 'Could not remove the devices.')),
   });
+  const show = (next: RowDialog) => {
+    deleteMutation.reset();
+    removeAllMutation.reset();
+    setDialog(next);
+  };
 
   return (
     <li>
@@ -410,7 +238,7 @@ function ProfileRow({ profile, isLast }: { profile: ClientProfile; isLast: boole
         </button>
         <div className="flex items-center gap-2 max-sm:[&>*]:flex-1">
           <DemoDisabled>
-            <button type="button" onClick={() => setPairing(true)} className={`${btnBase} ${btnPrimary}`}>Add a device</button>
+            <button type="button" onClick={() => show('pair')} className={`${btnBase} ${btnPrimary}`}>Add a device</button>
           </DemoDisabled>
           <DropdownMenu
             triggerLabel="Actions"
@@ -419,29 +247,29 @@ function ProfileRow({ profile, isLast }: { profile: ClientProfile; isLast: boole
             chevronClassName="w-3.5 h-3.5"
             align="right"
             items={[
-              { title: 'Rename', onClick: () => { setError(null); setRenaming(true); } },
-              { title: 'Remove all devices', onClick: () => { setError(null); setRemovingAll(true); }, disabled: profile.deviceCount === 0 },
+              { title: 'Rename', onClick: () => show('rename') },
+              { title: 'Remove all devices', onClick: () => show('removeAll'), disabled: profile.deviceCount === 0 },
               {
                 title: 'Delete profile',
                 destructive: true,
                 disabled: isLast,
                 tooltip: isLast ? 'The last profile cannot be deleted.' : undefined,
-                onClick: () => { setError(null); setDeleting(true); },
+                onClick: () => show('delete'),
               },
             ]}
           />
         </div>
       </div>
       {open && <div id={panelId}><DevicesPanel profile={profile} /></div>}
-      {pairing && <PairingDialog profileId={profile.id} profileName={name} onClose={() => { setPairing(false); queryClient.invalidateQueries({ queryKey: devicesQueryKey(profile.id) }); queryClient.invalidateQueries({ queryKey: PROFILES_QUERY_KEY }); }} />}
-      {renaming && <RenameDialog profile={profile} onClose={() => setRenaming(false)} />}
-      {deleting && (
+      {dialog === 'pair' && <PairingDialog profileId={profile.id} profileName={name} onClose={() => { setDialog(null); refreshProfile(queryClient, profile.id); }} />}
+      {dialog === 'rename' && <RenameDialog profile={profile} onClose={() => setDialog(null)} />}
+      {dialog === 'delete' && (
         <ConfirmModal
           title="Delete profile?"
           confirmLabel="Delete profile"
           busyLabel="Deleting..."
           pending={deleteMutation.isPending}
-          onCancel={() => setDeleting(false)}
+          onCancel={() => setDialog(null)}
           onConfirm={() => deleteMutation.mutate()}
         >
           <p>
@@ -449,20 +277,20 @@ function ProfileRow({ profile, isLast }: { profile: ClientProfile; isLast: boole
               ? `Deleting ${name} also removes its ${profile.deviceCount} ${profile.deviceCount === 1 ? 'device' : 'devices'}. This cannot be undone.`
               : `Deleting ${name} cannot be undone.`}
           </p>
-          {error && <p role="alert" className="text-destructive">{error}</p>}
+          {deleteMutation.error && <p role="alert" className="text-destructive">{getErrorMessage(deleteMutation.error, 'Could not delete the profile.')}</p>}
         </ConfirmModal>
       )}
-      {removingAll && (
+      {dialog === 'removeAll' && (
         <ConfirmModal
           title="Remove all devices?"
           confirmLabel="Remove all devices"
           busyLabel="Removing..."
           pending={removeAllMutation.isPending}
-          onCancel={() => setRemovingAll(false)}
+          onCancel={() => setDialog(null)}
           onConfirm={() => removeAllMutation.mutate()}
         >
           <p>All {profile.deviceCount} {profile.deviceCount === 1 ? 'device' : 'devices'} of {name} sign out. They can pair again with a new code.</p>
-          {error && <p role="alert" className="text-destructive">{error}</p>}
+          {removeAllMutation.error && <p role="alert" className="text-destructive">{getErrorMessage(removeAllMutation.error, 'Could not remove the devices.')}</p>}
         </ConfirmModal>
       )}
     </li>

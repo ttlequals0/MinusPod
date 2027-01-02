@@ -22,6 +22,7 @@ vi.mock('../../api/clientAdmin', () => ({
   PROFILES_QUERY_KEY: ['client-profiles'],
   listProfiles: (...args: unknown[]) => mockListProfiles(...args),
   clearProfileListening: (...args: unknown[]) => mockClearListening(...args),
+  profileLabel: (p: { username: string; displayName: string }) => p.displayName || p.username,
 }));
 
 vi.mock('../../api/culvert', async (orig) => ({

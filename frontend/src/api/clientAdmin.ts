@@ -8,6 +8,8 @@ export interface ClientProfile {
   deviceCount: number;
 }
 
+export const profileLabel = (p: Pick<ClientProfile, 'username' | 'displayName'>) => p.displayName || p.username;
+
 export interface ClientDevice {
   deviceId: string;
   type: 'device' | 'gpodder_app';
@@ -29,6 +31,10 @@ export interface PairingCode {
 export interface ClientLimits {
   profiles: number;
   devicesPerProfile: number;
+  itemsPerProfile: number;
+  itemBytesPerProfile: number;
+  statisticsRowsPerProfile: number;
+  eventRetentionDays: number;
   pairingCodeMinutes: number;
   pairingPinAttempts: number;
 }
@@ -37,7 +43,7 @@ export interface ClientSettings {
   serverName: string;
   addresses: string[];
   addressesAreDefault: boolean;
-  limits: ClientLimits & Record<string, number>;
+  limits: ClientLimits;
 }
 
 export const PROFILES_QUERY_KEY = ['client-profiles'] as const;

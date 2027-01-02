@@ -53,22 +53,30 @@ function listeningSectionsOf(listening: RuntimeConfigDocument['listening']): { u
   return Object.values(counts).some((count) => count > 0) ? [{ username: null, counts }] : [];
 }
 
-const PROFILE_LABEL = /^listening\.profiles\.(.+?)\.(progress\[\d+\]|upNext(?:\.items(?:\[\d+\])?)?|statistics\[\d+\]|items\[\d+\]|libraryId|omitted(?:\[\d+\])?)$/;
+const PROFILE_PREFIX = 'listening.profiles.';
+const FIELD_TAILS: [string, keyof ListeningCounts][] = [
+  ['.upNext.items', 'upNext'], ['.upNext', 'upNext'], ['.progress', 'progress'], ['.statistics', 'statistics'], ['.items', 'items'],
+];
+
+// Reads the field from the right, so a username with dots needs no pattern; an unknown field counts as other.
+function classifyListening(path: string): { username: string; key: keyof ListeningCounts } {
+  const bare = path.replace(/\[\d+\]$/, '');
+  const tail = FIELD_TAILS.find(([suffix]) => bare.endsWith(suffix));
+  if (tail) return { username: bare.slice(0, -tail[0].length), key: tail[1] };
+  const dot = bare.lastIndexOf('.');
+  return { username: dot < 0 ? bare : bare.slice(0, dot), key: 'other' };
+}
 
 // Groups skipped labels by username: `listening.profiles.<username>.progress[3]` (3.0) or `listening.progress[3]` (2.x).
 function skippedListeningOf(labels: string[]): { username: string | null; counts: ListeningCounts }[] {
   const groups = new Map<string | null, ListeningCounts>();
   for (const label of labels.filter((entry) => entry.startsWith('listening.'))) {
-    const match = PROFILE_LABEL.exec(label);
-    const username = match ? match[1] : label.startsWith('listening.profiles.') ? label.slice('listening.profiles.'.length) : null;
-    const field = match ? match[2] : label.slice('listening.'.length);
-    const counts = groups.get(username) ?? { progress: 0, upNext: 0, statistics: 0, items: 0, other: 0 };
-    if (field.startsWith('progress')) counts.progress += 1;
-    else if (field.startsWith('upNext')) counts.upNext += 1;
-    else if (field.startsWith('statistics')) counts.statistics += 1;
-    else if (field.startsWith('items')) counts.items += 1;
-    else counts.other += 1;
-    groups.set(username, counts);
+    const profile = label.startsWith(PROFILE_PREFIX);
+    const { username, key } = classifyListening(profile ? label.slice(PROFILE_PREFIX.length) : label.slice('listening'.length));
+    const owner = profile ? username : null;
+    const counts = groups.get(owner) ?? { progress: 0, upNext: 0, statistics: 0, items: 0, other: 0 };
+    counts[key] += 1;
+    groups.set(owner, counts);
   }
   return [...groups].map(([username, counts]) => ({ username, counts }));
 }

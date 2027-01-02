@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import PairingDialog, { formatCountdown } from './PairingDialog';
 
 const api = vi.hoisted(() => ({ startPairing: vi.fn(), qr: vi.fn() }));
@@ -11,6 +12,11 @@ vi.mock('qrcode.react', () => ({
     return <svg role="img" aria-label={props.title} />;
   },
 }));
+
+function renderDialog(ui: React.ReactElement) {
+  const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+  return render(<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>);
+}
 
 const code = (pin: string, expiresAt: number) => ({
   username: 'alex-k',
@@ -36,7 +42,7 @@ describe('formatCountdown', () => {
 describe('PairingDialog', () => {
   it('shows the username, PIN, and a QR payload without the PIN', async () => {
     api.startPairing.mockResolvedValue(code('123456', Date.now() + 600_000));
-    render(<PairingDialog profileId={2} profileName="Alex" onClose={() => {}} />);
+    renderDialog(<PairingDialog profileId={2} profileName="Alex" onClose={() => {}} />);
     expect(await screen.findByText('123456')).toBeTruthy();
     expect(screen.getByText('alex-k')).toBeTruthy();
     const payload = api.qr.mock.calls[0][0] as string;
@@ -47,7 +53,7 @@ describe('PairingDialog', () => {
 
   it('counts down and then says the code expired', async () => {
     api.startPairing.mockResolvedValue(code('123456', Date.now() + 65_000));
-    render(<PairingDialog profileId={2} profileName="Alex" onClose={() => {}} />);
+    renderDialog(<PairingDialog profileId={2} profileName="Alex" onClose={() => {}} />);
     expect((await screen.findByRole('timer')).textContent).toBe('Expires in 1:05');
     await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
     expect(screen.getByRole('timer').textContent).toBe('Expires in 1:00');
@@ -60,7 +66,7 @@ describe('PairingDialog', () => {
   it('replaces the code when a new one is created', async () => {
     api.startPairing.mockResolvedValueOnce(code('111111', Date.now() + 600_000)).mockResolvedValueOnce(code('222222', Date.now() + 600_000));
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    render(<PairingDialog profileId={2} profileName="Alex" onClose={() => {}} />);
+    renderDialog(<PairingDialog profileId={2} profileName="Alex" onClose={() => {}} />);
     await screen.findByText('111111');
     await user.click(screen.getByRole('button', { name: 'New code' }));
     expect(await screen.findByText('222222')).toBeTruthy();
@@ -71,7 +77,7 @@ describe('PairingDialog', () => {
   it('shows an error and offers a retry', async () => {
     api.startPairing.mockRejectedValueOnce(new Error('Too many requests')).mockResolvedValueOnce(code('333333', Date.now() + 600_000));
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    render(<PairingDialog profileId={2} profileName="Alex" onClose={() => {}} />);
+    renderDialog(<PairingDialog profileId={2} profileName="Alex" onClose={() => {}} />);
     expect(await screen.findByText('Too many requests')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Create a new code' }));
     await waitFor(() => expect(screen.getByText('333333')).toBeTruthy());
@@ -81,7 +87,7 @@ describe('PairingDialog', () => {
     api.startPairing.mockResolvedValue(code('123456', Date.now() + 600_000));
     const onClose = vi.fn();
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    render(<PairingDialog profileId={2} profileName="Alex" onClose={onClose} />);
+    renderDialog(<PairingDialog profileId={2} profileName="Alex" onClose={onClose} />);
     await screen.findByText('123456');
     await user.click(screen.getByRole('button', { name: 'Close' }));
     expect(onClose).toHaveBeenCalled();

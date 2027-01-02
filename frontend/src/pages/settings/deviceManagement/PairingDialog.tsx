@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
+import { useMutation } from '@tanstack/react-query';
 import { QRCodeSVG } from 'qrcode.react';
 import { startPairing, type PairingCode } from '../../../api/clientAdmin';
 import { getErrorMessage } from '../../../api/client';
@@ -13,35 +14,21 @@ export function formatCountdown(ms: number): string {
 function PairingDialog({ profileId, profileName, onClose }: { profileId: number; profileName: string; onClose: () => void }) {
   const titleId = useId();
   const [code, setCode] = useState<PairingCode | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [creating, setCreating] = useState(true);
   const [now, setNow] = useState(() => Date.now());
-  const busy = useRef(false);
 
-  const load = useCallback(async () => {
-    if (busy.current) return;
-    busy.current = true;
-    try {
-      setCode(await startPairing(profileId));
+  const create = useMutation({
+    mutationFn: () => startPairing(profileId),
+    onSuccess: (next) => {
+      setCode(next);
       setNow(Date.now());
-    } catch (e) {
-      setError(getErrorMessage(e, 'Could not create a pairing code.'));
-    } finally {
-      busy.current = false;
-      setCreating(false);
-    }
-  }, [profileId]);
+    },
+  });
+  const creating = create.isPending;
+  const error = create.error ? getErrorMessage(create.error, 'Could not create a pairing code.') : null;
 
-  const create = () => {
-    if (busy.current) return;
-    setCreating(true);
-    setError(null);
-    void load();
-  };
-
-  // Fetch once on open; state is set only after the request resolves.
-  // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { void load(); }, [load]);
+  // Create the first code on open.
+  const { mutate: createCode } = create;
+  useEffect(() => { createCode(); }, [createCode]);
 
   const remaining = code ? code.expiresAt - now : 0;
   const expired = code !== null && remaining <= 0;
@@ -67,7 +54,7 @@ function PairingDialog({ profileId, profileName, onClose }: { profileId: number;
         <div className="flex w-full justify-end gap-2 max-sm:[&>*]:flex-auto">
           <button
             type="button"
-            onClick={create}
+            onClick={() => create.mutate()}
             disabled={creating}
             className={`${dialogFooterBtn} ${expired || (!code && error) ? btnPrimary : btnOutline}`}
           >
