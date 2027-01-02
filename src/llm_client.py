@@ -97,11 +97,12 @@ io_logger = logging.getLogger('podcast.llm_io')
 # endpoint does not support response_format: {"type": "json_object"} natively.
 _JSON_FORMAT_SETTING_KEY = 'llm_json_format_supported'
 _JSON_SCHEMA_SETTING_KEY = 'llm_json_schema_supported'
-# (base_url, model) pairs whose probe already ran inconclusively this process:
-# verify uses force_new clients, so without this memo an always-inconclusive
-# endpoint would be probed again on every verification (~5 min cadence).
-_SCHEMA_PROBE_ATTEMPTED: set[tuple[str, str]] = set()
-_schema_probe_lock = threading.Lock()
+# (kind, base_url, model) triples whose probe already ran inconclusively this
+# process: verify uses force_new clients, so without this memo an
+# always-inconclusive endpoint would be probed again on every verification
+# (~5 min cadence).
+_FORMAT_PROBE_ATTEMPTED: set[tuple[str, str, str]] = set()
+_format_probe_lock = threading.Lock()
 
 # Both probe results are a JSON {model: bool} map, keyed by model rather than endpoint (#693): one URL can
 # serve models that differ, and one model's 400 must not downgrade the rest. A legacy bare bool answers for
@@ -453,9 +454,9 @@ def get_effective_base_url() -> str:
 
 
 def reset_schema_probe_memo() -> None:
-    """Forget this process's inconclusive json_schema probes so the next
+    """Forget this process's inconclusive format probes so the next
     endpoint verification retries them (#693)."""
-    _SCHEMA_PROBE_ATTEMPTED.clear()
+    _FORMAT_PROBE_ATTEMPTED.clear()
 
 
 def clear_settings_cache() -> None:
@@ -1786,8 +1787,7 @@ class OpenAICompatibleClient(LLMClient):
             logger.info(f"LLM endpoint verified: {safe_url_for_log(self.base_url, keep_path=True)} ({len(models)} models available)")
             # Probe json_object support if not already known
             if models:
-                if self._get_json_format_supported(models[0].id) is None:
-                    self.probe_json_format_support(model=models[0].id)
+                self._probe_configured_models('json_object', fallback_model=models[0].id)
                 self._probe_json_schema_if_enabled(fallback_model=models[0].id)
             return True
         except Exception as e:
@@ -1795,8 +1795,7 @@ class OpenAICompatibleClient(LLMClient):
             native = self._try_ollama_native_list()
             if native:
                 logger.info(f"LLM endpoint verified via Ollama native API ({len(native)} models)")
-                if self._get_json_format_supported(native[0].id) is None:
-                    self.probe_json_format_support(model=native[0].id)
+                self._probe_configured_models('json_object', fallback_model=native[0].id)
                 self._probe_json_schema_if_enabled(fallback_model=native[0].id)
                 return True
             logger.error(f"LLM endpoint verification failed: {safe_url_for_log(self.base_url, keep_path=True)} - {e}")
@@ -1906,21 +1905,26 @@ class OpenAICompatibleClient(LLMClient):
     def _probe_json_schema_if_enabled(self, fallback_model: str) -> None:
         """Probe json_schema support for each model the pipeline will use.
 
-        Only under the operator opt-in, so unopted endpoints never see a structured-output request. Per model,
-        not per endpoint (#693); each (endpoint, model) gets one attempt per process while inconclusive.
+        Only under the operator opt-in, so unopted endpoints never see a structured-output request.
         """
-        if not coerce_bool_setting(_get_cached_setting('llm_json_schema_enabled')):
-            return
+        if coerce_bool_setting(_get_cached_setting('llm_json_schema_enabled')):
+            self._probe_configured_models('json_schema', fallback_model)
+
+    def _probe_configured_models(self, kind: str, fallback_model: str) -> None:
+        """Probe one response_format kind for each configured model whose support is unknown.
+
+        Per model, not per endpoint (#693); each (endpoint, model) gets one attempt per process while inconclusive.
+        """
         for model in self._configured_models(fallback_model):
-            if self._get_json_schema_supported(model) is not None:
+            if self._get_format_support(_PROBE_SETTING_KEYS[kind], model) is not None:
                 continue
-            key = (self.base_url, model)
+            key = (kind, self.base_url, model)
             # Both slots may verify at once; one probe per endpoint and model.
-            with _schema_probe_lock:
-                first = key not in _SCHEMA_PROBE_ATTEMPTED
-                _SCHEMA_PROBE_ATTEMPTED.add(key)
+            with _format_probe_lock:
+                first = key not in _FORMAT_PROBE_ATTEMPTED
+                _FORMAT_PROBE_ATTEMPTED.add(key)
             if first:
-                self.probe_json_schema_support(model=model)
+                self._probe_format_support(kind, model)
 
     @staticmethod
     def _configured_models(fallback_model: str) -> list[str]:
