@@ -22,6 +22,7 @@ from werkzeug.utils import safe_join
 import config
 from base_url import get_base_url, local_name_base_url, served_base_url
 from culvert_urls import remote_address, rewrite_feed_links, to_remote
+from media_address import load_media_links, move_file_links
 from api import apply_url_prefix, daily_limit_response, image_response, limiter, public_path
 from api.app_pairing import PRIVATE_HEADERS, TOKEN_RE, live_token_expiry
 import pairing_tokens
@@ -140,6 +141,18 @@ def _on_served_address(rss: str, cached_base: str | None) -> str:
     if served == cached_base:
         return rss
     return rss.replace(cached_base + '/', served + '/')
+
+
+def _media_base_for(slug: str) -> str | None:
+    """The media address for this feed's file links on this request, or None to stay on the served address."""
+    podcast = db.get_podcast_by_slug(slug)
+    return load_media_links(db).base((podcast or {}).get('media_address_override'))
+
+
+def _on_media_address(rss: str, slug: str) -> str:
+    """Move the episode file links and the channel cover of a feed on the served address to the media address."""
+    media = _media_base_for(slug)
+    return move_file_links(rss, served_base_url(), media) if media else rss
 
 
 def _remote_address_or_503():
@@ -937,7 +950,7 @@ def register_routes(app):
             feed_logger.info(f"[{slug}] Serving RSS feed")
             personalized = _personalize_rss_for_key(cached_rss)
             served = (_on_remote_address(personalized, cached_base) if is_culvert_request()
-                      else _on_served_address(personalized, cached_base))
+                      else _on_media_address(_on_served_address(personalized, cached_base), slug))
             return _conditional_feed_response(served, 'application/rss+xml')
         else:
             feed_logger.error(f"[{slug}] RSS feed not available")
@@ -1313,10 +1326,11 @@ def register_routes(app):
         # is intentional. No credentials travel with the request.
         remote = _remote_address_or_503() if is_culvert_request() else None
         supplied_key = request.args.get('key') if (remote or feed_auth_enabled(db)) else None
+        media = None if remote else _media_base_for(slug)
 
         def image_url(path, _filename):
             url = (to_remote(path, get_base_url(), remote) if remote
-                   else served_base_url().rstrip('/') + path)
+                   else (media or served_base_url()).rstrip('/') + path)
             return url + '?' + urlencode({'key': supplied_key}) if supplied_key else url
 
         body = served_chapters_body(chapters, slug, episode_id, image_url)

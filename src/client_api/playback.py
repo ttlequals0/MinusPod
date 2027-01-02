@@ -10,6 +10,7 @@ from config import PROCESSING_MODE_PASSTHROUGH, resolve_processing_mode
 from database.podcasts import has_upstream_audio, is_youtube_feed
 from episode_gate import failed_retry_refusal
 from listening_position import convert_progress
+from media_address import load_media_links
 from feed_build_support import feed_auth_enabled
 from rate_limit_hold import (
     HOLD_REASON_ACCOUNT_CHANGED, HOLD_REASON_MANUAL, HOLD_REASON_PAUSED, HOLD_REASON_PROVIDER, HOLD_REASON_SCHEDULE,
@@ -232,6 +233,7 @@ def compute_playback(db, episodes: list[dict], *, profile_id: int, device: dict 
     running = _running_jobs({key for key, state in job_states.items() if state == 'processing'})
     flags = db.get_episode_asset_flags([e['id'] for e in episodes])
     base, key, now, storage = served_base_url(db), device_feed_key(db, device), time.time(), get_storage()
+    media_links = load_media_links(db)
     # The original route always needs a credential, so its link carries the key whatever the feed authentication setting is.
     original_key = key or (db.device_feed_key(device['id']) if device else None)
     can_request = profile_can_request(db, profile_id)
@@ -244,7 +246,8 @@ def compute_playback(db, episodes: list[dict], *, profile_id: int, device: dict 
             episode, podcast, job=job_states.get(where), place=places.get(where), hold=holds.get(where),
             job_detail=running.get(where), can_request=can_request,
             preview=_has_preview(storage, where[0], episode, runs.get((episode['podcast_id'], where[1]))))
-        playback = {**fields, **_audio_fields(fields['state'], episode, podcast, base, flags.get(episode['id'], (False, False)), key)}
+        playback = {**fields, **_audio_fields(
+            fields['state'], episode, podcast, media_links.base(podcast.get('media_address_override')) or base, flags.get(episode['id'], (False, False)), key)}
         playback['publisherAudioUrl'] = episode.get('original_url') or None
         playback['originalUrl'] = original_url(base, *where, original_key) if episode.get('original_file') else None
         playback['pollAfter'] = _poll_after(
