@@ -117,6 +117,41 @@ test.describe('Settings > media address', () => {
     await expectNoHorizontalScroll(page);
   });
 
+  test('a new host asks before keys follow it', async ({ page }) => {
+    const calls = await mockApi(page, { media: { value: PLACEHOLDER, source: 'saved', sendFeedKeys: true } });
+    await openFeeds(page);
+    const input = page.getByRole('textbox', { name: 'Media address' });
+    await input.fill('https://cdn.example.org');
+    await page.getByRole('button', { name: 'Save media address' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('heading', { name: 'Send feed keys to cdn.example.org?' })).toBeVisible();
+    await expectNoHorizontalScroll(page);
+    const coarse = await page.evaluate(() => window.matchMedia('(pointer: coarse)').matches);
+    for (const name of ['Cancel', 'Save with keys off', 'Send keys']) {
+      const box = await dialog.getByRole('button', { name, exact: true }).boundingBox();
+      expect(box).not.toBeNull();
+      if (coarse) expect(box!.height).toBeGreaterThanOrEqual(44);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+    }
+    await shoot(page, `media-address-host-change-${page.viewportSize()!.width}`);
+    await dialog.getByRole('button', { name: 'Save with keys off' }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(calls.filter((c) => c.path === '/settings/media-address' && c.method === 'PUT').pop()?.body)
+      .toEqual({ mediaAddress: 'https://cdn.example.org', sendFeedKeys: false });
+    await expect(page.getByRole('switch', { name: 'Send feed keys to the media address' })).toHaveAttribute('aria-checked', 'false');
+  });
+
+  test('confirming sends the address with keys on', async ({ page }) => {
+    const calls = await mockApi(page, { media: { value: PLACEHOLDER, source: 'saved', sendFeedKeys: true } });
+    await openFeeds(page);
+    await page.getByRole('textbox', { name: 'Media address' }).fill('https://cdn.example.org');
+    await page.getByRole('button', { name: 'Save media address' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Send keys' }).click();
+    await expect(page.getByText('Media address saved.')).toBeVisible();
+    expect(calls.filter((c) => c.path === '/settings/media-address' && c.method === 'PUT').pop()?.body)
+      .toEqual({ mediaAddress: 'https://cdn.example.org', sendFeedKeys: true });
+  });
+
   test('a mismatch names what differs', async ({ page }) => {
     await mockApi(page, { media: { value: PLACEHOLDER, source: 'saved', sendFeedKeys: false, test: { result: 'mismatch', differs: ['status', 'length'] } } });
     await openFeeds(page);

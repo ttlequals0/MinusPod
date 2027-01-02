@@ -79,6 +79,7 @@ export async function mockSetupApi(page: Page, opts: SetupApiOptions = {}) {
     if (p === '/settings/media-address' && method === 'PUT') {
       const body = route.request().postDataJSON();
       if ('mediaAddress' in body) {
+        if (!('sendFeedKeys' in body) && (body.mediaAddress ? new URL(body.mediaAddress).origin : '') !== (media.value ? new URL(media.value).origin : '')) media.sendFeedKeys = false;
         media.value = body.mediaAddress || null;
         media.source = media.value ? 'saved' : 'none';
       }

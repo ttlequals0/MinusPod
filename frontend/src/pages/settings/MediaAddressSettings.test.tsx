@@ -57,7 +57,8 @@ describe('MediaAddressSettings', () => {
   });
 
   it('asks before sending feed keys and turns the switch off without asking', async () => {
-    mocks.save.mockResolvedValueOnce(state(null, 'none', true)).mockResolvedValueOnce(state(null, 'none', false));
+    mocks.get.mockResolvedValue(state('https://media.example.com', 'saved', false));
+    mocks.save.mockResolvedValueOnce(state('https://media.example.com', 'saved', true)).mockResolvedValueOnce(state('https://media.example.com', 'saved', false));
     const user = userEvent.setup();
     renderIt();
     const sw = await screen.findByRole('switch', { name: 'Send feed keys to the media address' });
@@ -69,6 +70,71 @@ describe('MediaAddressSettings', () => {
     await waitFor(() => expect(screen.getByRole('switch', { name: 'Send feed keys to the media address' }).getAttribute('aria-checked')).toBe('true'));
     await user.click(screen.getByRole('switch', { name: 'Send feed keys to the media address' }));
     await waitFor(() => expect(mocks.save).toHaveBeenLastCalledWith({ sendFeedKeys: false }));
+  });
+
+  it('asks before keys follow a new origin and saves with keys on or off', async () => {
+    mocks.get.mockResolvedValue(state('https://media.example.com', 'saved', true));
+    mocks.save.mockResolvedValue(state('https://cdn.example.org', 'saved', true));
+    const user = userEvent.setup();
+    renderIt();
+    const input = await screen.findByLabelText('Media address');
+    await user.clear(input);
+    await user.type(input, 'https://cdn.example.org');
+    await user.click(screen.getByRole('button', { name: 'Save media address' }));
+    expect(screen.getByText('Send feed keys to cdn.example.org?')).toBeDefined();
+    expect(mocks.save).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Send keys' }));
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledWith({ mediaAddress: 'https://cdn.example.org', sendFeedKeys: true }));
+    await waitFor(() => expect(screen.queryByText('Send feed keys to cdn.example.org?')).toBeNull());
+
+    await user.clear(input);
+    await user.type(input, 'https://other.example.net');
+    await user.click(screen.getByRole('button', { name: 'Save media address' }));
+    await user.click(screen.getByRole('button', { name: 'Save with keys off' }));
+    await waitFor(() => expect(mocks.save).toHaveBeenLastCalledWith({ mediaAddress: 'https://other.example.net', sendFeedKeys: false }));
+  });
+
+  it('cancelling the host confirmation saves nothing', async () => {
+    mocks.get.mockResolvedValue(state('https://media.example.com', 'saved', true));
+    const user = userEvent.setup();
+    renderIt();
+    const input = await screen.findByLabelText('Media address');
+    await user.clear(input);
+    await user.type(input, 'https://cdn.example.org');
+    await user.click(screen.getByRole('button', { name: 'Save media address' }));
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(mocks.save).not.toHaveBeenCalled();
+    expect((input as HTMLInputElement).value).toBe('https://cdn.example.org');
+  });
+
+  it('saves without asking for a path-only change, with keys off, or when clearing', async () => {
+    mocks.get.mockResolvedValue(state('https://media.example.com', 'saved', true));
+    mocks.save.mockResolvedValue(state('https://media.example.com/cdn', 'saved', true));
+    const user = userEvent.setup();
+    renderIt();
+    const input = await screen.findByLabelText('Media address');
+    await user.clear(input);
+    await user.type(input, 'https://media.example.com/cdn');
+    await user.click(screen.getByRole('button', { name: 'Save media address' }));
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledWith({ mediaAddress: 'https://media.example.com/cdn' }));
+    await user.clear(input);
+    await user.click(screen.getByRole('button', { name: 'Save media address' }));
+    await waitFor(() => expect(mocks.save).toHaveBeenLastCalledWith({ mediaAddress: null }));
+  });
+
+  it('names the current host when turning the switch on and disables it without an address', async () => {
+    mocks.get.mockResolvedValue(state('https://media.example.com', 'saved', false));
+    const user = userEvent.setup();
+    renderIt();
+    await user.click(await screen.findByRole('switch', { name: 'Send feed keys to the media address' }));
+    expect(screen.getByText(/Feed keys will be sent to media\.example\.com\./)).toBeDefined();
+  });
+
+  it('disables the switch until an address is saved', async () => {
+    renderIt();
+    const sw = await screen.findByRole('switch', { name: 'Send feed keys to the media address' });
+    expect(sw.getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByText(/Save a media address first\./)).toBeDefined();
   });
 
   it('tests the address and reports each result', async () => {

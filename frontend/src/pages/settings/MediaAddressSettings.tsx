@@ -15,6 +15,15 @@ import { useUnsavedChanges } from '../../hooks/useUnsavedChanges';
 
 const KEY_WARNING = 'The media address receives every feed key in the links it serves. Enable this only for a host that you control.';
 
+function hostOf(address: string): { origin: string; host: string } | null {
+  try {
+    const url = new URL(address);
+    return { origin: url.origin, host: url.host };
+  } catch {
+    return null;
+  }
+}
+
 function testMessage(r: MediaAddressTestResult): { text: string; ok: boolean } {
   switch (r.result) {
     case 'ok': return { text: 'Both addresses return the same status, type, and length.', ok: true };
@@ -35,14 +44,18 @@ function MediaAddressForm({ state }: { state: State }) {
   const [draft, setDraft] = useState<string | undefined>(undefined);
   const [saved, setSaved] = useState(false);
   const [confirmKeys, setConfirmKeys] = useState(false);
+  const [newHost, setNewHost] = useState<string | null>(null);
   const value = draft ?? current;
   const dirty = !fromEnv && draft !== undefined && draft.trim() !== current;
   useUnsavedChanges(dirty);
 
   const refresh = (next: State) => queryClient.setQueryData(MEDIA_ADDRESS_QUERY_KEY, next);
   const save = useMutation({
-    mutationFn: () => saveMediaAddress({ mediaAddress: value.trim() || null }),
-    onSuccess: (next) => { refresh(next); setDraft(undefined); setSaved(true); },
+    mutationFn: (sendFeedKeys?: boolean) => saveMediaAddress({
+      mediaAddress: value.trim() || null,
+      ...(sendFeedKeys === undefined ? {} : { sendFeedKeys }),
+    }),
+    onSuccess: (next) => { refresh(next); setDraft(undefined); setSaved(true); setNewHost(null); },
   });
   const toggle = useMutation({
     mutationFn: (sendFeedKeys: boolean) => saveMediaAddress({ sendFeedKeys }),
@@ -53,8 +66,14 @@ function MediaAddressForm({ state }: { state: State }) {
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (dirty && !save.isPending) save.mutate();
+    if (!dirty || save.isPending) return;
+    const next = hostOf(value.trim());
+    const before = hostOf(current);
+    // Keys are on and the address moves to another origin: ask before they follow it.
+    if (state.sendFeedKeys && next && next.origin !== before?.origin) setNewHost(next.host);
+    else save.mutate(undefined);
   };
+  const currentHost = hostOf(current)?.host ?? null;
   const onToggle = (checked: boolean) => (checked ? setConfirmKeys(true) : toggle.mutate(false));
 
   return (
@@ -88,7 +107,7 @@ function MediaAddressForm({ state }: { state: State }) {
               ? <>Set by <code className="font-mono text-xs bg-muted px-1 py-0.5 rounded">MEDIA_BASE_URL</code> in the environment, so it cannot be changed here.</>
               : 'Use the address of a proxy or CDN in front of this server, for example, https://media.example.com.'}
           </p>
-          {save.isError && (
+          {save.isError && newHost === null && (
             <p id="mediaAddress-error" role="alert" className="mt-1 text-sm text-destructive">
               {getErrorMessage(save.error, 'Could not save the media address. Try again.')}
             </p>
@@ -127,7 +146,7 @@ function MediaAddressForm({ state }: { state: State }) {
             <ToggleSwitch
               checked={state.sendFeedKeys}
               onChange={onToggle}
-              disabled={toggle.isPending}
+              disabled={toggle.isPending || (!state.sendFeedKeys && !currentHost)}
               ariaLabel="Send feed keys to the media address"
             />
           </DemoDisabled>
@@ -135,11 +154,30 @@ function MediaAddressForm({ state }: { state: State }) {
         </label>
         <p className="mt-2 text-sm text-muted-foreground">
           If this is off, a feed that needs a key keeps its file links on the feed address.
+          {!currentHost && !state.sendFeedKeys && ' Save a media address first.'}
         </p>
         {toggle.isError && !confirmKeys && (
           <p role="alert" className="mt-2 text-sm text-destructive">{getErrorMessage(toggle.error, 'Could not update setting.')}</p>
         )}
       </div>
+
+      {newHost !== null && (
+        <ConfirmModal
+          title={`Send feed keys to ${newHost}?`}
+          confirmLabel="Send keys"
+          busyLabel="Saving..."
+          alternateLabel="Save with keys off"
+          pending={save.isPending}
+          onCancel={() => { save.reset(); setNewHost(null); }}
+          onAlternate={() => save.mutate(false)}
+          onConfirm={() => save.mutate(true)}
+        >
+          <p>Feed keys are sent to the current media address. If this address is saved with keys on, {newHost} receives every feed key in the links it serves. Enable this only for a host that you control.</p>
+          {save.isError && (
+            <p role="alert" className="text-sm text-destructive">{getErrorMessage(save.error, 'Could not save the media address. Try again.')}</p>
+          )}
+        </ConfirmModal>
+      )}
 
       {confirmKeys && (
         <ConfirmModal
@@ -150,7 +188,7 @@ function MediaAddressForm({ state }: { state: State }) {
           onCancel={() => { toggle.reset(); setConfirmKeys(false); }}
           onConfirm={() => toggle.mutate(true)}
         >
-          <p>{KEY_WARNING}</p>
+          <p>{currentHost ? `Feed keys will be sent to ${currentHost}. ` : ''}{KEY_WARNING}</p>
           {toggle.isError && (
             <p role="alert" className="text-sm text-destructive">{getErrorMessage(toggle.error, 'Could not update setting.')}</p>
           )}

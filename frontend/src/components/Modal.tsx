@@ -1,5 +1,5 @@
 import { ReactNode, type SyntheticEvent, useEffect, useId, useRef } from 'react';
-import { btnBase, btnDestructive, btnOutline, btnPrimary } from './buttonStyles';
+import { btnBase, btnDestructive, btnOutline, btnPrimary, btnSecondary } from './buttonStyles';
 import CloseButton from './CloseButton';
 import { focusRing } from './fieldStyles';
 
@@ -192,13 +192,16 @@ interface ConfirmModalProps {
   destructive?: boolean;
   pending?: boolean;
   confirmDisabled?: boolean;
+  // A third choice between Cancel and the confirm button.
+  alternateLabel?: string;
+  onAlternate?: () => void;
   onCancel: () => void;
   onConfirm: () => void;
 }
 
 export function ConfirmModal({
   title, children, confirmLabel = 'Delete', busyLabel = 'Deleting...',
-  destructive = true, pending = false, confirmDisabled = false, onCancel, onConfirm,
+  destructive = true, pending = false, confirmDisabled = false, alternateLabel, onAlternate, onCancel, onConfirm,
 }: ConfirmModalProps) {
   const titleId = useId();
   return (
@@ -208,7 +211,7 @@ export function ConfirmModal({
         <h2 id={titleId} className="min-w-0 break-words text-lg font-semibold text-foreground">{title}</h2>
       )}
       footer={(
-        <div className="flex w-full justify-end gap-2 max-sm:[&>*]:flex-auto">
+        <div className="flex w-full flex-wrap justify-end gap-2 max-sm:[&>*]:flex-auto">
           <button
             type="button"
             onClick={onCancel}
@@ -217,6 +220,11 @@ export function ConfirmModal({
           >
             Cancel
           </button>
+          {alternateLabel && onAlternate && (
+            <button type="button" onClick={onAlternate} disabled={pending} className={`${dialogFooterBtn} ${btnSecondary}`}>
+              {alternateLabel}
+            </button>
+          )}
           <button
             type="button"
             onClick={onConfirm}
