@@ -59,6 +59,10 @@
           "type": "string",
           "pattern": "^[a-z0-9._-]{5,32}$",
           "description": "Unique on the server. Compared without regard to case."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "The name that the profile shows. An import ignores it."
         }
       }
     },
@@ -262,6 +266,87 @@
             "type": "number",
             "minimum": 0,
             "default": 0
+          },
+          "deviceId": {
+            "type": "string",
+            "description": "The device that recorded the session."
+          },
+          "slug": {
+            "type": "string",
+            "description": "The feed slug on the server that the session came from."
+          },
+          "episodeId": {
+            "type": "string",
+            "description": "The episode id on the server that the session came from."
+          },
+          "mediaVersion": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "The media version of the episode that was played."
+          },
+          "audio": {
+            "type": "string",
+            "enum": [
+              "clean",
+              "publisher",
+              "server_original"
+            ],
+            "default": "clean",
+            "description": "Which audio the positions were measured on."
+          },
+          "originalFromPositionSeconds": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "The start position in the original audio, when the session played the clean audio."
+          },
+          "originalToPositionSeconds": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "The end position in the original audio, when the session played the clean audio."
+          },
+          "trimSavedSeconds": {
+            "type": "number",
+            "minimum": 0,
+            "default": 0,
+            "description": "Seconds that silence trimming saved during the session."
+          },
+          "adSecondsSaved": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Seconds of ads that the clean audio cut out of the session, as computed when the server received it."
+          },
+          "endReason": {
+            "type": "string",
+            "enum": [
+              "paused",
+              "finished",
+              "skipped",
+              "switched"
+            ],
+            "description": "Why the session ended."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The episode title when the server received the session."
+          },
+          "showTitle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The show title when the server received the session."
           }
         }
       }
