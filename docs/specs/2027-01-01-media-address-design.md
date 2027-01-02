@@ -66,7 +66,8 @@ The media address is a base URL, unset by default, validated by
   it is set.
 - The address is global with an override per feed: inherit, enabled, or
   disabled, the values of the object storage overrides, stored as
-  `streamJitOverride` is.
+  `streamJitOverride` is. In an aggregating feed such as Recents, each link
+  follows the override of the feed that it belongs to.
 - The audio, transcript, chapters file, and chapter images of one episode are
   on one host, and so is the channel cover when the watermark is enabled. The
   publisher's artwork links are unchanged. The feed URL, GUID, show key, and
@@ -91,6 +92,17 @@ With feed authentication enabled, every link includes a feed key.
 - The settings page displays the following before it is enabled: "The media
   address receives every feed key in the links it serves. Enable this only for
   a host that you control."
+- The consent is bound to the origin (scheme, host, and port) that it was
+  given for. Changing the address to another origin, or clearing it, turns the
+  switch off. A path-only change keeps it. A `MEDIA_BASE_URL` that changes
+  origin turns the switch off at the next read, and the settings page asks
+  before keys follow a new origin.
+- The decision is made for each link from the content served. A link that
+  holds a key, as `key=` in the query or as the token in the cover path, stays
+  on the server address when the switch is disabled. A link without a key
+  moves.
+- When the switch is disabled and a key would still reach the media address,
+  the server refuses to serve the feed and returns 503.
 - This applies in the same way to a device feed key in the playback object.
 
 ## Decision: The client API and other entry points
@@ -102,6 +114,8 @@ The 3.0.0 contract already allows another host, so it does not change.
 - With public links enabled and a confirmed set, the bucket link takes
   precedence (`2027-01-01-object-storage-design.md`). Otherwise the media
   address applies. The presigned redirect on the audio route is unchanged.
+  The bucket precedence waits for object storage, and until then the media
+  address applies to every file link.
 - A feed served via Culvert retains its relay links, and the media address is
   not applied there.
 
@@ -118,6 +132,9 @@ The 3.0.0 contract already allows another host, so it does not change.
 - Settings receives the fields in Authenticated feeds, below the feed address
   (`FeedAddressSettings`). The feed settings receive the override, and
   `openapi.yaml` documents all three.
+- The save route accepts a browser session only, and an API token
+  receives 403. The address, the switch, and the origin that it was given for
+  are not part of a configuration export or import. The per-feed override is.
 
 ## Tests
 

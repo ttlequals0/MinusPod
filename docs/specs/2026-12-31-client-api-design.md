@@ -390,7 +390,9 @@ and a client learns about changes by polling.
 - A response that a client polls includes `pollAfter`, the number of seconds
   to wait before the next request. The value is short when an episode that
   the profile requested is in progress, and long otherwise.
-- A client that polls sooner receives 429 with `Retry-After`.
+- A client that polls sooner than `pollAfter` is limited by the status group's
+  rate limit and receives 429 with `Retry-After`. There is no separate poll
+  clock per device.
 - A transfer of audio is not a held connection, and it uses the feed routes.
 
 ## Decision: Rate limits and polling
@@ -403,6 +405,12 @@ proxy's address.
 - Each device has a separate allowance for each group of routes: status (the
   playback answer and the change feed), sync, search, feedback, and the
   library. A burst of status requests does not block a sync.
+- The allowance per device per minute is 60 for status, 120 for sync, 30 for
+  search, 30 for feedback, and 60 for the library. The library group covers
+  the library, show, and episode lists. The numbers are constants in code, not
+  settings.
+- Polling sooner than `pollAfter` is enforced by the status group's limit
+  alone. No per-device poll time is checked.
 - The two routes without a token, the ping and the pairing claim, are counted
   per IP address because they have nothing else to count.
 - A gPodder app password has its own allowance, as a device does.
@@ -432,10 +440,17 @@ third type is added: a device key.
   token.
 - It is valid for every feed on the server, as the global key is.
 - It is revoked when its device is removed.
-- It has the same two-part form as a subscriber key, an ID and a secret, so
-  that the feed routes can tell the types apart.
+- It has the same two-part form as a subscriber key, an ID and a secret. The
+  feed routes look the key up in this order: the global key, a subscriber key,
+  then a device key.
+- The server stores the secret encrypted, beside a SHA-256 hash that the
+  checks use. The encrypted copy lets the server build keyed links in the
+  playback answer.
+- A failed device key is not counted toward the lockout, as for every feed
+  key.
 - With feed authentication disabled, feed routes are open, and the device key
-  is not checked.
+  is not required. A valid key that is presented anyway attributes the request
+  to its profile, for the daily request limit and for Download History.
 - An app that casts to a Chromecast gives the receiver an audio URL that
   includes the device key because the receiver fetches the audio itself. The
   key can fetch feeds and audio. It cannot sync, report, or read settings, and
@@ -457,13 +472,13 @@ requires for one episode.
 | `streaming_preview` | Cut audio from Streaming JIT, until a full run replaces it | `streamed` |
 | `queued` | In the queue, and the queue is progressing | `pending` |
 | `processing` | A run is in progress | Job state |
-| `waiting` | Paused for a reason outside the episode | `deferred`, a rate-limit hold, or a SponsorBlock wait |
+| `waiting` | Paused for a reason outside the episode | `deferred`, a hold, the processing schedule, or a SponsorBlock wait |
 | `awaiting_approval` | Held until the operator approves it | Approval hold |
 | `failed` | The last run failed | `failed` or `permanently_failed` |
 | `not_requested` | Known to the server, and never requested | `discovered` |
 | `audio_removed` | Processed earlier, and the retention setting removed its audio | "Audio removed" |
-| `passthrough` | Served without processing | Pass-through |
-| `direct` | A direct feed: the server has no audio | `direct` mode |
+| `passthrough` | Served without processing | The feed's pass-through mode |
+| `direct` | A direct feed: the server has no audio | The feed's `direct` mode |
 
 | Field | When it is present |
 |---|---|
@@ -473,10 +488,10 @@ requires for one episode.
 | `canRequest` | For `audio_removed`. Whether the profile can request processing now |
 | `audioUrl`, `transcriptUrl`, `chaptersUrl` | When they exist. Each is a feed route URL with the device key |
 | `duration`, `adSecondsRemoved` | When the episode is processed |
-| `queuePosition`, `stage`, `progress` | For `queued` and `processing` |
-| `waitReason`, `waitUntil` | For `waiting`. The reason is `service_offline`, `rate_limited`, or `sponsorblock`. `waitUntil` is null when the server does not know it |
+| `queuePosition`, `stage`, `progress` | For `queued` and `processing`. `queuePosition` starts at 0 |
+| `waitReason`, `waitUntil` | For `waiting`. The reason is `service_offline`, `rate_limited`, `sponsorblock`, `paused`, or `outside_schedule`. `waitUntil` is null when the server does not know it |
 | `retryable` | For `failed`. False for a permanent failure |
-| `publisherAudioUrl` | Always, from the feed |
+| `publisherAudioUrl` | Always, from the feed, for a private feed too |
 | `originalUrl` | When the server retains its original |
 | `pollAfter` | Always |
 
@@ -485,16 +500,28 @@ requires for one episode.
   screen of 50 episodes requires one request, and an app reads one shape
   everywhere.
 - `state` is a single field. It states what can be played now.
+- `passthrough` and `direct` are feed modes. An episode of such a feed always
+  reports that value. The other states come from the episode.
+- When two states apply, the answer is what can be played now. A preview with
+  a full run in progress reports `streaming_preview`. A failed episode that is
+  queued again reports `queued`. A run with nothing to play reports
+  `processing`, `waiting`, `awaiting_approval`, or `queued` by its job state.
+- `waitReason` is `paused` when processing is paused and `outside_schedule`
+  when the processing schedule is closed. A provider account change is
+  reported as `rate_limited`.
 - An early cut of a YouTube episode with only known ads removed is `ready`,
   with `provisional` true and the reason `known_ads_only`. The web UI displays
   it as "Known ads only". The full run that replaces it is a new media
   version. It is a flag on `ready` so that an app that ignores the flag still
   plays the episode.
-- An episode that is being reprocessed reports `processing`. The audio route
-  returns 503 for it until the new cut is published, and the previous file is
-  not served in the meantime (`serve_episode` in `src/main_app/routes.py`).
-  `replacesVersion` tells an app that the run is a recut and that a copy it
-  already downloaded is still valid to play.
+- An episode that is being reprocessed reports `queued` until its run starts
+  and `processing` after. The audio route returns 503 for it until the new cut
+  is published, and the previous file is not served in the meantime
+  (`serve_episode` in `src/main_app/routes.py`). `replacesVersion` tells an app
+  that the run is a recut and that a copy it already downloaded is still valid
+  to play.
+- A local feed holds its own audio and still serves its previous cut during a
+  reprocess. Its state is the same, and `audioUrl` remains present.
 - `audio_removed` is separate from `not_requested` because the episode has
   progress, sessions, and possibly a rating. An app retains a copy that it
   already downloaded.
@@ -504,11 +531,21 @@ requires for one episode.
 ## Decision: Requesting processing
 
 `POST /client/episodes/prepare` queues episodes. The body is a list of
-episodes, or a show with `latest` set to a number from 1 to 10.
+episodes, or a show with `latest` set to a whole number.
 
 - Any paired device can call it.
-- A profile can request at most 50 episodes per day by default. A request
-  beyond the limit returns 429 with the time at which the count resets.
+- `latest` is limited by a setting, `latestPerRequest`, with a default of 10
+  and a range of 1 to 50. A request above the setting returns 400.
+- An unknown episode or show returns 404.
+- A profile can request at most 50 episodes per day by default. The limit is
+  one server-wide setting, `requestsPerDay`, from 1 to 1000.
+- A request is all or nothing. One that would pass the limit queues nothing and
+  returns 429 with the time at which the count resets.
+- The day resets at midnight in the server's time zone, the one that the
+  processing schedule uses.
+- An audio request with a device feed key that would start processing counts
+  as a request, and at the limit it returns 429 with the reset time.
+- An administrator can reset one profile's count.
 - A request for an `audio_removed` episode counts as any other request.
 - A request counts against the provider spend cap, which remains the limit on
   cost.
@@ -525,8 +562,13 @@ A player has two uses for the original, and each has its source.
   uses `originalUrl`.
 
 `GET /client/feeds/{slug}/episodes/{id}/original.mp3` serves the retained
-original with a device token and supports range requests. It returns 404 when
-the original is no longer retained. It is the same handler as the admin route.
+original with a device token, or with the device feed key as `?key=` for a
+player that cannot send a header, and supports range requests. It returns 404
+when the original is no longer retained. It is the same handler as the admin
+route.
+
+- The file is always the server's stored original, never the publisher's.
+  `originalUrl` includes the device feed key.
 
 - An app prefers `originalUrl` when it is present, and falls back to
   `publisherAudioUrl`.
@@ -553,8 +595,8 @@ version as data.
   progress entry has the same number in its existing `processedVersion` field.
 - A recut is reported in the change feed as a `version_changed` event with the
   previous and the current version. There is no separate versions route.
-- Audio, transcript, and chapter responses include a header that states the
-  version served. A client that downloads all three compares the headers and
+- Audio, transcript, and chapter responses include the header
+  `X-MinusPod-Media-Version`, which states the version served. A client that downloads all three compares the headers and
   fetches again if they differ.
 - A response that does not originate from the server may omit the header. A
   client then uses `mediaVersion` from the playback object.
@@ -572,7 +614,8 @@ Positions survive a recut without a history of cut maps.
 - Every saved position has `originalPosition`, the same point on the original
   audio. A client sends both `position` and `originalPosition`.
 - A sync response returns each position already converted to the current cut,
-  with its `mediaVersion`. There is no remap route.
+  with its `mediaVersion`. A sync row has `converted`, `approximate`, and
+  `originalPosition`. There is no remap route.
 - When an episode is recut, the server computes `originalPosition` for every
   stored position on that episode that has none. It uses the outgoing cut map
   before it discards that map.
@@ -580,7 +623,7 @@ Positions survive a recut without a history of cut maps.
   `originalPosition`, cannot be converted. The server stores it and returns it
   with `converted: false`, for every device of the profile.
 - If a saved point is now inside a cut, the converted position is the first
-  second after that cut.
+  moment after that cut, after its replacement audio.
 
 ## Decision: Neutral keys
 
@@ -911,7 +954,16 @@ a client polls.
   that an app updates a list row without a second request.
 
 - Event types: `episode_ready`, `requested_ready`, `version_changed`,
-  `awaiting_approval`, `processing_failed`, and `wrap_ready`.
+  `awaiting_approval`, `processing_failed`, `audio_removed`,
+  `library_changed`, and `wrap_ready`.
+- `audio_removed` is sent when retention, or an administrator's delete,
+  removes the processed audio of an episode.
+- `library_changed` is sent when a show is added to or removed from the
+  profile's library. It is not sent until the library exists.
+- A profile that requested an episode receives `requested_ready` in place of
+  `episode_ready`. Other profiles receive `episode_ready`.
+- A failure that will be retried sends no event. `processing_failed` is sent
+  when a run ends in a failure that is not retried.
 - Events are stored in a new table for 30 days by default. A cursor older than
   the retention period returns `resync: true`, and the client refreshes its
   library and sync state in full.
@@ -966,10 +1018,13 @@ Retention is a server rule that removes an episode's audio after a set time.
 It does not consider profiles, so it can remove an episode that a listener is
 halfway through.
 
-- Retention skips an episode when it is in any profile's Up Next, or when
-  any profile has partly played it within the last 30 days.
+- Retention skips an episode in any of three cases. It is in any profile's Up
+  Next. Any profile has partly played it within the last 30 days. Or a profile
+  requested it, and it is still queued or running.
 - One switch alongside the retention setting, enabled by default, controls
   this. The 30 days are adjustable.
+- The rule applies to processed audio. It does not apply to the sweep that
+  removes retained originals.
 - A copy on a phone does not protect an episode. The phone has its own copy,
   which still plays.
 - The additional disk use is bounded: Up Next lists are short, and the 30 days
@@ -1270,20 +1325,21 @@ useful build. Each level works without the levels above it.
 - The 2.x listening paths return 404.
 - Clearing one profile's listening data leaves the other profiles unchanged.
 - A config export with two profiles imports into a new server with both.
-- No client route accepts a wait parameter, and a second poll inside
-  `pollAfter` returns 429 with `Retry-After`.
+- No client route accepts a wait parameter, and polling faster than the status
+  group's limit returns 429 with `Retry-After` and `pollAfter`.
 - A device key fetches a feed and its audio with feed authentication enabled,
   and it is rejected once the device is removed.
 - A device key from one device is unaffected when another device is removed.
 - The playback answer returns each of the eleven states for an episode in the
   matching condition.
-- An episode that is being reprocessed reports `processing` with
+- An episode that is being reprocessed reports `queued` or `processing` with
   `replacesVersion`, and an early cut reports `ready` with `provisional` and
   `known_ads_only`.
 - An episode list row has the same playback object as the single route.
 - A queued episode during a rate-limit hold reports `waiting` with
   `rate_limited` and the reset time.
-- A `prepare` request with `latest` above 10 returns 400.
+- A `prepare` request with `latest` above the `latestPerRequest` setting
+  returns 400.
 - The original route rejects an API token and a missing token, and returns 404
   when the original is not retained.
 - A missed-ad report on the publisher's audio is stored as approximate and
