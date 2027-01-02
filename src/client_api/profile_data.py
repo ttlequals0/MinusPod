@@ -26,7 +26,7 @@ def _source_id(podcast: dict) -> str:
 
 
 def _show(podcast: dict, follow: dict | None, public: bool) -> dict:
-    """A show of the format; a private feed has no address."""
+    """A show of the format; a private feed that is not followed has no address."""
     out = {'sourceId': _source_id(podcast), 'title': podcast_title(podcast)}
     if show_key(podcast):
         out['podcastGuid'] = show_key(podcast)
@@ -78,8 +78,9 @@ def build_export(db, profile: dict, exported_at: int) -> dict:
         if slug not in by_slug:
             by_slug[slug] = db.get_podcast_row(slug)
     public_hosts = listed_public_hosts(db)
-    public = {slug: address_is_public(p, public_hosts) for slug, p in by_slug.items()}
     followed = {f['podcast_id']: f for f in follows}
+    # A followed show keeps its address, private or not; any other show follows the library rule.
+    public = {slug: p['id'] in followed or address_is_public(p, public_hosts) for slug, p in by_slug.items()}
     ordered = [podcasts[f['podcast_id']] for f in follows if f['podcast_id'] in podcasts]
     ordered += [p for p in by_slug.values() if p['id'] not in followed]
     # Feeds that share a show key are one show of the format; the first, a followed one, stands.

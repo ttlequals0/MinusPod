@@ -230,12 +230,44 @@ def test_an_export_holds_the_stored_values_of_every_part(client, db, device, see
     assert {e['showSourceId'] for e in body['episodes']} <= {s['sourceId'] for s in body['shows']}
 
 
-def test_an_export_masks_the_address_of_a_private_feed(client, db, device, seeded):
+def private_show(body):
+    return next(s for s in body['shows'] if s['title'] == 'Private Show')
+
+
+def test_a_private_address_is_in_the_export_of_a_follower(client, db, device, seeded):
     body = export(client, device())
-    private = next(s for s in body['shows'] if s['title'] == 'Private Show')
-    assert 'feedUrl' not in private and private['podcastGuid'] == derived_guid(PRIVATE[1])
+    assert private_show(body)['feedUrl'] == PRIVATE[1]
+    assert private_show(body)['podcastGuid'] == derived_guid(PRIVATE[1])
+    assert any(e.get('enclosureUrl') == f'https://cdn.example.com/{PRIVATE[0]}/2.mp3' for e in body['episodes'])
+
+
+def test_a_second_follower_of_a_private_feed_gets_the_address(client, db, device, seeded):
+    _, other = seeded
+    db.follow_show(other, db.get_podcast_row(PRIVATE[0])['id'], 'direct')
+    assert private_show(export(client, device('tablet', other)))['feedUrl'] == PRIVATE[1]
+
+
+def test_a_profile_with_only_progress_on_a_private_feed_gets_no_address(client, db, device, seeded):
+    _, other = seeded
+    body = export(client, device('tablet', other))
+    assert 'feedUrl' not in private_show(body) and private_show(body)['subscribed'] is False
     text = json.dumps(body)
     assert 'token=abc123' not in text and f'{PRIVATE[0]}/' not in text
+
+
+def test_the_library_list_masks_a_private_address_for_everyone(client, db, device, seeded):
+    _, other = seeded
+    db.follow_show(other, db.get_podcast_row(PRIVATE[0])['id'], 'direct')
+    for headers in (device(), device('tablet', other)):
+        assert 'token=abc123' not in json.dumps(client.get(f'{BASE}/library', headers=headers).get_json())
+
+
+def test_a_public_address_is_in_every_export(client, db, device, seeded):
+    _, other = seeded
+    for headers in (device(), device('tablet', other)):
+        body = export(client, headers)
+        assert next(s for s in body['shows'] if s['title'] == 'Public Show')['feedUrl'] == PUBLIC[1]
+        assert any(e.get('enclosureUrl') == f'https://cdn.example.com/{PUBLIC[0]}/0.mp3' for e in body['episodes'])
 
 
 def test_an_export_holds_nothing_of_another_profile_a_device_or_a_counter(client, db, device, seeded):
