@@ -1,5 +1,6 @@
 """The client change feed: events in one table with an increasing sequence, read per profile."""
 import logging
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 from database.client_requests import _stamp
@@ -19,11 +20,24 @@ def event_visible_to(profile_id: int) -> tuple[str, tuple]:
     """SQL (table aliased e) and params for the events a profile may read.
 
     A private event names its profile. A requester reads requested_ready and not the episode_ready it covers.
-    The library phase restricts the rest to the shows of the profile's library here.
     """
     return ("(e.profile_id IS NULL OR e.profile_id = ?) AND NOT EXISTS "
             "(SELECT 1 FROM client_events c WHERE c.covers_event_id = e.id AND c.profile_id = ?)",
             (profile_id, profile_id))
+
+
+@dataclass(frozen=True)
+class NewEvent:
+    """The fields of one event to append; `podcast_id` is looked up from `slug` when missing."""
+    type: str
+    slug: str | None = None
+    podcast_id: int | None = None
+    episode_id: str | None = None
+    profile_id: int | None = None
+    covers_event_id: int | None = None
+    previous_version: int | None = None
+    current_version: int | None = None
+    year: int | None = None
 
 
 class ClientEventMixin:
@@ -32,30 +46,30 @@ class ClientEventMixin:
                             covers_event_id: int | None = None, previous_version: int | None = None,
                             current_version: int | None = None, year: int | None = None, conn=None) -> int | None:
         """Append one event and return its id; never raises. With `conn` it joins the caller's transaction."""
+        event = NewEvent(event_type, slug, podcast_id, episode_id, profile_id, covers_event_id,
+                         previous_version, current_version, year)
         try:
             if conn is not None:
-                return self._insert_client_event(conn, event_type, slug, podcast_id, episode_id, profile_id,
-                                                 covers_event_id, previous_version, current_version, year)
+                return self._insert_client_event(conn, event)
             with self.transaction(immediate=True) as own:
-                return self._insert_client_event(own, event_type, slug, podcast_id, episode_id, profile_id,
-                                                 covers_event_id, previous_version, current_version, year)
+                return self._insert_client_event(own, event)
         except Exception as exc:
             logger.warning("Could not record the %s event for %s/%s: %s", event_type, slug or podcast_id, episode_id, exc)
             return None
 
     @staticmethod
-    def _insert_client_event(conn, event_type, slug, podcast_id, episode_id, profile_id, covers_event_id,
-                             previous_version, current_version, year) -> int:
-        if event_type not in EVENT_TYPES:
-            raise ValueError(f'unknown event type {event_type}')
-        if podcast_id is None and slug is not None:
-            found = conn.execute("SELECT id FROM podcasts WHERE slug = ?", (slug,)).fetchone()
+    def _insert_client_event(conn, event: NewEvent) -> int:
+        if event.type not in EVENT_TYPES:
+            raise ValueError(f'unknown event type {event.type}')
+        podcast_id = event.podcast_id
+        if podcast_id is None and event.slug is not None:
+            found = conn.execute("SELECT id FROM podcasts WHERE slug = ?", (event.slug,)).fetchone()
             podcast_id = found['id'] if found else None
         return conn.execute(
             "INSERT INTO client_events (type, at, podcast_id, episode_id, profile_id, covers_event_id, "
             "previous_version, current_version, year) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (event_type, now_ms(), podcast_id, episode_id, profile_id, covers_event_id,
-             previous_version, current_version, year)).lastrowid
+            (event.type, now_ms(), podcast_id, event.episode_id, event.profile_id, event.covers_event_id,
+             event.previous_version, event.current_version, event.year)).lastrowid
 
     def record_episode_ready(self, slug: str, episode_id: str, requesters: list[int], *,
                              podcast_id: int | None = None, conn=None) -> None:
