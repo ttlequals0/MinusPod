@@ -18,6 +18,7 @@ import main_app.routes as routes_mod  # noqa: E402
 from api import limiter  # noqa: E402
 from config import PROCESSING_MODE_COLUMN_UPDATES  # noqa: E402
 from main_app import app, db as app_db  # noqa: E402
+import media_address  # noqa: E402
 from rss_parser import RSS_RENDER_VERSION, extract_cached_base_url  # noqa: E402
 
 BASE = 'https://your-server.example.com:8000'
@@ -1004,3 +1005,204 @@ def test_rebuilding_a_local_feed_clears_the_early_repair_claim(db):
     assert local_feed_builder.rebuild_local_feed(SLUG, db.get_podcast_by_slug(SLUG)) is True
     assert db.claim_unmarked_repair(SLUG) is True
 
+
+# --- the 3.0 features on the same mechanism: device keys, the media address, direct feeds -------------
+
+MEDIA = 'https://media.example.org'
+MEDIA_2 = 'https://media-2.example.org'
+
+
+@pytest.fixture
+def media(db, preserve_setting):
+    for key in ('media_base_url', 'media_send_feed_keys', 'media_keys_origin'):
+        preserve_setting(key)
+
+    def configure(address=MEDIA, send_keys=False):
+        db.set_setting('media_base_url', address or '', is_default=False)
+        media_address.record_keys_consent(db, send_keys, address or None)
+        feeds_mod.invalidate_feed_cache()
+
+    configure(None)
+    return configure
+
+
+def _file_urls(text):
+    """Every enclosure, transcript, chapters and cover link of a served feed."""
+    return [u for u in URL.findall(text.replace('&amp;', '&')) if '/episodes/' in u or '/cover-minuspod' in u]
+
+
+def _keyed_on(text, host):
+    return [u for u in URL.findall(text.replace('&amp;', '&')) if u.startswith(host + '/') and media_address.has_feed_key(u)]
+
+
+def _key_kinds(db):
+    return list(_keys(db).items())
+
+
+def test_a_device_key_request_never_yields_another_devices_or_a_subscribers_key(db):
+    cached = _render(db, _rss('https://cdn.example.com/a.mp3'))
+    other = issue_device(db, db.first_profile_id(), 'tablet')['feed_key']
+    sub = db.create_feed_subscriber_key(SLUG, 'Phone')['token']
+    mine = issue_device(db, db.first_profile_id(), 'watch')['feed_key']
+    with app.test_client() as client:
+        text = client.get(f'/{SLUG}?key={mine}').get_data(as_text=True)
+    enclosures = re.findall(r'<enclosure url="([^"]+)"', text)
+    assert enclosures and all(u.endswith(f'?key={mine}') for u in enclosures)
+    assert other not in text and sub not in text and GLOBAL_KEY not in text
+    assert mine not in routes_mod.storage.get_rss(SLUG) and extract_cached_base_url(cached) == BASE
+
+
+@pytest.mark.parametrize('foreign_kind', ['device', 'subscriber'])
+def test_a_cache_holding_another_keys_link_is_never_served_to_a_device_request(db, foreign_kind):
+    foreign = (issue_device(db, db.first_profile_id(), 'tablet')['feed_key'] if foreign_kind == 'device'
+               else db.create_feed_subscriber_key(SLUG, 'Phone')['token'])
+    mine = issue_device(db, db.first_profile_id(), 'watch')['feed_key']
+    routes_mod.storage.save_rss(SLUG, _marked(
+        f'<item><enclosure url="{BASE}/episodes/{SLUG}/{EP}.mp3?key={GLOBAL_KEY}"/>'
+        f'<podcast:transcript url="{BASE}/episodes/{SLUG}/{EP}.vtt?key={foreign}"/></item>'))
+    feeds_mod.invalidate_feed_cache()
+    with app.test_client() as client, patch('main_app.feeds.refresh_rss_feed'):
+        response = client.get(f'/{SLUG}?key={mine}')
+    assert response.status_code == 503 and foreign not in response.get_data(as_text=True)
+
+
+def test_the_guard_treats_a_device_key_it_was_not_given_as_foreign(db):
+    other = issue_device(db, db.first_profile_id(), 'tablet')['feed_key']
+    mine = issue_device(db, db.first_profile_id(), 'watch')['feed_key']
+    body = f'<rss><channel><item><enclosure url="{BASE}/episodes/{SLUG}/{EP}.mp3?key={{}}"/></item></channel></rss>'
+    with app.test_request_context(f'/{SLUG}?key={mine}'):
+        assert routes_mod._serves_a_foreign_key(body.format(other), SLUG, BASE) is True
+        assert routes_mod._serves_a_foreign_key(body.format(mine), SLUG, BASE) is False
+
+
+DIRECT_ENCLOSURE = f'{BASE}/episodes/{SLUG}/{EP}.mp3'
+
+
+@pytest.mark.parametrize('moment', ['rendered-with-auth', 'auth-turned-on-under-a-hold', 'key-changed-under-a-hold'])
+@pytest.mark.parametrize('kind', ['global', 'subscriber', 'device'])
+def test_a_direct_feeds_publisher_enclosure_shaped_like_ours_is_never_keyed_or_moved(db, media, kind, moment):
+    media(MEDIA, send_keys=True)
+    if moment == 'auth-turned-on-under-a-hold':
+        db.set_setting('feed_auth_enabled', 'false', is_default=False)
+    cached = _render(db, _rss(DIRECT_ENCLOSURE), mode='direct')
+    assert f'<enclosure url="{DIRECT_ENCLOSURE}"' in cached
+    key = dict(_keys(db))[kind]
+    if moment == 'auth-turned-on-under-a-hold':
+        db.set_setting('feed_auth_enabled', 'true', is_default=False)
+    if moment == 'key-changed-under-a-hold':
+        db.set_setting('feed_auth_key', 'd' * 64, is_default=False)
+        key = 'd' * 64 if kind == 'global' else key
+    if moment != 'rendered-with-auth':
+        _hold(db)
+    with app.test_client() as client:
+        text = _served(client, f'/{SLUG}?key={key}').get_data(as_text=True)
+    assert f'<enclosure url="{DIRECT_ENCLOSURE}"' in text  # the publisher's URL, unchanged: no key, not on the media address
+    assert MEDIA + '/episodes/' not in ''.join(re.findall(r'<enclosure url="([^"]+)"', text))
+    assert GLOBAL_KEY not in text or kind == 'global'
+
+
+def test_the_same_enclosure_in_a_standard_feed_is_keyed_and_moved(db, media):
+    media(MEDIA, send_keys=True)
+    _render(db, _rss(DIRECT_ENCLOSURE), mode='standard')
+    with app.test_client() as client:
+        text = client.get(f'/{SLUG}?key={GLOBAL_KEY}').get_data(as_text=True)
+    urls = re.findall(r'<enclosure url="([^"]+)"', text)
+    assert len(urls) == 1 and re.fullmatch(rf'{MEDIA}/episodes/{SLUG}/[0-9a-f]+\.mp3\?key={GLOBAL_KEY}', urls[0]), urls
+
+
+def _under_hold_with_media(db, media, scenario, send_keys):
+    """A cache in a state that needs a local key or base correction, served under a refresh hold."""
+    media(MEDIA, send_keys=send_keys)
+    if scenario == 'auth-turned-on':
+        db.set_setting('feed_auth_enabled', 'false', is_default=False)
+        _render(db, _rss('https://cdn.example.com/a.mp3'))
+        db.set_setting('feed_auth_enabled', 'true', is_default=False)
+    elif scenario == 'key-changed':
+        _render(db, _rss('https://cdn.example.com/a.mp3'))
+        db.set_setting('feed_auth_key', 'd' * 64, is_default=False)
+    else:
+        _rendered_at(db, OLD)
+    _hold(db)
+    return 'd' * 64 if scenario == 'key-changed' else GLOBAL_KEY
+
+
+@pytest.mark.parametrize('scenario', ['auth-turned-on', 'key-changed', 'base-changed'])
+@pytest.mark.parametrize('kind', ['global', 'subscriber', 'device'])
+def test_the_media_address_with_the_switch_off_never_receives_a_key_through_a_local_correction(db, media, scenario, kind):
+    global_key = _under_hold_with_media(db, media, scenario, send_keys=False)
+    key = dict(_keys(db))[kind] if kind != 'global' else global_key
+    with app.test_client() as client:
+        response = _served(client, f'/{SLUG}?key={key}')
+    text = response.get_data(as_text=True)
+    assert response.status_code == 200
+    assert not _keyed_on(text, MEDIA) and not _links_under(text, OLD)
+    files = _file_urls(text)
+    assert files and all(u.startswith(BASE + '/') and f'{key}' in u for u in files if '/cover-minuspod' in u or '.mp3' in u)
+
+
+@pytest.mark.parametrize('scenario', ['auth-turned-on', 'key-changed', 'base-changed'])
+def test_the_same_corrections_put_keyed_links_on_the_media_address_only_when_the_switch_is_on(db, media, scenario):
+    key = _under_hold_with_media(db, media, scenario, send_keys=True)
+    with app.test_client() as client:
+        text = _served(client, f'/{SLUG}?key={key}').get_data(as_text=True)
+    files = _file_urls(text)
+    assert files and all(u.startswith(MEDIA + '/') and key in u for u in files)
+    assert GLOBAL_KEY not in text or key == GLOBAL_KEY
+
+
+def test_a_changed_media_address_moves_the_links_locally_with_no_fetch(db, media):
+    media(MEDIA, send_keys=False)
+    _render(db, _rss('https://cdn.example.com/a.mp3'))
+    db.set_setting('feed_auth_enabled', 'false', is_default=False)
+    cached = routes_mod.storage.get_rss(SLUG)
+    _hold(db)
+    with app.test_client() as client:
+        first = _served(client, f'/{SLUG}').get_data(as_text=True)
+        media(MEDIA_2, send_keys=False)
+        second = _served(client, f'/{SLUG}').get_data(as_text=True)
+    assert all(u.startswith(MEDIA + '/') for u in _file_urls(first)) and _file_urls(first)
+    assert all(u.startswith(MEDIA_2 + '/') for u in _file_urls(second)) and MEDIA + '/' not in second
+    assert extract_cached_base_url(routes_mod.storage.get_rss(SLUG)) == BASE and cached  # the cache stays on the server base
+
+
+def test_publisher_artwork_on_the_media_domain_is_kept_and_never_refuses_the_feed(db, media):
+    media(MEDIA, send_keys=False)
+    art = f'{MEDIA}/art/cover.jpg?key={FAKE_KEY}'
+    _render(db, _with_channel_art(_rss('https://cdn.example.com/a.mp3', extra_item=f'<itunes:image href="{art}"/>'), art))
+    sub = db.create_feed_subscriber_key(SLUG, 'Phone')['token']
+    with app.test_client() as client:
+        for key in (GLOBAL_KEY, sub, dict(_keys(db))['device']):
+            response = client.get(f'/{SLUG}?key={key}')
+            text = response.get_data(as_text=True)
+            assert response.status_code == 200
+            assert text.count(f'href="{art}"') >= 1 and f'<url>{art}</url>' in text
+            assert [u for u in _keyed_on(text, MEDIA) if 'art/cover.jpg' not in u] == []
+
+
+def test_a_cache_in_the_earlier_3_0_format_is_read_and_served_without_a_fetch(db):
+    """The earlier 3.0 build wrote the same prologue marker; only the render version differs, so the feed is read as marked."""
+    old = _marked(
+        f'<item><enclosure url="{BASE}/episodes/{SLUG}/{EP}.mp3?key={GLOBAL_KEY}" type="audio/mpeg"/></item>',
+        version=RSS_RENDER_VERSION - 1)
+    assert extract_cached_base_url(old) == BASE
+    routes_mod.storage.save_rss(SLUG, old)
+    feeds_mod.invalidate_feed_cache()
+    sub = db.create_feed_subscriber_key(SLUG, 'Phone')['token']
+    with app.test_client() as client, patch('main_app.feeds.refresh_rss_feed') as refresh:
+        text = client.get(f'/{SLUG}?key={sub}').get_data(as_text=True)
+    assert f'{BASE}/episodes/{SLUG}/{EP}.mp3?key={sub}' in text and GLOBAL_KEY not in text
+    assert refresh.call_count <= 1  # the version mismatch asks for one re-render, nothing else does
+
+
+def test_a_3_0_development_cache_with_its_marker_inside_the_channel_is_treated_as_unmarked_and_stamped(db):
+    from rss_parser import render_marker
+    body = (f'<?xml version="1.0" encoding="UTF-8"?>\n<!-- minuspod-rss-render-version:{RSS_RENDER_VERSION} -->\n'
+            f'<rss xmlns:itunes="i"><channel><title>T</title>{render_marker(BASE, GLOBAL_KEY)}'
+            f'<item><enclosure url="{BASE}/episodes/{SLUG}/{EP}.mp3?key={GLOBAL_KEY}"/></item></channel></rss>')
+    assert extract_cached_base_url(body) is None
+    routes_mod.storage.save_rss(SLUG, body)
+    feeds_mod.invalidate_feed_cache()
+    with app.test_client() as client, patch('main_app.feeds.refresh_rss_feed') as refresh:
+        response = client.get(f'/{SLUG}?key={GLOBAL_KEY}')
+    assert response.status_code == 200 and extract_cached_base_url(routes_mod.storage.get_rss(SLUG)) == BASE
+    refresh.assert_not_called()
