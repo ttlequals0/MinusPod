@@ -18728,6 +18728,41 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ClientError' }
 
+  /client/feeds/preview:
+    post:
+      tags: [Client]
+      operationId: clientPreviewFeed
+      summary: Show details and recent episodes for a feed URL
+      description: >-
+        Nothing is stored, queued, or processed. The server fetches the address once, under the same public-only rules as a feed
+        that a device adds: an address on a private, loopback, or link-local network is refused, also after a redirect, whatever
+        the operator allowed for the administrator's own feeds. The fetch is bounded in time and size, and it does not count toward
+        the failure tracking of the host that real feeds use. A failure carries one of a few fixed messages and nothing from the fetch.
+        Counts toward the search allowance of the device.
+      security: [{ deviceToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sourceUrl]
+              properties:
+                sourceUrl: { type: string, format: uri, maxLength: 2048 }
+      responses:
+        '200':
+          description: OK. At most 20 episodes, newest first.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShowPreview' }
+        '400':
+          description: The address is not valid, is not allowed, did not answer, or did not return a podcast feed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientError' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+
   /client/youtube/search:
     get:
       tags: [Client]
