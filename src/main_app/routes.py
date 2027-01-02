@@ -180,13 +180,19 @@ def _own_bases() -> set[str]:
     return {get_base_url().rstrip('/'), served_base_url().rstrip('/')}
 
 
-def _serves_a_foreign_key(served: str) -> bool:
-    """True when the feed would reach a request with the stored global key or a subscriber key it did not present."""
+def _serves_a_foreign_key(served: str, slug: str, cached_base: str | None) -> bool:
+    """True when the feed would reach a request with the stored global key or a subscriber key it did not present.
+
+    The global key is searched for in the whole body on purpose: it is the last defense for a stored key sitting
+    in publisher text, and a publisher can trigger it only by already knowing the key. Subscriber keys are
+    looked for only on links the server itself writes, so publisher links cannot make a feed unservable.
+    """
     supplied = request.args.get('key') or ''
     stored = db.get_setting('feed_auth_key')
     if stored and supplied != stored and stored in served:
         return True
-    return any(token != supplied for token in subscriber_keys_in_links(served))
+    bases = {get_base_url(), served_base_url(), cached_base}
+    return any(token != supplied for token in subscriber_keys_in_links(served, slug, bases))
 
 
 def _at_current_key_state(slug: str, cached_rss: str) -> str | None:
@@ -242,7 +248,9 @@ def _personalize_rss_for_subscriber(cached_rss: str) -> str:
     if not SUBSCRIBER_KEY_RE.fullmatch(supplied):
         return cached_rss
     slug = request.view_args.get('slug', '') if request.view_args else ''
-    base_url = (extract_cached_base_url(cached_rss) or '').rstrip('/')
+    if extract_cached_base_url(cached_rss) is None:
+        return cached_rss  # an unmarked cache reaches here only once judged clean: it holds no key to replace
+    base_url = extract_cached_base_url(cached_rss).rstrip('/')
     own_bases = {get_base_url().rstrip('/'), served_base_url().rstrip('/')}
     if not slug or base_url not in own_bases:
         abort(503, description='cannot safely personalize scoped RSS')
@@ -995,7 +1003,7 @@ def register_routes(app):
             personalized = _personalize_rss_for_subscriber(cached_rss)
             served = (_on_remote_address(personalized, cached_base) if is_culvert_request()
                       else _on_served_address(personalized, cached_base, slug))
-            if _serves_a_foreign_key(served):
+            if _serves_a_foreign_key(served, slug, cached_base):
                 feed_logger.warning(f"[{slug}] feed held back: it holds a key the request did not present")
                 busy = Response('', status=503)
                 busy.headers['Retry-After'] = str(RSS_BUSY_RETRY_AFTER_S)

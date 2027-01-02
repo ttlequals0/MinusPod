@@ -853,10 +853,60 @@ def test_a_subscriber_request_never_receives_another_subscribers_key(db):
     assert response.status_code == 503
 
 
-def test_the_stored_key_never_reaches_an_unauthenticated_request_on_any_branch(db):
+@pytest.mark.parametrize('present', [True, False], ids=['stored-key-in-publisher-text', 'no-stored-key'])
+def test_the_stored_key_in_publisher_text_is_never_served_to_a_request_that_did_not_present_it(db, present):
     db.set_setting('feed_auth_enabled', 'false', is_default=False)
-    for key_state in (None, GLOBAL_KEY):
-        routes_mod.storage.save_rss(SLUG, _marked(f'<item><enclosure url="{BASE}/episodes/{SLUG}/{EP}.mp3"/>'
-                                                  f'<description><![CDATA[{GLOBAL_KEY}]]></description></item>', key=key_state))
-        with app.test_client() as client, patch('main_app.feeds.refresh_rss_feed'):
-            assert _no_key_in_any_200(client, f'/{SLUG}', GLOBAL_KEY).status_code in (200, 503)
+    text = GLOBAL_KEY if present else FAKE_KEY
+    routes_mod.storage.save_rss(SLUG, _marked(f'<item><enclosure url="{BASE}/episodes/{SLUG}/{EP}.mp3"/>'
+                                              f'<description><![CDATA[{text}]]></description></item>', key=None))
+    with app.test_client() as client, patch('main_app.feeds.refresh_rss_feed'):
+        response = client.get(f'/{SLUG}')
+    assert response.status_code == (503 if present else 200)
+    assert GLOBAL_KEY not in response.get_data(as_text=True)
+
+
+SUBSCRIBER_SHAPED = f'https://img.example.net/{"0123456789abcdef"}.{FAKE_KEY}.jpg'
+
+
+@pytest.mark.parametrize('who', ['none', 'global', 'subscriber'])
+def test_a_publisher_url_shaped_like_a_subscriber_key_cannot_make_the_feed_unservable(db, who):
+    db.set_setting('feed_auth_enabled', 'false' if who == 'none' else 'true', is_default=False)
+    routes_mod.storage.save_rss(SLUG, _marked(
+        f'<item><enclosure url="{BASE}/episodes/{SLUG}/{EP}.mp3{f"?key={GLOBAL_KEY}" if who != "none" else ""}"/>'
+        f'<itunes:image href="{SUBSCRIBER_SHAPED}"/></item>', key=GLOBAL_KEY if who != 'none' else None))
+    key = {'none': '', 'global': GLOBAL_KEY, 'subscriber': db.create_feed_subscriber_key(SLUG, 'P')['token']}[who]
+    with app.test_client() as client, patch('main_app.feeds.refresh_rss_feed'):
+        response = client.get(f'/{SLUG}' + (f'?key={key}' if key else ''))
+    assert response.status_code == 200
+    assert f'href="{SUBSCRIBER_SHAPED}"' in response.get_data(as_text=True)
+
+
+def test_a_clean_unmarked_cache_serves_a_subscriber_form_key_unchanged_while_authentication_is_off(db):
+    # Subscriber-form keys are accepted on a feed request whatever the global setting; a clean cache has no key to replace.
+    db.set_setting('feed_auth_enabled', 'false', is_default=False)
+    # No server prologue, so it cannot be marked; it holds no key, so it is served as it is.
+    routes_mod.storage.save_rss(SLUG, f'<rss xmlns:itunes="i"><channel><itunes:image href="{PUBLISHER_ART}"/></channel></rss>')
+    sub = db.create_feed_subscriber_key(SLUG, 'P')['token']
+    with app.test_client() as client, patch('main_app.feeds.refresh_rss_feed'):
+        response = client.get(f'/{SLUG}?key={sub}')
+    assert response.status_code == 200 and sub not in response.get_data(as_text=True)
+
+
+def test_content_that_parses_to_nothing_reaches_the_renderer_and_is_never_saved(db):
+    good = _render(db, _rss('https://cdn.example.com/a.mp3'))
+    podcast = db.get_podcast_by_slug(SLUG)
+    with pytest.raises(ValueError):
+        feeds_mod._render_and_save_served_rss(SLUG, '<!DOCTYPE rss [<!ENTITY a "b">]><rss><channel/></rss>', None, podcast)
+    assert routes_mod.storage.get_rss(SLUG) == good
+
+
+def test_a_very_long_link_is_scanned_in_bounded_time(db):
+    import time
+    from feed_key_state import holds_key_shaped_link, subscriber_keys_in_links
+    long_url = 'https://cdn.example.com/' + '/'.join(['segment'] * 20000) + f'/{FAKE_KEY}.jpg?key={FAKE_KEY}'
+    rss = _marked(f'<itunes:image href="{long_url}"/><itunes:image href="https://img.example.net/{"a/" * 40000}x.jpg"/>')
+    started = time.monotonic()
+    assert holds_key_shaped_link(rss, SLUG) is False
+    assert subscriber_keys_in_links(rss, SLUG, {BASE}) == set()
+    assert time.monotonic() - started < 2.0
+    assert len(long_url) > 100_000

@@ -17,6 +17,10 @@ STAMP_GATE = 'served_feed_render_marker_once'
 _COVER = re.compile(r'(?P<head>.*/cover-minuspod)(?:-(?P<ver>[0-9a-f]{8}))?(?:-(?P<key>[0-9a-f]{64}))?\.jpg')
 _QUERY_KEY = re.compile(r'(?:^|&|&amp;)key=([0-9a-f]{64})(?=&|$)')
 # Any run the server can serve as a slug or id (legacy slugs hold dots, capitals, unicode); never a URL delimiter.
+# No link the renderer writes is longer; a longer one is publisher text and is never scanned further.
+_MAX_LINK = 2048
+# How many path segments of a prefix the server might be mounted under are tried when the base is unknown.
+_MAX_PREFIX_SEGMENTS = 6
 _SUBSCRIBER_TOKEN = re.compile(r'[0-9a-f]{16}\.[0-9a-f]{64}')
 _ID = r'[^/?#"\'<>&\s]+'
 _KEY_QUERY = r'(?:\?key=(?:[0-9a-f]{16}\.)?[0-9a-f]{64})?'
@@ -39,7 +43,7 @@ def _server_link_re(slug: str) -> re.Pattern:
 
 def _is_server_link(url: str, prefix: str, slug: str) -> bool:
     """True for a link that is exactly one of the shapes the renderer writes for this feed under this base."""
-    return url.startswith(prefix) and _server_link_re(slug).fullmatch(url[len(prefix):]) is not None
+    return len(url) <= _MAX_LINK and url.startswith(prefix) and _server_link_re(slug).fullmatch(url[len(prefix):]) is not None
 
 
 def _link_key(url: str) -> str | None:
@@ -85,11 +89,13 @@ def _with_key(url: str, key: str | None) -> str:
 
 
 def _shaped_like_a_server_link(url: str, slug: str) -> bool:
-    """True when the path of a link, under any host and any path prefix, is one of the shapes the renderer writes."""
-    rest = url.split('://', 1)[1] if '://' in url else url
-    rest = rest.split('/', 1)[1] if '/' in rest else ''
+    """True when the path of a link, under any host and a short path prefix, is one of the shapes the renderer writes."""
+    if len(url) > _MAX_LINK:
+        return False
+    path = url.split('://', 1)[1] if '://' in url else url
+    segments = path.split('/', _MAX_PREFIX_SEGMENTS + 1)[1:]  # drop the host; the last piece keeps the remainder
     pattern = _server_link_re(slug)
-    return any(pattern.fullmatch(rest[start:]) for start in [0] + [i + 1 for i, c in enumerate(rest) if c == '/'])
+    return any(pattern.fullmatch('/'.join(segments[start:])) for start in range(min(len(segments), _MAX_PREFIX_SEGMENTS + 1)))
 
 
 def holds_key_shaped_link(rss: str, slug: str) -> bool:
@@ -99,11 +105,13 @@ def holds_key_shaped_link(rss: str, slug: str) -> bool:
     return any(_carries_other_key(url, None) and _shaped_like_a_server_link(url, slug) for url in found)
 
 
-def subscriber_keys_in_links(rss: str) -> set[str]:
-    """The subscriber-form keys (id.secret) in link slots."""
+def subscriber_keys_in_links(rss: str, slug: str, bases) -> set[str]:
+    """The subscriber-form keys (id.secret) on links that are exactly what the renderer writes for this feed under these bases."""
     found = []
     map_feed_links(rss, lambda url: found.append(url) or url, IMAGE_URL_LINK)
-    return {token for url in found for token in _SUBSCRIBER_TOKEN.findall(url)}
+    prefixes = [base.rstrip('/') + '/' for base in bases if base]
+    return {token for url in found if any(_is_server_link(url, prefix, slug) for prefix in prefixes)
+            for token in _SUBSCRIBER_TOKEN.findall(url)}
 
 
 def _move_links(rss: str, slug: str, old_prefix: str, new_prefix: str, key) -> str:
