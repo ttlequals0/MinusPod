@@ -212,7 +212,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Light lane** - The admission lane for pass-through runs and standalone recuts, which need no transcription or AI call. It runs one job at a time and never waits behind or holds up a full job. [How It Works > Processing Queue](how-it-works.md#processing-queue)
 
-**Listening sync** - The client API route through which a paired app, using its device token, stores its position, played mark, and Up next list per episode and receives what other devices changed. The data is stored per profile, and MinusPod never acts on it. [API & Webhooks > Listening progress](api-and-webhooks.md#listening-progress)
+**Listening sync** - The client API route through which a paired app, using its device token, stores its position, played mark, and Up next list per episode. The app also receives what other devices changed. The data is stored per profile, and MinusPod never acts on it. [API & Webhooks > Listening progress](api-and-webhooks.md#listening-progress)
 
 **LLM fallback** - On a YouTube feed, the normal LLM pipeline runs when SponsorBlock has no marks after the last probe. On by default, with a per-feed override. [YouTube Feeds > How processing works](youtube-feeds.md#how-processing-works)
 
