@@ -12,7 +12,7 @@ _test_data_dir = bootstrap('background_maintenance_test_')
 import main_app
 from main_app import background
 from utils.log_format import QueryStringRedactingFilter
-from utils.time import parse_iso_utc
+from utils.time import ISO_FORMAT, parse_iso_utc
 
 
 class _FakeEvent:
@@ -437,3 +437,23 @@ class TestAuthFailureCleanup:
         background.run_cleanup()
 
         assert pruned
+
+
+def test_a_signed_out_session_is_kept_as_long_as_its_cookie_could_be_accepted(monkeypatch):
+    monkeypatch.setattr(background.db, 'cleanup_old_episodes', lambda storage=None: (0, 0.0))
+    monkeypatch.setattr(background.db, 'get_all_podcasts', lambda: [])
+    monkeypatch.setattr(background.run_log, 'sweep_expired_logs', lambda *a: (0, 0))
+    monkeypatch.setattr(background.storage, 'sweep_peaks_temp_files', lambda: 0)
+    conn = background.db.get_connection()
+    lifetime = main_app.app.permanent_session_lifetime
+    # Kept a day longer, in case the clock is set back.
+    ages = {'a' * 64: lifetime + timedelta(hours=23), 'b' * 64: lifetime + timedelta(hours=25)}
+    conn.execute("DELETE FROM signed_out_sessions")
+    for session_hash, age in ages.items():
+        conn.execute("INSERT INTO signed_out_sessions (session_hash, signed_out_at) VALUES (?, ?)",
+                     (session_hash, (datetime.now(timezone.utc) - age).strftime(ISO_FORMAT)))
+    conn.commit()
+
+    background.run_cleanup()
+
+    assert {r[0] for r in conn.execute("SELECT session_hash FROM signed_out_sessions")} == {'a' * 64}

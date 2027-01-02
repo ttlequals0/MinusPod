@@ -164,7 +164,7 @@ Compose requires a password before normal API use.
 - Subsequent changes use the current password rather than CSRF.
 - A normal session lasts a number of hours from its last use (Default: 24). A sign-in that selects "Remember me" lasts a number of days from its last use (Default: 30). Set both lengths in Settings > Data and security > Security. Leave "Remember me" unselected on a shared device.
 - Setting or changing a password revokes older sessions and signs the caller into a new one. Removing it revokes every session, including the caller's.
-- Signing out clears the session in this browser only, and a copied cookie remains usable until its idle limit. Changing the password signs out every device and every copy of a cookie.
+- Signing out ends the session in this browser only. The server then refuses every copy of its cookie, unless you restore a database backup from before the sign-out. Changing the password signs out every device.
 - Increasing a session length can make a session that exceeded the old limit valid again while it is within the new one.
 
 **Cloudflare WAF example.** Allow only Pocket Casts on the feed host and block admin paths. The path-blocking part is not required for a hostname that reaches only the [feed-only port](#feed-only-port); the User-Agent part remains optional:

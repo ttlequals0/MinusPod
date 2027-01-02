@@ -7,7 +7,8 @@ from itsdangerous import BadData
 
 from api.auth_state import (
     CLOCK_SKEW_SECONDS, SESSION_LAST_USED_KEY, SESSION_REMEMBERED_KEY, auth_check_failed,
-    cookie_auth, session_cookie_secure, session_limit_seconds, stored_auth, valid_last_used,
+    cookie_auth, session_cookie_secure, session_ended_during_request, session_limit_seconds, stored_auth,
+    valid_last_used,
 )
 
 _WRITES_COOKIE = 'session_cookie_is_written'
@@ -41,6 +42,8 @@ class IdleExpiryCookieSessionInterface(SecureCookieSessionInterface):
     def should_set_cookie(self, app, session):
         state = cookie_auth()
         if auth_check_failed() or (state is not None and state.token_id is not None):
+            return False
+        if session_ended_during_request():
             return False
         # Without a session check (anonymous, probes, feeds) only a change is saved.
         if state is None:

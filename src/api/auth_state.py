@@ -13,7 +13,7 @@ from flask import g, has_request_context, request, session
 from base_url import effective_base_url, env_base_url
 from config import coerce_bool_setting, get_env_backed_int
 from database import Database
-from database.api_tokens import TOKEN_PREFIX
+from database.api_tokens import TOKEN_PREFIX, hash_token
 from database.settings import GENERATED_SETUP_TOKEN_KEY
 from utils.feed_port import configured_feed_port
 from utils.process_info import running_in_container
@@ -28,6 +28,7 @@ AUTH_GENERATION_KEY = 'auth_session_generation'
 SESSION_GENERATION_KEY = 'auth_generation'
 SESSION_REMEMBERED_KEY = 'auth_remembered'
 SESSION_LAST_USED_KEY = 'auth_last_used'
+CSRF_SESSION_KEY = '_csrf_token'
 # Any of these in the session means a check is needed before cookies are written.
 _AUTH_MARKER_KEYS = ('authenticated', SESSION_GENERATION_KEY, SESSION_LAST_USED_KEY)
 LAST_USED_REFRESH_SECONDS = 60
@@ -279,6 +280,12 @@ def _check_bearer(db, token: str, required: bool) -> AuthState:
     return AuthState(True, required, authenticated=True, signed_in=False, token_id=token_id)
 
 
+def session_hash() -> str | None:
+    """The request session's key in signed_out_sessions: a hash of its CSRF token, which signing out requires."""
+    token = session.get(CSRF_SESSION_KEY)
+    return hash_token(token) if token else None
+
+
 def check_session(db) -> AuthState:
     """Apply the idle and generation checks to the request session, clearing it when they fail."""
     password_set = password_is_set(db)
@@ -304,7 +311,8 @@ def check_session(db) -> AuthState:
     limit = session_limit_seconds(remembered)
     idle = now - last_used
     # A revoked session is dropped so its response deletes the cookie and mints no CSRF token.
-    if idle > limit or session.get(SESSION_GENERATION_KEY) != current_generation(db):
+    if (idle > limit or session.get(SESSION_GENERATION_KEY) != current_generation(db)
+            or db.session_signed_out(session_hash())):
         session.clear()
         return signed_out
     # Concurrent refreshes may be lost; that only shortens the idle period.
@@ -316,13 +324,14 @@ def check_session(db) -> AuthState:
 
 class _RequestAuth:
     """Auth bookkeeping for one request; ignored by any other request sharing the same g."""
-    __slots__ = ('request', 'pending', 'state', 'failed')
+    __slots__ = ('request', 'pending', 'state', 'failed', 'ended')
 
     def __init__(self, req, pending: bool):
         self.request = req
         self.pending = pending
         self.state = None
         self.failed = False
+        self.ended = None
 
 
 def _holder(create: bool = False) -> _RequestAuth | None:
@@ -396,6 +405,23 @@ def cookie_auth() -> AuthState | None:
     return holder.state
 
 
+def session_ended_during_request() -> bool:
+    """Whether the session ended after its check. The browser may hold a newer one, so the response must set no cookie."""
+    holder = _holder()
+    if holder is None or holder.state is None or not holder.state.signed_in:
+        return False
+    if holder.ended is None:
+        try:
+            db = Database()
+            # Without a password, check_session accepts a session of any generation.
+            holder.ended = (db.session_ended(session.get(SESSION_GENERATION_KEY), session_hash())
+                            and authentication_required(db))
+        except Exception as exc:
+            logger.error("Session check failed: %s: %s", type(exc).__name__, exc)
+            holder.ended = True
+    return holder.ended
+
+
 def auth_check_failed() -> bool:
     """Whether this request's session check raised or found no stored state."""
     holder = _holder()
@@ -434,15 +460,20 @@ def authenticate_session(
     refresh_auth(state=AuthState(
         password_set=True, required=True, authenticated=True, signed_in=True,
         remembered=remembered, limit_seconds=session_limit_seconds(remembered)))
+    # Made by this request, so a failing check must not withhold its cookies.
+    _holder().ended = False
 
 
 def sign_out(db) -> AuthState:
-    """Clear the session and record the signed-out state for this request."""
+    """End the session for every copy of its cookie and record the signed-out state for this request."""
+    signed_out = session_hash()
     session.clear()
     # Stored first so a failing re-check cannot leave the earlier signed-in state in place.
     before = stored_auth() or _HOOK_MISSING
     refresh_auth(state=replace(before, authenticated=not before.required, signed_in=False,
                                remembered=False, limit_seconds=None))
+    if signed_out:
+        db.record_signed_out_session(signed_out)
     return refresh_auth(db)
 
 

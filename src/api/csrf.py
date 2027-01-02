@@ -11,12 +11,13 @@ import secrets
 from flask import Request, Response, request, session
 
 import config
-from api.auth_state import AUTH_HOOK_EXEMPT_ENDPOINTS, cookie_auth, current_auth
+from api.auth_state import (
+    AUTH_HOOK_EXEMPT_ENDPOINTS, CSRF_SESSION_KEY, cookie_auth, current_auth, session_ended_during_request,
+)
 
 
 CSRF_COOKIE_NAME = 'minuspod_csrf'
 CSRF_HEADER_NAME = 'X-CSRF-Token'
-CSRF_SESSION_KEY = '_csrf_token'
 SAFE_METHODS = frozenset({'GET', 'HEAD', 'OPTIONS'})
 
 
@@ -41,7 +42,7 @@ def apply_csrf_cookie(response: Response, cookie_secure: bool) -> Response:
     if request.endpoint in AUTH_HOOK_EXEMPT_ENDPOINTS:
         return response
     state = cookie_auth()
-    if state is None or not state.signed_in:
+    if state is None or not state.signed_in or session_ended_during_request():
         return response
     token = get_or_create_token()
     existing = response.headers.get('Set-Cookie', '')

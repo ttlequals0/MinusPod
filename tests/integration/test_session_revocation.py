@@ -1,4 +1,7 @@
-"""Authenticated cookies are revoked when the shared password changes."""
+"""Authenticated cookies are revoked when the shared password changes, and by Log out."""
+
+import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -7,9 +10,11 @@ from tests.app_bootstrap import bootstrap
 
 _test_data_dir = bootstrap('session_revocation_test_', secret_key='session-revocation-secret')
 
+import api.status as status_mod
 import database
 from api import limiter
 from api.auth_state import ensure_generated_setup_token
+from database.api_tokens import hash_token
 from main_app import app
 
 
@@ -226,3 +231,169 @@ def test_logout_does_not_mint_an_anonymous_session():
     cookies = response.headers.getlist('Set-Cookie')
     assert not any(c.startswith('session=') and not c.startswith('session=;') for c in cookies)
     assert client.get('/api/v1/auth/status').get_json()['authenticated'] is False
+
+
+def _log_out(client):
+    assert client.post('/api/v1/auth/logout', headers={'X-CSRF-Token': _csrf(client)}).status_code == 200
+
+
+def _change_password(client, to=NEW_PASSWORD):
+    assert client.put('/api/v1/auth/password', json={'currentPassword': PASSWORD, 'newPassword': to},
+                      headers={'X-CSRF-Token': _csrf(client)}).status_code == 200
+
+
+def test_logout_ends_the_session_even_if_its_cookie_comes_back():
+    # The response to an earlier request can arrive after Log out and set the cookie again.
+    client = app.test_client()
+    _login(client)
+    client.get('/api/v1/feeds')
+    cookie = client.get_cookie('session').value
+
+    _log_out(client)
+    client.set_cookie('session', cookie)
+
+    assert client.get('/api/v1/feeds').status_code == 401
+    assert client.get_cookie('session') is None
+
+
+def test_logout_leaves_other_browsers_signed_in():
+    here, elsewhere = app.test_client(), app.test_client()
+    _login(here)
+    _login(elsewhere)
+
+    _log_out(here)
+
+    assert elsewhere.get('/api/v1/feeds').status_code == 200
+
+
+@pytest.mark.parametrize('end_session', [_log_out, _change_password])
+def test_response_leaves_the_cookies_alone_when_its_session_ended_meanwhile(monkeypatch, end_session):
+    # The browser may hold a newer session by then, which the old cookies would replace.
+    client, earlier = app.test_client(), app.test_client()
+    _login(client)
+    earlier.set_cookie('session', client.get_cookie('session').value)
+    real = app.view_functions['api.get_status']
+
+    def slow():
+        # On another thread, because a nested request would share this one's g.
+        with ThreadPoolExecutor(1) as pool:
+            pool.submit(end_session, client).result()
+        return real()
+
+    monkeypatch.setitem(app.view_functions, 'api.get_status', slow)
+    response = earlier.get('/api/v1/status')
+
+    assert response.status_code == 200
+    assert _cookie_names(response) == set()
+
+
+def test_session_keeps_its_cookies_after_the_password_was_removed_elsewhere():
+    # Without a password, a session from before the change is still accepted, and needs its CSRF token to change anything.
+    here, elsewhere = app.test_client(), app.test_client()
+    _login(here)
+    _login(elsewhere)
+
+    _change_password(elsewhere, to='')
+
+    assert _cookie_names(here.get('/api/v1/feeds')) == {'session', 'minuspod_csrf'}
+
+
+def test_the_check_for_an_ended_session_runs_once_per_response(monkeypatch):
+    client = app.test_client()
+    _login(client)
+    checks = []
+    real = database.Database.session_ended
+    monkeypatch.setattr(database.Database, 'session_ended', lambda *args: (checks.append(1), real(*args))[1])
+
+    assert _cookie_names(client.get('/api/v1/feeds')) == {'session', 'minuspod_csrf'}
+
+    assert len(checks) == 1
+
+
+def _locked(*_args):
+    raise sqlite3.OperationalError('database is locked')
+
+
+def test_a_failing_check_for_an_ended_session_keeps_the_response(monkeypatch):
+    client = app.test_client()
+    _login(client)
+    monkeypatch.setattr(database.Database, 'session_ended', _locked)
+
+    response = client.get('/api/v1/feeds')
+
+    assert response.status_code == 200
+    assert _cookie_names(response) == set()
+
+
+def test_sign_in_sets_its_cookies_without_checking_for_an_ended_session(monkeypatch):
+    monkeypatch.setattr(database.Database, 'session_ended', _locked)
+
+    response = app.test_client().post('/api/v1/auth/login', json={'password': PASSWORD})
+
+    assert response.status_code == 200
+    assert _cookie_names(response) == {'session', 'minuspod_csrf'}
+
+
+@pytest.mark.parametrize('stored', [None, ''])
+def test_a_missing_or_invalid_generation_counts_as_0_for_an_ended_session(stored):
+    # As in current_generation, or a session could be accepted and then lose its cookies.
+    db = database.Database()
+    if stored is None:
+        conn = db.get_connection()
+        conn.execute("DELETE FROM settings WHERE key = 'auth_session_generation'")
+        conn.commit()
+    else:
+        db.set_setting('auth_session_generation', stored)
+
+    assert [db.session_ended(generation, None) for generation in (0, 1, None)] == [False, True, True]
+
+
+def test_status_stream_ends_when_its_session_logs_out(monkeypatch):
+    monkeypatch.setattr(status_mod, 'status_payload', lambda: {'revision': 1})
+    monkeypatch.setattr(status_mod.time, 'sleep', lambda _s: None)
+    client = app.test_client()
+    _login(client)
+    chunks = iter(client.get('/api/v1/status/stream', buffered=False).response)
+    assert next(chunks).startswith(b'data:')
+
+    _log_out(client)
+
+    assert next(chunks).startswith(b'event: auth-failed')
+
+
+def test_logout_deletes_the_cookie_even_if_the_database_is_locked(monkeypatch):
+    client = app.test_client()
+    _login(client)
+    headers = {'X-CSRF-Token': _csrf(client)}
+    monkeypatch.setattr(database.Database, 'record_signed_out_session', _locked)
+    monkeypatch.setitem(app.config, 'PROPAGATE_EXCEPTIONS', False)
+
+    assert client.post('/api/v1/auth/logout', headers=headers).status_code == 500
+    assert client.get_cookie('session') is None
+
+
+def _signed_out_sessions():
+    return {r[0] for r in database.Database().get_connection().execute("SELECT session_hash FROM signed_out_sessions")}
+
+
+def test_logout_records_only_the_hash_of_a_live_session():
+    # Anyone who can reach the server can call the route, so nothing else may fill the table.
+    before = _signed_out_sessions()
+    stranger = app.test_client()
+    stranger.set_cookie('session', 'forged')
+    assert stranger.post('/api/v1/auth/logout').status_code == 200
+    assert _signed_out_sessions() == before
+
+    client = app.test_client()
+    _login(client)
+    token = _csrf(client)
+    _log_out(client)
+    assert _signed_out_sessions() - before == {hash_token(token)}
+
+
+def test_existing_databases_gain_the_signed_out_sessions_table_on_upgrade():
+    db = database.Database()
+    conn = db.get_connection()
+    conn.execute("DROP TABLE signed_out_sessions")
+    db._create_new_tables_only(conn)
+    assert _signed_out_sessions() == set()

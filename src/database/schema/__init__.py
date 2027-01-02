@@ -318,6 +318,7 @@ class SchemaMixin(DeferredUpgradeMixin):
         'listening_totals',
         'stream_listeners',
         'stream_runs',
+        'signed_out_sessions',
     )
 
     def _create_new_tables_only(self, conn):
