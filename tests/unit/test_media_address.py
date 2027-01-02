@@ -569,7 +569,7 @@ def _two_pass(rss, server, links, overrides):
             return url if target is None else target.rstrip('/') + url[len(server):]
 
         rss = pattern.sub(move, rss)
-    if media and not media_address._same_address(server, media) and not links.send_keys and _keys_on(rss, media):
+    if media and media_address.origin_of(server) != media_address.origin_of(media) and not links.send_keys and _keys_on(rss, media):
         return None
     return rss
 
@@ -637,3 +637,18 @@ def test_a_keyed_link_on_the_server_address_stays_there_and_is_not_refused():
 def test_no_media_address_returns_the_feed_untouched():
     xml = _slot(f'{BASE}/episodes/{SLUG}/{EP}.mp3?key={KEY}')
     assert media_address.move_file_links(xml, BASE, media_address.MediaLinks(None, False), {}, SLUG) is xml
+
+
+@pytest.mark.parametrize('server,media', [(f'{MEDIA}/pod', MEDIA), (BASE, f'{BASE}/cdn')])
+def test_a_server_address_sharing_the_media_origin_is_never_refused_with_the_switch_off(server, media):
+    plain, keyed = f'{server}/episodes/{SLUG}/{EP}.mp3', f'{server}/episodes/{SLUG}/{EP}.vtt?key={KEY}'
+    xml = _slot(plain) + _slot(keyed) + _slot(f'{server}/{SLUG}/cover-minuspod-abcd1234-{KEY}.jpg')
+    out = media_address.move_file_links(xml, server, media_address.MediaLinks(media, False), {}, SLUG)
+    assert _slot(keyed) in out and _slot(plain) not in out  # the keyed links stay, the plain one moves
+    assert media_address.has_feed_key(f'{server}/{SLUG}/cover-minuspod-abcd1234-{KEY}.jpg') and f'cover-minuspod-abcd1234-{KEY}.jpg' in out
+
+
+def test_a_keyed_link_on_another_origin_than_the_server_is_still_refused_with_the_switch_off():
+    xml = _slot(f'{MEDIA}/episodes/{SLUG}/{EP}.vtt?key={KEY}')
+    with pytest.raises(media_address.KeyWouldReachMedia):
+        media_address.move_file_links(xml, f'{BASE}/pod', media_address.MediaLinks(MEDIA, False), {}, SLUG)

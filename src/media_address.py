@@ -140,16 +140,18 @@ def move_file_links(rss: str, server: str, links: MediaLinks, overrides: dict, s
     if not media or _same_address(server, media):
         return rss
     server_prefix, media_prefix = server.rstrip('/') + '/', media.rstrip('/') + '/'
+    same_origin = origin_of(server) == origin_of(media)  # keys reach no host that was not already receiving them
 
     def move(url):
         ours = is_server_link(url, server_prefix, slug)
         if ours:
             rest = url[len(server_prefix):]
             target = links.base(overrides.get(_link_slug(rest)), has_feed_key(url))
-            if target is not None:
-                url = target.rstrip('/') + '/' + rest
-        # Checked against both bases: a keyed link of ours on the media address, or on a server address nested under it.
-        if (not links.send_keys and has_feed_key(url) and url.startswith(media_prefix)
+            if target is None:
+                return url  # a server link that stays on the server base is never on the media address
+            url = target.rstrip('/') + '/' + rest
+        # A keyed link of ours that reached the media address, or one shaped like ours already under it.
+        if (not links.send_keys and not same_origin and has_feed_key(url) and url.startswith(media_prefix)
                 and (ours or is_server_link(url, media_prefix, slug))):
             raise KeyWouldReachMedia
         return url

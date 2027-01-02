@@ -1386,3 +1386,25 @@ def test_the_guard_scans_links_moved_to_the_media_address(db, media):
     with app.test_request_context(f'/{SLUG}?key={mine}'):
         assert routes_mod._serves_a_foreign_key(body.format(other), SLUG, BASE) is True
         assert routes_mod._serves_a_foreign_key(body.format(mine), SLUG, BASE) is False
+
+
+@pytest.mark.parametrize('kind', ['global', 'subscriber', 'device'])
+def test_a_server_address_nested_under_the_media_address_serves_keyed_feeds_with_the_switch_off(db, media, kind):
+    nested = MEDIA + '/pod'
+    db.set_setting('base_url', nested, is_default=False)
+    media(MEDIA, send_keys=False)
+    _render(db, _rss('https://cdn.example.com/a.mp3'))
+    key = dict(_keys(db))[kind]
+    with app.test_client() as client:
+        response = _served(client, f'/{SLUG}?key={key}')
+    assert response.status_code == 200
+    enclosures = re.findall(r'<enclosure url="([^"]+)"', response.get_data(as_text=True))
+    assert enclosures and all(u.startswith(nested + '/episodes/') and u.endswith(f'?key={key}') for u in enclosures)
+
+
+def test_a_different_origin_media_address_with_the_switch_off_still_leaves_keyed_links_on_the_server(db, media):
+    media(MEDIA, send_keys=False)
+    _render(db, _rss('https://cdn.example.com/a.mp3'))
+    with app.test_client() as client:
+        text = _served(client, f'/{SLUG}?key={GLOBAL_KEY}').get_data(as_text=True)
+    assert not _keyed_on(text, MEDIA) and all(u.startswith(BASE + '/') for u in re.findall(r'<enclosure url="([^"]+)"', text))
