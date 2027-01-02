@@ -230,15 +230,12 @@ def test_an_export_holds_the_stored_values_of_every_part(client, db, device, see
     assert {e['showSourceId'] for e in body['episodes']} <= {s['sourceId'] for s in body['shows']}
 
 
-def test_a_private_address_is_in_its_followers_export_only(client, db, device, seeded):
+def test_an_export_masks_the_address_of_a_private_feed(client, db, device, seeded):
     body = export(client, device())
     private = next(s for s in body['shows'] if s['title'] == 'Private Show')
-    assert private['feedUrl'] == PRIVATE[1] and private['podcastGuid'] == derived_guid(PRIVATE[1])
-    assert any(e.get('enclosureUrl') == f'https://cdn.example.com/{PRIVATE[0]}/2.mp3' for e in body['episodes'])
-    library = client.get(f'{BASE}/library', headers=device()).get_json()
-    assert 'token=abc123' not in json.dumps(library)
-    stranger = db.create_profile('third.user', 'Third')['id']
-    assert 'token=abc123' not in json.dumps(export(client, device('watch', stranger)))
+    assert 'feedUrl' not in private and private['podcastGuid'] == derived_guid(PRIVATE[1])
+    text = json.dumps(body)
+    assert 'token=abc123' not in text and f'{PRIVATE[0]}/' not in text
 
 
 def test_an_export_holds_nothing_of_another_profile_a_device_or_a_counter(client, db, device, seeded):

@@ -18204,7 +18204,7 @@ paths:
       tags: [Client]
       operationId: clientExportProfile
       summary: Everything stored for this profile, as one JSON file
-      description: The profile, the shows that it follows with their routes, its episode progress, Up Next, and shared items, in the MinusPod import format. The file has no sessions, rollups, or reports, because the server stores none. It has no device token, feed key, or limit counter. It includes the publisher addresses of the shows, even for a feed flagged private.
+      description: The profile, the shows that it follows with their routes, its episode progress, Up Next, and shared items, in the MinusPod import format. The file has no sessions, rollups, or reports, because the server stores none. It has no device token, feed key, or limit counter. A feed flagged private has no feedUrl and no enclosureUrl.
       security: [{ deviceToken: [] }]
       responses:
         '200':

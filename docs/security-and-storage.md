@@ -308,7 +308,7 @@ A paired app can request processing of episodes. Each profile has a daily reques
 
 ### Export and erase of a profile's data
 
-A paired app can export the data of its profile and erase it. An erase removes the listening progress, Up Next, shared items, daily listening counters, follows, and change-feed events of that profile. It keeps the profile, its devices, its limit counters, and every feed and episode. The export of a profile includes the publisher addresses of the shows that it follows, so an export file can hold the address of a private feed. See [API and webhooks](api-and-webhooks.md#client-api).
+A paired app can export the data of its profile and erase it. An erase removes the listening progress, Up Next, shared items, daily listening counters, follows, and change-feed events of that profile. It keeps the profile, its devices, its limit counters, and every feed and episode. See [API and webhooks](api-and-webhooks.md#client-api).
 
 ### Feeds that a paired device adds
 
