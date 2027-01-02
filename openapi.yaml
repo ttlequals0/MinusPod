@@ -29147,7 +29147,7 @@ components:
             $ref: '#/components/schemas/RateLimitError'
 
     ClientRateLimited:
-      description: The device exceeded the allowance for this group of routes, or polled sooner than pollAfter. Never counted toward the lockout.
+      description: The device exceeded the allowance for this group of routes. Never counted toward the lockout.
       headers:
         Retry-After: { $ref: '#/components/headers/RetryAfter' }
       content:
