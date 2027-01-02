@@ -29,7 +29,7 @@ release notes.
 - Profiles separate listening data. Each profile has its own playback positions, Up Next list, statistics, and shared items. A server has one profile, `owner`, until more are created.
 - A device pairs with a code. The profile's owner creates the code, which has a 6-digit PIN and a QR token. The code expires after 10 minutes by default, and a profile has a single live code.
 - A paired device receives a device token that is displayed once, is stored hashed, and is required on the client path even if the instance has no password.
-- Settings > Device Management includes profiles, devices, and pairing. It also includes the server name, the address list, and eight limits: four for devices and pairing, and four for listening data.
+- Settings > Device Management includes profiles, devices, and pairing. It also includes the server name, the address list, and ten limits: four for devices and pairing, four for listening data, and two for requests.
 - The client API under `/api/v1/client`: ping, pairing claim, devices, capabilities, listening sync, and Up Next. The routes are listed in `openapi.yaml`, and the contract version is 1.
 - `MINUSPOD_CLIENT_PORT` is an optional third port for listening apps. It serves the feed routes and the client path, and everything else on it returns an empty 404. The client path is not served via Culvert.
 - Up Next can be changed with `edits` (`add`, `remove`, `move`, and `clear`) as well as replaced whole. The list is limited to 500 entries.
@@ -38,6 +38,19 @@ release notes.
 - The configuration export stores listening data for each profile. A 2.x export still imports, and its listening data goes to the first profile.
 - **Clear profile listening data** in Settings > Data and security > Data management clears one profile's data after prompting for a profile. Its paired apps learn of this on their next sync.
 - **Clear web player positions** in the same place removes the resume positions that the web player saved in the browser. It changes nothing on the server.
+- A paired device receives a device feed key with its token. The key works on every feed route, is revoked with the device, and cannot sync or read settings. The server stores its secret encrypted so that it can build keyed links.
+- `GET /api/v1/client/feeds/{slug}/episodes` and the playback route return a `playback` object for each episode: its state, file URLs, media version, and `pollAfter`. Up Next items have it too. Each route is limited per device, for example 60 status requests per minute.
+- `POST /api/v1/client/episodes/prepare` queues episodes for a paired device. Each profile can request 50 episodes a day by default, and a request over the limit queues nothing and returns 429 with the reset time. The day resets at midnight in the server's time zone.
+- An audio request with a device feed key that would start processing counts against the same daily limit. Settings > Device Management shows the requests each profile made today and has a **Reset today's requests** action.
+- Device Management has two new limits: **Requests per profile per day** (Default: 50, 1 to 1000) and **Latest episodes per request** (Default: 10, 1 to 50).
+- `GET /api/v1/client/events` is a change feed. It reports an episode becoming ready, a new version, a cut held for approval, a failure, and removed audio. A client polls it with an opaque cursor, and a cursor older than the retention period receives `resync: true`.
+- A saved listening position survives a recut. The server keeps each position as a point on the original audio and converts it to the current cut. A point inside a removed ad moves to the first moment after it.
+- `GET /api/v1/client/feeds/{slug}/episodes/{episode_id}/original.mp3` serves the original that the server retains, with a device token or the device feed key. It never serves the publisher's audio.
+- Retention skips an episode that a profile has in Up Next, has partly played within 30 days, or requested and is still queued or running. `retentionProtectInUse` and `retentionProtectDays` in `GET/PUT /api/v1/settings/client` control this.
+- A media address (#1343) moves episode file links in feeds to a proxy or CDN. Set it in Settings > Authenticated feeds or with `MEDIA_BASE_URL`. Feed URLs and GUIDs do not change, and **Test media address** checks that both addresses answer alike.
+- Feed keys stay on the feed address unless **Send feed keys to the media address** is enabled. Changing the address to another host turns the switch off, and a feed that would send a key to the media address otherwise returns 503. A feed's **Media address** row overrides the address for that feed.
+- Audio, transcript, and chapters responses have the header `X-MinusPod-Media-Version`, and episode responses have `mediaVersion`, so a client can tell whether it holds the current cut.
+- History > Downloads shows the device and profile of a download that a device feed key made, in the Subscriber column.
 
 ## [2.107.7] - 2027-01-01
 
