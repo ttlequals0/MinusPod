@@ -8,6 +8,12 @@ Alongside the standard sections, a "Breaking" section marks changes
 that require operator action; these are surfaced at the top of stable
 release notes.
 
+## [Unreleased]
+
+### Fixed
+
+- Stream JIT now retries a failed transcription slice once on the finished download if FFmpeg could not read the partial file (#1352).
+
 ## [2.107.7] - 2027-01-01
 
 ### Added
