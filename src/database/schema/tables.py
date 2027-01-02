@@ -25,6 +25,8 @@ TABLE_DDL['podcasts'] = """CREATE TABLE IF NOT EXISTS podcasts (
     passthrough_enabled INTEGER,
     -- Direct: 1 = list and refresh only, the publisher serves the audio, nothing is processed
     direct_enabled INTEGER DEFAULT 0,
+    -- The channel's podcast:person, podroll and funding tags as cleaned JSON, refreshed with the feed
+    channel_extras TEXT,
     -- Skip ad detection (#538): 1 = transcribe and generate chapters only,
     -- no LLM ad detection and no cutting
     skip_ad_detection INTEGER,
@@ -284,6 +286,8 @@ TABLE_DDL['episodes'] = """CREATE TABLE IF NOT EXISTS episodes (
     episode_type TEXT,
     itunes_explicit TEXT,
     item_extras TEXT,
+    -- The item's <link>, the publisher's page for the episode; NULL until a refresh sees it
+    item_link TEXT,
     p20_item_json TEXT,
     tags TEXT NOT NULL DEFAULT '[]',
     deletion_requested_at TEXT,

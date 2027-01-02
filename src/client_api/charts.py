@@ -8,7 +8,7 @@ from urllib.parse import quote, urlsplit
 import requests
 
 from api.podcast_search import DirectorySearchError, _get_podcast_index_credentials, _podcast_index_headers, resolve_search_provider
-from client_api.publisher_data import clean_text, clean_url
+from utils.publisher_data import clean_text, clean_url
 from config import HTTP_MAX_REDIRECTS_API, HTTP_TIMEOUT_API, SEARCH_PROVIDER_ITUNES
 from utils.safe_http import ResponseDeadlineError, ResponseTooLargeError, URLTrust, read_response_capped, safe_get
 from utils.url import SSRFError

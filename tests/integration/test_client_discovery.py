@@ -1,5 +1,6 @@
 """Client discovery routes: directory search, charts, YouTube search, feed preview, library search, people and share links."""
 import io
+import json
 import socket
 from unittest.mock import patch
 
@@ -542,3 +543,176 @@ def test_a_preview_counts_toward_the_search_allowance(client, db, device, served
     codes = [post_preview(client, device, FEED_URL, environ_base=environ).status_code for _ in range(31)]
     assert codes[:30] == [200] * 30 and codes[30] == 429
     assert_response_conforms('post', PREVIEW, post_preview(client, device, FEED_URL, environ_base=environ), status=429)
+
+
+def seed_feed(db, slug, *, follow_for=None, url=None, channel_extras=None, route='minuspod'):
+    pid = db.create_podcast(slug, url or f'https://example.com/{slug}.xml', slug.title(), follow=False)
+    if channel_extras is not None:
+        db.update_podcast(slug, channel_extras=json.dumps(channel_extras))
+    if follow_for:
+        db.follow_show(follow_for, pid, route)
+    return pid
+
+
+def person_tag(name, **attrs):
+    shown = ''.join(f' {k}="{v}"' for k, v in attrs.items())
+    return f'<podcast:person{shown}>{name}</podcast:person>'
+
+
+def seed_episode(db, slug, episode_id, published, *, persons=(), raw=None, link=None, title=None):
+    db.upsert_episode(slug, episode_id, title=title or f'Episode {episode_id}', original_url=f'https://cdn.example.com/{episode_id}.mp3',
+                      published_at=published, status='discovered')
+    extras = raw if raw is not None else (json.dumps({'x': ''.join(persons), 'ns': {}}) if persons else None)
+    conn = db.get_connection()
+    conn.execute('UPDATE episodes SET item_extras = ?, item_link = ? WHERE episode_id = ?', (extras, link, episode_id))
+    conn.commit()
+
+
+def feed_of(slug):
+    return f'{BASE}/feeds/{slug}'
+
+
+PEOPLE = '/client/people/episodes'
+
+
+def people_get(client, device, query, **kwargs):
+    return client.get(f'{BASE}/people/episodes?{query}', headers=device(), **kwargs)
+
+
+@pytest.fixture
+def people(db):
+    owner = db.first_profile_id()
+    seed_feed(db, 'first-show', follow_for=owner)
+    seed_feed(db, 'second-show', follow_for=owner)
+    seed_feed(db, 'hidden-show')
+    ada = person_tag('Ada Example', role='host', href='https://example.com/ada', img='https://example.com/ada.jpg')
+    seed_episode(db, 'first-show', 'aaaaaaaaaa01', '2026-03-01T00:00:00Z', persons=[ada, person_tag('Bo Other', role='guest')])
+    seed_episode(db, 'first-show', 'aaaaaaaaaa02', '2026-01-01T00:00:00Z', persons=[person_tag('Bo Other')])
+    seed_episode(db, 'second-show', 'bbbbbbbbbb01', '2026-02-01T00:00:00Z', persons=[person_tag('ADA EXAMPLE', href='https://example.com/ada')])
+    seed_episode(db, 'second-show', 'bbbbbbbbbb02', '2026-02-15T00:00:00Z')
+    seed_episode(db, 'hidden-show', 'cccccccccc01', '2026-02-20T00:00:00Z', persons=[ada])
+    return owner
+
+
+def test_a_person_search_returns_episodes_from_two_shows_and_none_from_a_show_the_profile_does_not_follow(client, db, device, people):
+    """A person search returns episodes from two shows that name the same person, and none from a show that the profile does not follow."""
+    response = people_get(client, device, 'name=ada%20example')
+    assert_response_conforms('get', PEOPLE, response)
+    body = response.get_json()
+    assert [(e['slug'], e['episodeId']) for e in body['episodes']] == [('first-show', 'aaaaaaaaaa01'), ('second-show', 'bbbbbbbbbb01')]
+    assert body['nextCursor'] is None
+    assert body['episodes'][0]['persons'][0] == {'name': 'Ada Example', 'role': 'host', 'group': None,
+                                                 'img': 'https://example.com/ada.jpg', 'href': 'https://example.com/ada'}
+
+
+def test_a_person_search_is_exact_by_name_and_by_href(client, db, device, people):
+    ids = lambda q: [e['episodeId'] for e in people_get(client, device, q).get_json()['episodes']]  # noqa: E731
+    assert ids('name=Ada') == [] and ids('name=Example') == [] and ids('name=Ada%20Example%20') != []
+    assert ids('href=https://example.com/ada') == ['aaaaaaaaaa01', 'bbbbbbbbbb01']
+    assert ids('href=https://example.com/ad') == [] and ids('href=https://example.com/ADA') == []
+    assert ids('name=bo%20other&href=https://example.com/ada') == []
+    assert ids('name=ada%20example&href=https://example.com/ada') == ['aaaaaaaaaa01', 'bbbbbbbbbb01']
+
+
+def test_a_person_search_of_one_profile_never_returns_a_show_only_another_profile_follows(client, db, device, people):
+    other = db.create_profile('second.user', 'Second')['id']
+    db.follow_show(other, db.get_podcast_row('hidden-show')['id'], 'minuspod')
+    mine = people_get(client, device, 'name=ada%20example').get_json()['episodes']
+    assert 'cccccccccc01' not in [e['episodeId'] for e in mine]
+    theirs = client.get(f'{BASE}/people/episodes?name=ada%20example', headers=device('tablet', other)).get_json()['episodes']
+    assert [e['episodeId'] for e in theirs] == ['cccccccccc01']
+
+
+def test_a_person_search_needs_a_criterion_a_token_and_a_valid_page(client, db, device, people):
+    assert client.get(f'{BASE}/people/episodes?name=x').status_code == 401
+    for query in ('', 'name=', 'name=' + 'a' * 201, 'href=' + 'h' * 2049, 'name=x&limit=0', 'name=x&limit=201', 'name=x&cursor=junk'):
+        response = people_get(client, device, query)
+        assert response.status_code == 400 and response.get_json()['error'], query
+
+
+def test_a_person_search_pages_with_a_cursor_and_a_bounded_scan(client, db, device, people, monkeypatch):
+    first = people_get(client, device, 'name=bo%20other&limit=1').get_json()
+    assert [e['episodeId'] for e in first['episodes']] == ['aaaaaaaaaa01'] and first['nextCursor']
+    second = people_get(client, device, f'name=bo%20other&limit=1&cursor={first["nextCursor"]}').get_json()
+    assert [e['episodeId'] for e in second['episodes']] == ['aaaaaaaaaa02']
+    monkeypatch.setattr('client_api.search.PERSON_SCAN_LIMIT', 1)
+    seen, cursor = [], ''
+    for _ in range(5):
+        page = people_get(client, device, 'name=bo%20other&limit=50' + cursor).get_json()
+        seen += [e['episodeId'] for e in page['episodes']]
+        if page['nextCursor'] is None:
+            break
+        cursor = f'&cursor={page["nextCursor"]}'
+    assert seen == ['aaaaaaaaaa01', 'aaaaaaaaaa02']
+
+
+def test_a_person_search_reads_at_most_the_scan_cap_of_episodes_in_a_fixed_number_of_queries(client, db, device, monkeypatch):
+    owner = db.first_profile_id()
+
+    def statements(tag, shows, episodes):
+        for n in range(shows):
+            seed_feed(db, f'count-{tag}-{n}', follow_for=owner)
+            for m in range(episodes):
+                seed_episode(db, f'count-{tag}-{n}', f'{tag}{n:02x}{m:08x}', f'2026-01-{m % 28 + 1:02d}T00:00:00Z', persons=[person_tag('Ada Example')])
+        people_get(client, device, 'name=ada%20example&limit=5')
+        seen = []
+        conn = db.get_connection()
+        conn.set_trace_callback(seen.append)
+        try:
+            response = people_get(client, device, 'name=ada%20example&limit=5')
+        finally:
+            conn.set_trace_callback(None)
+        assert response.status_code == 200
+        return len(seen)
+
+    small = statements('a', 2, 3)
+    large = statements('b', 8, 20)
+    assert large == small
+
+
+def test_entities_in_stored_item_extras_are_not_expanded(client, db, device):
+    seed_feed(db, 'evil-show', follow_for=db.first_profile_id())
+    lol = '<!DOCTYPE r [<!ENTITY a "lol"><!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;"><!ENTITY c "&b;&b;&b;&b;&b;&b;&b;&b;&b;&b;">]>'
+    xxe = '<!DOCTYPE r [<!ENTITY x SYSTEM "file:///etc/passwd">]>'
+    seed_episode(db, 'evil-show', 'dddddddddd01', '2026-01-01T00:00:00Z', raw=json.dumps({'x': f'{lol}<podcast:person>&c;</podcast:person>', 'ns': {}}))
+    seed_episode(db, 'evil-show', 'dddddddddd02', '2026-01-02T00:00:00Z', raw=json.dumps({'x': f'{xxe}<podcast:person>&x;</podcast:person>', 'ns': {}}))
+    seed_episode(db, 'evil-show', 'dddddddddd03', '2026-01-03T00:00:00Z', raw=json.dumps({'x': person_tag('Fine Person'), 'ns': {}}))
+    response = client.get(f'{BASE}/feeds/evil-show/episodes', headers=device())
+    by_id = {e['episodeId']: e for e in response.get_json()['episodes']}
+    assert by_id['dddddddddd01']['persons'] == [] and by_id['dddddddddd02']['persons'] == []
+    assert [p['name'] for p in by_id['dddddddddd03']['persons']] == ['Fine Person']
+    assert 'root:' not in response.get_data(as_text=True) and 'lollol' not in response.get_data(as_text=True)
+    assert people_get(client, device, 'name=lol').get_json()['episodes'] == []
+
+
+def test_a_person_url_that_is_not_http_is_returned_as_null_and_nothing_is_rewritten(client, db, device):
+    seed_feed(db, 'urls-show', follow_for=db.first_profile_id())
+    seed_episode(db, 'urls-show', 'eeeeeeeeee01', '2026-01-01T00:00:00Z',
+                 persons=[person_tag('Odd Person', href='javascript:alert(1)', img='https://pics.example.org/a.png?k=1')])
+    [person] = client.get(f'{BASE}/feeds/urls-show/episodes', headers=device()).get_json()['episodes'][0]['persons']
+    assert person['href'] is None and person['img'] == 'https://pics.example.org/a.png?k=1'
+
+
+def test_library_shows_carry_persons_podroll_and_funding_from_the_channel(client, db, device):
+    """Persons, podroll and funding on the library show, read from the stored channel tags."""
+    extras = {'persons': [{'name': 'Ada Example', 'role': 'host', 'group': None, 'img': None, 'href': 'https://example.com/ada'}],
+              'podroll': [{'feedGuid': '11111111-1111-4111-8111-111111111111', 'feedUrl': 'https://other.example.com/feed.xml'}],
+              'funding': [{'url': 'https://donate.example.com/x', 'text': 'Support the show'}]}
+    seed_feed(db, 'rich-show', follow_for=db.first_profile_id(), channel_extras=extras)
+    response = client.get(f'{BASE}/library', headers=device())
+    assert_response_conforms('get', '/client/library', response)
+    [show] = response.get_json()['shows']
+    assert show['persons'] == extras['persons'] and show['podroll'] == extras['podroll'] and show['funding'] == extras['funding']
+    bare = client.get(feed_of('rich-show'), headers=device())
+    assert_response_conforms('get', '/client/feeds/{slug}', bare)
+
+
+def test_stored_channel_fields_are_cleaned_again_before_they_are_returned(client, db, device):
+    extras = {'persons': [{'name': 'Ok', 'href': 'file:///etc/passwd'}, {'name': ''}, 'junk'],
+              'podroll': [{'feedUrl': 'javascript:1'}, {'feedGuid': 'g' * 500}],
+              'funding': [{'url': 'ftp://x.example.com/', 'text': 't'}, {'url': 'https://donate.example.com/', 'text': 'x' * 900}]}
+    seed_feed(db, 'dirty-show', follow_for=db.first_profile_id(), channel_extras=extras)
+    [show] = client.get(f'{BASE}/library', headers=device()).get_json()['shows']
+    assert show['persons'] == [{'name': 'Ok', 'role': None, 'group': None, 'img': None, 'href': None}]
+    assert show['podroll'] == [{'feedGuid': 'g' * 100}]
+    assert show['funding'] == [{'url': 'https://donate.example.com/', 'text': 'x' * 200}]

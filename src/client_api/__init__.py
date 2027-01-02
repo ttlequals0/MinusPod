@@ -3,4 +3,4 @@ from flask import Blueprint
 
 client = Blueprint('client', __name__, url_prefix='/api/v1/client')
 
-from client_api import auth, discovery, episodes, events, library, listening, prepare, preview, resolve, routes  # noqa: E402,F401  (register the hook and the routes)
+from client_api import auth, discovery, episodes, events, library, listening, prepare, preview, resolve, routes, search  # noqa: E402,F401  (register the hook and the routes)

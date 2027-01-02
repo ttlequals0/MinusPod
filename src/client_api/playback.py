@@ -23,6 +23,7 @@ from status_service import StatusService
 from streaming_jit import _preview_file_exists, _preview_servable
 from utils.constants import EpisodeStatus
 from utils.episode_paths import episode_public_url, file_link, media_version
+from utils.podcasting_fields import item_persons
 from utils.source_guid import derived_guid
 from youtube.sponsorblock import early_published
 from youtube.watch import OPEN_STATES as SPONSORBLOCK_OPEN_STATES
@@ -311,6 +312,7 @@ def _client_episode(episode: dict, podcast: dict, playback: dict, progress: dict
         'publishedAt': ms(episode.get('published_at') or episode.get('created_at')),
         'artworkUrl': artwork if artwork.startswith(('https://', 'http://')) else None,
         'description': episode.get('description'),
+        'persons': item_persons(episode.get('item_extras')),
         'playback': playback,
         'progress': progress,
     }

@@ -15,6 +15,7 @@ from database.podcasts import RECENTS_MEMBER_FEED_TYPES, is_oneoffs_feed
 # Shared with the stats mixin so both agree on what counts as processed.
 from database.stats import _PROCESSED_EPISODE_EXISTS_SQL
 from utils.constants import EpisodeStatus
+from utils.publisher_data import clean_url
 from utils.sql import chunked
 from utils.text import is_timezone_drift, normalize_title_for_match
 from utils.time import ISO_FORMAT, now_ms, parse_applied_cuts, parse_iso_utc, utc_now, utc_now_iso
@@ -1992,8 +1993,8 @@ class EpisodeMixin:
                     itunes_explicit, item_extras, published_at, rss_duration,
                     upstream_chapters_url, upstream_transcript_url,
                     upstream_transcript_type, youtube_video_id, yt_metadata_at,
-                    content_encoded, itunes_summary, author, status)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'discovered')
+                    content_encoded, itunes_summary, author, item_link, status)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'discovered')
                    ON CONFLICT(podcast_id, episode_id) DO UPDATE SET
                     episode_number = COALESCE(excluded.episode_number, episodes.episode_number),
                     episode_type = COALESCE(excluded.episode_type, episodes.episode_type),
@@ -2016,7 +2017,8 @@ class EpisodeMixin:
                         WHEN {_UPSERT_CONTENT_HEALS} THEN NULL
                         ELSE episodes.content_encoded END,
                     itunes_summary = CASE WHEN COALESCE(episodes.itunes_summary, '') = '' THEN excluded.itunes_summary ELSE episodes.itunes_summary END,
-                    author = COALESCE(episodes.author, excluded.author)
+                    author = COALESCE(episodes.author, excluded.author),
+                    item_link = COALESCE(excluded.item_link, episodes.item_link)
                    WHERE episodes.episode_number IS NOT COALESCE(episodes.episode_number, excluded.episode_number)
                       OR episodes.episode_type IS NOT COALESCE(excluded.episode_type, episodes.episode_type)
                       OR episodes.season_number IS NOT COALESCE(excluded.season_number, episodes.season_number)
@@ -2036,7 +2038,8 @@ class EpisodeMixin:
                       OR (COALESCE(episodes.content_encoded, '') = '' AND excluded.content_encoded IS NOT NULL)
                       OR ({_UPSERT_CONTENT_HEALS})
                       OR (COALESCE(episodes.itunes_summary, '') = '' AND excluded.itunes_summary IS NOT NULL)
-                      OR (episodes.author IS NULL AND excluded.author IS NOT NULL)""",  # noqa: S608
+                      OR (episodes.author IS NULL AND excluded.author IS NOT NULL)
+                      OR episodes.item_link IS NOT COALESCE(excluded.item_link, episodes.item_link)""",  # noqa: S608
                 (
                     podcast_id,
                     ep['id'],
@@ -2061,6 +2064,7 @@ class EpisodeMixin:
                     ep.get('content_encoded') or None,
                     ep.get('itunes_summary') or None,
                     ep.get('author') or None,
+                    clean_url(ep.get('item_link')),
                 )
             )
             if ep['id'] not in existing_by_id:

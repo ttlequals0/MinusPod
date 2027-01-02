@@ -2107,6 +2107,7 @@ class RSSParser:
                     'season_number': season_number,
                     'itunes_explicit': explicit,
                     'item_extras': extras_json,
+                    'item_link': entry.get('link'),
                     'rss_duration': rss_duration,
                     'upstream_chapters_url': upstream_chapters_url,
                     'upstream_transcript_url': upstream_transcript_url,

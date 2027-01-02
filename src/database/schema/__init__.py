@@ -583,6 +583,8 @@ class SchemaMixin(DeferredUpgradeMixin):
             # Upstream item tags MinusPod does not own, as JSON, served for items that left the feed (#1257)
             ('itunes_explicit', 'TEXT'),
             ('item_extras', 'TEXT'),
+            # The item's <link>, the publisher's page for the episode; NULL until a refresh sees it
+            ('item_link', 'TEXT'),
             ('p20_item_json', 'TEXT'),
             # Review decisions recorded but not yet cut into the audio. Set
             # when an audio-affecting correction lands, cleared when a recut
@@ -859,6 +861,8 @@ class SchemaMixin(DeferredUpgradeMixin):
             ('source_guid', 'TEXT'),
             ('source_guid_status', 'TEXT'),
             ('direct_enabled', 'INTEGER DEFAULT 0'),
+            # The channel's podcast:person, podroll and funding tags as cleaned JSON, refreshed with the feed
+            ('channel_extras', 'TEXT'),
             ('network_id_override', 'TEXT'),
             ('audio_analysis_override', 'TEXT'),
             ('created_at', "TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))"),

@@ -18763,6 +18763,33 @@ paths:
         '401': { $ref: '#/components/responses/ClientUnauthorized' }
         '429': { $ref: '#/components/responses/ClientRateLimited' }
 
+  /client/people/episodes:
+    get:
+      tags: [Client]
+      operationId: clientPersonEpisodes
+      summary: Episodes in the profile's library that name a person
+      description: >-
+        Matches the podcast:person tags of the episodes of the shows that the profile follows: by exact name, ignoring case,
+        or by exact href. With both, one person must match both. One of name and href is required. No index of people exists:
+        each request reads at most 500 episodes that carry a person tag, newest first, so a page can hold fewer than limit
+        episodes and still return a nextCursor, and a client continues until nextCursor is null. An episode of a show that
+        the profile does not follow never appears. Counts toward the search allowance of the device.
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { name: name, in: query, required: false, schema: { type: string, maxLength: 200 } }
+        - { name: href, in: query, required: false, schema: { type: string, format: uri, maxLength: 2048 } }
+        - { $ref: '#/components/parameters/pageLimit' }
+        - { $ref: '#/components/parameters/pageCursor' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientEpisodePage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+
   /client/youtube/search:
     get:
       tags: [Client]

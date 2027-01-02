@@ -37,6 +37,7 @@ import local_feed_builder
 import recents_feed
 from utils.feed_guid import compute_feed_guid
 from utils.paths import ONEOFFS_ARTWORK_PATH, RECENTS_ARTWORK_PATH
+from utils.podcasting_fields import channel_extras_json
 from utils.http import redact_exc_urls, safe_url_for_log
 from utils.source_guid import device_feed_identity, resolve_source_guid
 from utils.retry import calculate_backoff
@@ -803,6 +804,7 @@ def _refresh_rss_feed(slug: str, feed_url: str, force: bool, record_failure: boo
                 **podping_declaration_columns(
                     podping.get('uses_podping'), podping.get('hive_accounts')),
                 channel_metadata_at=utc_now_iso(),
+                channel_extras=channel_extras_json(channel_elem),
                 **_update_hint_columns(channel_elem),
             )
             db.update_podcast(slug, **update_kwargs)

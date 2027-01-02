@@ -23,6 +23,7 @@ from rss_parser import RSSParser
 from streaming_jit import streaming_enabled
 from utils.cursor import encode_cursor
 from utils.opml import modified_feed_url, podcast_title
+from utils.podcasting_fields import show_fields
 from utils.source_guid import STATUS_DECLARED, STATUS_DERIVED, private_reason
 
 logger = logging.getLogger('podcast.client')
@@ -60,6 +61,7 @@ def show_json(db, podcast: dict, *, route: str, following: bool, base: str, key:
         'streaming': streaming_enabled(db, podcast),
         'autoProcess': db.auto_process_block(podcast['slug'], podcast) is None,
         'private': private,
+        **show_fields(podcast),
     }
     if refused:
         out['routeRefused'] = True

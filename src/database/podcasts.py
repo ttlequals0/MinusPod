@@ -602,6 +602,7 @@ class PodcastMixin:
                 'last_refresh_error_at', 'last_refresh_failure_at',
                 'parse_failure_count', 'last_parse_failure_at',
                 'website_url', 'passthrough_enabled', 'direct_enabled', 'device_added', 'skip_ad_detection',
+                'channel_extras',
                 'last_podping_at', 'podping_uses', 'podping_hive_accounts',
                 'podping_checked_at', 'channel_metadata_at',
                 'segment_category_actions', 'segment_override_actions',

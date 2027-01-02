@@ -15,7 +15,7 @@ from client_api.feed_add import (
 )
 from client_api.limits import search_limit
 from client_api.playback import show_key
-from client_api.publisher_data import clean_text, clean_url
+from utils.publisher_data import clean_text, clean_url
 from database.search import strip_html
 from feed_problems import classify_exception
 from rss_parser import RSSParser, _content_type_looks_like_feed
