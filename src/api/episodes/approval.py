@@ -7,6 +7,7 @@ from api import (
     get_database, get_storage, paged_args,
 )
 from api.episodes.core import _episode_base_json
+from database.client_events import announces_ready, announces_version_change
 from database.podcasts import is_local_feed, is_youtube_feed
 from utils.time import utc_now_iso
 from webhook_service import fire_event, EVENT_EPISODE_PROCESSED
@@ -32,13 +33,15 @@ def _approval_row(row):
 
 
 def _record_published(db, slug, episode_id, episode):
-    """The cut is playable now: episode_ready, requested_ready for who asked, and version_changed when it replaced a cut."""
+    """The held cut is playable now: episode_ready for a first cut, version_changed for a replaced one."""
     try:
         podcast_id = episode['podcast_id']
         requesters = db.profiles_awaiting_ready(podcast_id, episode_id)
         previous, current = db.last_awaiting_versions(podcast_id, episode_id)
-        db.record_episode_ready(slug, episode_id, requesters)
-        if previous is not None and previous != current:
+        had_published = previous is not None and db.was_published_before(slug, podcast_id, episode_id)
+        if announces_ready(previous, had_published):
+            db.record_episode_ready(slug, episode_id, requesters)
+        if announces_version_change(previous, current):
             db.record_client_event('version_changed', slug=slug, episode_id=episode_id,
                                    previous_version=previous, current_version=current)
     except Exception as exc:

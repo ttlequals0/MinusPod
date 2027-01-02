@@ -16,6 +16,21 @@ PURGED_KEY = 'client_events_purged_id'
 _READY_TYPES = ('episode_ready', 'requested_ready')
 
 
+def preview_in_flight(run: dict | None) -> bool:
+    """Whether a stream run still stands for a playable preview."""
+    return bool(run) and not run.get('retired') and run.get('state') not in ('error', 'cancelled')
+
+
+def announces_ready(previous: int | None, had_published_cut: bool) -> bool:
+    """episode_ready is for a first downloadable cut: no earlier version, or only a preview."""
+    return previous is None or not had_published_cut
+
+
+def announces_version_change(previous: int | None, current: int | None) -> bool:
+    """version_changed is for a cut that replaced an earlier version, a preview included."""
+    return previous is not None and previous != current
+
+
 def event_visible_to(profile_id: int) -> tuple[str, tuple]:
     """SQL (table aliased e) and params for the events a profile may read.
 
@@ -104,6 +119,14 @@ class ClientEventMixin:
             "WHERE podcast_id = ? AND episode_id = ? AND type = 'awaiting_approval' ORDER BY id DESC LIMIT 1",
             (podcast_id, episode_id)).fetchone()
         return (row['previous_version'], row['current_version']) if row else (None, None)
+
+    def was_published_before(self, slug: str, podcast_id: int, episode_id: str) -> bool:
+        """Whether a cut was already downloadable before a held one: a ready event exists, or no stream preview ever stood in for it."""
+        conn = self.get_connection()
+        if conn.execute("SELECT 1 FROM client_events WHERE podcast_id = ? AND episode_id = ? AND type IN (?, ?) LIMIT 1",
+                        (podcast_id, episode_id, *_READY_TYPES)).fetchone():
+            return True
+        return self.get_stream_run(slug, episode_id) is None
 
     def client_events_head(self) -> int:
         """The id of the newest event ever written, 0 when none."""

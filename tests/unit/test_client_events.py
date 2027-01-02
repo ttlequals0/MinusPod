@@ -111,6 +111,15 @@ def test_a_full_run_replacing_a_preview_is_ready_and_a_version_change():
     assert (events()[1]['previous_version'], events()[1]['current_version']) == (0, 1)
 
 
+def test_the_previous_version_of_a_preview_is_the_version_the_preview_served():
+    db.get_connection().execute("UPDATE episodes SET processed_version = 2 WHERE episode_id = ?", (EP,))
+    db.get_connection().commit()
+    db.begin_stream_run(SLUG, EP, resuming=False, prior_status='discovered')
+    publish(3)
+    changed = events(types={'version_changed'})[0]
+    assert (changed['previous_version'], changed['current_version']) == (2, 3)
+
+
 def test_a_failed_preview_run_is_not_a_previous_version():
     db.begin_stream_run(SLUG, EP, resuming=False, prior_status='discovered')
     db.stop_stream_run(SLUG, EP, 'error', 'the stream failed')
@@ -157,7 +166,35 @@ def test_approving_a_held_recut_also_reports_the_version_change():
     assert (held['previous_version'], held['current_version']) == (0, 1)
     with patch.object(approval, 'fire_event'):
         assert approval._approve(db, SLUG, EP, 'Events Feed')
-    assert kinds()[-2:] == ['episode_ready', 'version_changed']
+    assert kinds()[-1:] == ['version_changed']
+    assert kinds().count('episode_ready') == 1
+    assert kinds().count('version_changed') == 1
+    assert (events(types={'version_changed'})[0]['previous_version'],
+            events(types={'version_changed'})[0]['current_version']) == (0, 1)
+
+
+def test_approving_a_held_recut_does_not_notify_a_requester_again(second):
+    publish(0)
+    db.record_client_requests(second, None, [(podcast_id(), EP)], 'prepare')
+    publish(1, hold=True)
+    with patch.object(approval, 'fire_event'):
+        assert approval._approve(db, SLUG, EP, 'Events Feed')
+    assert kinds().count('episode_ready') == 1
+    assert 'requested_ready' not in kinds()
+    assert kinds()[-1] == 'version_changed'
+
+
+def test_approving_a_held_first_cut_after_a_preview_is_ready_and_a_version_change(second):
+    db.get_connection().execute("UPDATE episodes SET processed_version = 2 WHERE episode_id = ?", (EP,))
+    db.get_connection().commit()
+    db.begin_stream_run(SLUG, EP, resuming=False, prior_status='discovered')
+    db.record_client_requests(second, None, [(podcast_id(), EP)], 'prepare')
+    publish(3, hold=True)
+    with patch.object(approval, 'fire_event'):
+        assert approval._approve(db, SLUG, EP, 'Events Feed')
+    assert kinds() == ['awaiting_approval', 'episode_ready', 'requested_ready', 'version_changed']
+    assert (events(types={'version_changed'})[0]['previous_version'],
+            events(types={'version_changed'})[0]['current_version']) == (2, 3)
 
 
 def test_the_events_still_fire_the_webhook_as_before():

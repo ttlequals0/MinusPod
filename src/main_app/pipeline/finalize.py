@@ -20,6 +20,7 @@ from llm_client import get_episode_token_totals, llm_disabled
 import run_context
 import run_log
 import streaming_jit
+from database.client_events import announces_ready, announces_version_change, preview_in_flight
 from database.episodes import EPISODE_FRESH_START
 from reprocess_modes import REPROCESS_MODE_NEEDS_TRANSCRIPT
 
@@ -60,8 +61,7 @@ def _previous_cut_version(slug, episode_id, prior):
         return prior.get('processed_version') or 0
     if prior.get('processed_file'):
         return None
-    run = db.get_stream_run(slug, episode_id)
-    if run and not run.get('retired') and run.get('state') not in ('error', 'cancelled'):
+    if preview_in_flight(db.get_stream_run(slug, episode_id)):
         return prior.get('processed_version') or 0
     return None
 
@@ -76,9 +76,9 @@ def _record_publication_events(slug, episode_id, prior, approval, version, reque
                 db.record_client_event('awaiting_approval', slug=slug, podcast_id=podcast_id, episode_id=episode_id,
                                        previous_version=previous, current_version=version, conn=conn)
             else:
-                if previous is None or not prior.get('processed_file'):
+                if announces_ready(previous, bool(prior.get('processed_file'))):
                     db.record_episode_ready(slug, episode_id, requesters, podcast_id=podcast_id, conn=conn)
-                if previous is not None and previous != version:
+                if announces_version_change(previous, version):
                     db.record_client_event('version_changed', slug=slug, podcast_id=podcast_id, episode_id=episode_id,
                                            previous_version=previous, current_version=version, conn=conn)
             db.listening_version_changed(slug, episode_id, version, conn=conn)
