@@ -14,8 +14,9 @@ SERVER_DEVICE = 'server'
 MS_PER_DAY = 86_400_000
 CHUNK = 400  # pairs per IN list, two variables each
 # Every table of one profile's listening data; items and statistics go first so their totals triggers run.
-LISTENING_TABLES = ('listening_items', 'listening_statistics', 'listening_totals', 'listening_progress',
-                    'listening_up_next', 'listening_up_next_state')
+LISTENING_TABLES = ('listening_items', 'listening_statistics', 'listening_session_parts', 'listening_sessions',
+                    'listening_rollups', 'listening_rolled_ids', 'listening_wraps', 'listening_totals',
+                    'listening_progress', 'listening_up_next', 'listening_up_next_state')
 
 STAT_COLUMNS = (('listened', 'listened'), ('savedBySpeed', 'saved_by_speed'),
                 ('savedByTrimming', 'saved_by_trimming'), ('skipped', 'skipped'),

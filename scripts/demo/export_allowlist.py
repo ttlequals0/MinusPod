@@ -38,7 +38,8 @@ _EMPTIED = (
     'gpodder_pushed', 'abs_podcasts', 'abs_pushed', 'abs_pending_trims', 'pattern_cut_log', 'community_activity',
     'community_sponsors', 'listening_progress', 'listening_up_next',
     'listening_up_next_state', 'listening_statistics', 'listening_items',
-    'listening_totals', 'stream_listeners', 'stream_runs',
+    'listening_totals', 'listening_sessions', 'listening_session_parts', 'listening_rollups',
+    'listening_rolled_ids', 'listening_wraps', 'stream_listeners', 'stream_runs',
 )
 
 # Dropped before export; startup recreates them.

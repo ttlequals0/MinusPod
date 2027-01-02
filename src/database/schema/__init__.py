@@ -252,28 +252,34 @@ class SchemaMixin(DeferredUpgradeMixin):
             conn.execute(statement)
         if (self._table_exists(conn, 'listening_totals')
                 and self._table_exists(conn, 'listening_items')
-                and self._table_exists(conn, 'listening_statistics')):
+                and self._table_exists(conn, 'listening_statistics')
+                and self._table_exists(conn, 'listening_sessions')):
             listening_installed = {row['name'] for row in conn.execute(
                 "SELECT name FROM sqlite_master WHERE type = 'trigger' "
-                "AND tbl_name IN ('listening_items', 'listening_statistics')")}
+                "AND tbl_name IN ('listening_items', 'listening_statistics', 'listening_sessions')")}
             missing_listening = [ddl for name, ddl in LISTENING_TOTALS_TRIGGERS.items()
                                  if name not in listening_installed]
             for statement in missing_listening:
                 conn.execute(statement)
             unseeded = conn.execute(
-                "SELECT 1 FROM (SELECT profile_id FROM listening_items UNION SELECT profile_id FROM listening_statistics) u "
+                "SELECT 1 FROM (SELECT profile_id FROM listening_items UNION SELECT profile_id FROM listening_statistics "
+                "UNION SELECT profile_id FROM listening_sessions) u "
                 "WHERE NOT EXISTS (SELECT 1 FROM listening_totals t WHERE t.profile_id = u.profile_id) LIMIT 1"
             ).fetchone() is not None
             if missing_listening or unseeded:
                 conn.execute(
-                    "INSERT OR REPLACE INTO listening_totals (profile_id, live_items, live_bytes, total_items, stats_rows) "
-                    "SELECT p.id, "
+                    "INSERT OR REPLACE INTO listening_totals (profile_id, live_items, live_bytes, total_items, stats_rows, "
+                    "session_rows, counters_closed, stats_version) SELECT p.id, "
                     "(SELECT COUNT(value) FROM listening_items WHERE profile_id = p.id), "
                     "(SELECT COALESCE(SUM(length(CAST(value AS BLOB))), 0) FROM listening_items WHERE profile_id = p.id), "
                     "(SELECT COUNT(*) FROM listening_items WHERE profile_id = p.id), "
-                    "(SELECT COUNT(*) FROM listening_statistics WHERE profile_id = p.id) FROM profiles p "
+                    "(SELECT COUNT(*) FROM listening_statistics WHERE profile_id = p.id), "
+                    "(SELECT COUNT(*) FROM listening_sessions WHERE profile_id = p.id), "
+                    "COALESCE((SELECT counters_closed FROM listening_totals WHERE profile_id = p.id), 0), "
+                    "COALESCE((SELECT stats_version FROM listening_totals WHERE profile_id = p.id), 0) FROM profiles p "
                     "WHERE EXISTS (SELECT 1 FROM listening_items WHERE profile_id = p.id) "
                     "OR EXISTS (SELECT 1 FROM listening_statistics WHERE profile_id = p.id) "
+                    "OR EXISTS (SELECT 1 FROM listening_sessions WHERE profile_id = p.id) "
                     "OR EXISTS (SELECT 1 FROM listening_totals WHERE profile_id = p.id)")
         for statement in PATTERN_CATALOG_VERSION_SQL + AD_SCOPE_VERSION_SQL:
             conn.execute(statement)
@@ -343,6 +349,11 @@ class SchemaMixin(DeferredUpgradeMixin):
         'listening_statistics',
         'listening_items',
         'listening_totals',
+        'listening_sessions',
+        'listening_session_parts',
+        'listening_rollups',
+        'listening_rolled_ids',
+        'listening_wraps',
         'stream_listeners',
         'stream_runs',
     )
@@ -3125,6 +3136,9 @@ class SchemaMixin(DeferredUpgradeMixin):
 
         self._run_listening_per_profile(conn)
         self._run_first_profile_follows(conn)
+        totals_cols = self._get_table_columns(conn, 'listening_totals')
+        for name in ('session_rows', 'counters_closed', 'stats_version'):
+            self._add_column_if_missing(conn, 'listening_totals', name, 'INTEGER NOT NULL DEFAULT 0', totals_cols)
         progress_cols = self._get_table_columns(conn, 'listening_progress')
         for name in ('original_position_seconds', 'chapter_original_start'):
             self._add_column_if_missing(conn, 'listening_progress', name, 'REAL', progress_cols)

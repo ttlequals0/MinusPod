@@ -246,7 +246,7 @@ def test_the_indexes_and_triggers_are_the_per_profile_ones(tmp_path):
     assert 'profile_id, seq' in sql['idx_listening_statistics_seq']
     assert 'profile_id, seq' in sql['idx_listening_items_seq']
     assert 'podcast_id, episode_id' in sql['idx_listening_up_next_episode']
-    assert len([n for n in sql if n.startswith('listening_totals_')]) == 5
+    assert len([n for n in sql if n.startswith('listening_totals_')]) == 7
     assert all('profile_id' in sql[n] for n in sql if n.startswith('listening_totals_'))
     assert not [n for n in sql if n.endswith('_new')]
 
