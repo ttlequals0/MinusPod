@@ -24,6 +24,7 @@ MAX_EPISODES = 50
 EPISODE_ID = re.compile(r'[0-9a-f]{12}')
 # Playback states of an episode with a run ahead of it.
 IN_PROGRESS_STATES = ('queued', 'processing', 'waiting')
+RETRY_STATUSES = (EpisodeStatus.FAILED, EpisodeStatus.STREAMED)
 
 
 class _Refused(Exception):
@@ -103,8 +104,10 @@ def _queue(db, picked: list[tuple[dict, dict]]) -> None:
     for podcast, episode in picked:
         by_podcast.setdefault(podcast['id'], (podcast, []))[1].append(episode)
     for podcast, episodes in by_podcast.values():
-        db.batch_set_episodes_pending(
-            podcast['slug'], [e['episode_id'] for e in episodes], reprocess_requested_at=now)
+        # A retry keeps its count, so repeated requests cannot lift the retry cap.
+        for retry in (False, True):
+            ids = [e['episode_id'] for e in episodes if (e['status'] in RETRY_STATUSES) == retry]
+            db.batch_set_episodes_pending(podcast['slug'], ids, reprocess_requested_at=now, keep_retry_state=retry)
         enqueue_pending_episodes(db, podcast, episodes)
 
 

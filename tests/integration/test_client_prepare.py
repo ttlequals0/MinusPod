@@ -512,3 +512,21 @@ def test_prepare_does_not_queue_an_episode_the_audio_route_would_refuse(client, 
     assert response.status_code == 202
     assert status_of(db, IDS[0]) == status and ledger(db) == []
     assert db.get_episode(SLUG, IDS[0])['retry_count'] == retries
+
+
+@pytest.mark.parametrize('status', ['failed', 'streamed'])
+def test_prepare_queues_a_retry_after_its_cooldown_and_keeps_the_retry_count(client, db, device, status):
+    _mark(db, IDS[0], status, 3, age_seconds=3600, rate_limited_since='2026-01-01T00:00:00Z')
+    first = prepare(client, device(), {'episodes': keys(db, IDS[0])})
+    assert first.status_code == 202 and status_of(db, IDS[0]) == 'pending' and len(ledger(db, counted=1)) == 1
+    stored = db.get_episode(SLUG, IDS[0])
+    assert stored['retry_count'] == 3 and stored['rate_limited_since'] == '2026-01-01T00:00:00Z'
+    for _ in range(3):
+        prepare(client, device(), {'episodes': keys(db, IDS[0])})
+    assert db.get_episode(SLUG, IDS[0])['retry_count'] == 3 and len(ledger(db, counted=1)) == 1
+
+
+def test_a_discovered_episode_still_starts_fresh(client, db, device):
+    _mark(db, IDS[0], 'discovered', 0, rate_limited_since='2026-01-01T00:00:00Z')
+    prepare(client, device(), {'episodes': keys(db, IDS[0])})
+    assert db.get_episode(SLUG, IDS[0])['rate_limited_since'] is None

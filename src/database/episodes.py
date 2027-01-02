@@ -101,6 +101,8 @@ _REQUEUE_PENDING_SET_SQL = (
     "reprocess_mode = ?, reprocess_requested_at = ?, reprocess_source = NULL, "
     "updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
 )
+# The retry of a failed episode: the same requeue, keeping the retry count and the rate-limit stamp.
+_RETRY_PENDING_SET_SQL = _REQUEUE_PENDING_SET_SQL.replace(f"{EPISODE_FRESH_START_SET_SQL}, ", "")
 
 # A regen stamp older than this belongs to a worker that died mid-run.
 CHAPTERS_REGEN_STALE_SECONDS = 900
@@ -2117,8 +2119,12 @@ class EpisodeMixin:
     def batch_set_episodes_pending(self, slug: str, episode_ids: list[str],
                                     reprocess_mode: str = None,
                                     reprocess_requested_at: str = None,
-                                    extra_columns: dict | None = None) -> int:
-        """Set multiple episodes pending in one query; ``extra_columns`` are written alongside."""
+                                    extra_columns: dict | None = None,
+                                    keep_retry_state: bool = False) -> int:
+        """Set multiple episodes pending in one query; ``extra_columns`` are written alongside.
+
+        ``keep_retry_state`` leaves the retry count and the rate-limit stamp, for the retry of a failed episode.
+        """
         if not episode_ids:
             return 0
         conn = self.get_connection()
@@ -2131,7 +2137,7 @@ class EpisodeMixin:
         params = [reprocess_mode, reprocess_requested_at, *extra.values(),
                   podcast['id']] + list(episode_ids)
         cursor = conn.execute(
-            f"""UPDATE episodes SET {_REQUEUE_PENDING_SET_SQL}{extra_sql}
+            f"""UPDATE episodes SET {_RETRY_PENDING_SET_SQL if keep_retry_state else _REQUEUE_PENDING_SET_SQL}{extra_sql}
             WHERE podcast_id = ? AND episode_id IN ({placeholders})""",  # noqa: S608
             params
         )
