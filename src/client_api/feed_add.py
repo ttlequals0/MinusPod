@@ -16,7 +16,6 @@ from config import PROCESSING_MODE_COLUMN_UPDATES, PROCESSING_MODE_STANDARD, is_
 from database.client_settings import client_bool_setting
 from database.follows import ROUTE_DIRECT, ROUTE_MINUSPOD
 from database.podcasts import BUILTIN_FEED_SLUGS
-from main_app.feeds import invalidate_feed_cache, refresh_single_feed
 from rss_parser import RSSParser
 from utils.http import log_ssrf_failure, safe_url_for_log
 from utils.publisher_data import MAX_URL_LENGTH
@@ -193,6 +192,8 @@ def create_feed(db, fetched: FetchedFeed, requested: str | None) -> tuple[dict, 
             continue
     else:
         raise FeedAddError(INTERNAL)
+    # Inline: main_app imports the client blueprint, whose modules import this one.
+    from main_app.feeds import invalidate_feed_cache
     invalidate_feed_cache()
     start_refresh(slug)
     webhook_service.fire_feed_library_event(
@@ -203,6 +204,7 @@ def create_feed(db, fetched: FetchedFeed, requested: str | None) -> tuple[dict, 
 
 def start_refresh(slug: str) -> None:
     """Load the new feed's episodes in the background, so the request that added it returns at once."""
+    from main_app.feeds import refresh_single_feed
     threading.Thread(target=run_context.run_in_worker_thread(refresh_single_feed), args=(slug,), daemon=True).start()
 
 
