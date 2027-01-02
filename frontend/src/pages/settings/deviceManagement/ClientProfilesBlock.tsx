@@ -6,7 +6,7 @@ import { DemoDisabled } from '../../../components/DemoDisabled';
 import { ConfirmModal, Modal, dialogFooterBtn } from '../../../components/Modal';
 import { btnBase, btnOutline, btnPrimary } from '../../../components/buttonStyles';
 import { focusRing, inputBase, invalidFieldBase, labelBase } from '../../../components/fieldStyles';
-import { cardTitle, subHeading } from '../../../components/pageStyles';
+import { cardTitle } from '../../../components/pageStyles';
 import { badgeBase, tint } from '../../../components/badgeStyles';
 import { tableBody, tableCard } from '../../../components/tableStyles';
 import { getApiErrorCode, getErrorMessage } from '../../../api/client';
@@ -336,7 +336,6 @@ function ClientProfilesBlock({ enabled = true }: { enabled?: boolean }) {
   const requestLimit = settings?.limits.requestsPerDay;
   return (
     <div>
-      <h3 className={`${subHeading} mb-1`}>Profiles</h3>
       <p className="text-sm text-muted-foreground mb-4">Each profile is one listener. A device pairs to a profile with a code.</p>
       {isError ? (
         <p role="alert" className="text-sm text-destructive">Could not load profiles.</p>

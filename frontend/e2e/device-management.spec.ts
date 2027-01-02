@@ -39,10 +39,12 @@ const mockApi = (page: Page, clientSettings: unknown = CLIENT_SETTINGS, profiles
   if (p === '/settings/client') return { body: clientSettings };
 }, profiles);
 
+const SECTION_KEYS = ['device-profiles', 'device-server', 'device-limits', 'device-episodes-in-use'];
+
 async function openSection(page: Page) {
-  await page.addInitScript(() => localStorage.setItem('settings-section-device-management', 'true'));
+  await page.addInitScript((keys) => keys.forEach((k) => localStorage.setItem(`settings-section-${k}`, 'true')), SECTION_KEYS);
   await page.goto('settings#device-management');
-  const section = page.locator('[data-search-key="settings-section-device-management"]');
+  const section = page.locator('[data-settings-category="device"]');
   await expect(section.getByText('Alex', { exact: true })).toBeVisible({ timeout: 15_000 });
   await expect(section.getByLabel('Server name')).toHaveValue('MinusPod');
   await page.waitForTimeout(400);
@@ -71,6 +73,8 @@ async function runSection(page: Page, suffix = '', clientSettings: unknown = CLI
   await shoot(page, `section-server-${width}${suffix}`);
   await scrollTo(page, section.getByRole('heading', { name: 'Limits' }), 70);
   await shoot(page, `section-limits-${width}${suffix}`);
+  await scrollTo(page, section.getByRole('heading', { name: 'Episodes in use' }), 70);
+  await shoot(page, `section-episodes-in-use-${width}${suffix}`);
   return { section, alex, width };
 }
 
@@ -238,3 +242,28 @@ test('dark mode at 390', async ({ page }, info) => {
   await page.addInitScript(() => localStorage.setItem('theme', 'dark'));
   await runDialog(page, '-dark');
 });
+
+test('category nav: six categories, Device management selected, no sideways scroll, touch floor', async ({ page }) => {
+  await mockApi(page);
+  await page.goto('settings#device-management');
+  const width = page.viewportSize()!.width;
+  const nav = page.getByRole('navigation', { name: 'Settings categories' }).filter({ visible: true });
+  await expect(nav.getByRole('button')).toHaveCount(6);
+  await expect(nav.getByRole('button', { name: /^Device management/ })).toHaveAttribute('aria-current', 'true');
+  await expect(page.locator('[data-settings-category="device"]').getByRole('heading', { name: 'Profiles' })).toBeVisible();
+  await expect(page.locator('#device-profiles [aria-expanded="true"]')).toHaveCount(1);
+  expect(await noOverflow(page)).toBe(true);
+  await expectTargets(page, nav);
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  await shoot(page, `category-nav-${width}`);
+});
+
+for (const anchor of SECTION_KEYS) {
+  test(`anchor #${anchor} opens the Device management category and its section`, async ({ page }) => {
+    await mockApi(page);
+    await page.goto(`settings#${anchor}`);
+    const card = page.locator(`#${anchor}`);
+    await expect(card).toBeVisible();
+    await expect(card.locator('[aria-expanded="true"]').first()).toBeVisible();
+  });
+}

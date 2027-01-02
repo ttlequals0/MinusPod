@@ -5,7 +5,6 @@ import { DemoDisabled } from '../../../components/DemoDisabled';
 import ToggleSwitch from '../../../components/ToggleSwitch';
 import { btnBase, btnPrimary } from '../../../components/buttonStyles';
 import { invalidFieldBase, labelBase, underToggle } from '../../../components/fieldStyles';
-import { subHeading } from '../../../components/pageStyles';
 import { useUnsavedChanges } from '../../../hooks/useUnsavedChanges';
 import { getErrorMessage } from '../../../api/client';
 import {
@@ -22,7 +21,6 @@ function ClientRetentionBlock({ enabled = true }: { enabled?: boolean }) {
   const { data: settings, isError } = useQuery({ queryKey: CLIENT_SETTINGS_QUERY_KEY, queryFn: getClientSettings, enabled });
   return (
     <div className="space-y-4">
-      <h3 className={subHeading}>Episodes in use</h3>
       {isError ? (
         <p role="alert" className="text-sm text-destructive">Could not load server settings.</p>
       ) : settings && <RetentionForm settings={settings} />}

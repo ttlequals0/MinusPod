@@ -4,7 +4,6 @@ import DraftNumberInput, { parseOptionalNumber } from '../../../components/Draft
 import { DemoDisabled } from '../../../components/DemoDisabled';
 import { btnBase, btnPrimary } from '../../../components/buttonStyles';
 import { invalidFieldBase, labelBase } from '../../../components/fieldStyles';
-import { subHeading } from '../../../components/pageStyles';
 import { useUnsavedChanges } from '../../../hooks/useUnsavedChanges';
 import { getErrorMessage } from '../../../api/client';
 import {
@@ -42,10 +41,7 @@ function ClientLimitsBlock({ enabled = true }: { enabled?: boolean }) {
   const { data: settings, isError } = useQuery({ queryKey: CLIENT_SETTINGS_QUERY_KEY, queryFn: getClientSettings, enabled });
   return (
     <div className="space-y-4">
-      <div>
-        <h3 className={`${subHeading} mb-1`}>Limits</h3>
-        <p className="text-sm text-muted-foreground">Lowering a limit does not remove existing profiles or devices.</p>
-      </div>
+      <p className="text-sm text-muted-foreground">Lowering a limit does not remove existing profiles or devices.</p>
       {isError ? (
         <p role="alert" className="text-sm text-destructive">Could not load server settings.</p>
       ) : settings && <LimitsForm settings={settings} />}

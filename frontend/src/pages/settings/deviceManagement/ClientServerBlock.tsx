@@ -4,7 +4,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { DemoDisabled } from '../../../components/DemoDisabled';
 import { btnBase, btnGhost, btnOutline, btnPrimary, touchTarget } from '../../../components/buttonStyles';
 import { focusRing, inputBase, invalidFieldBase, labelBase } from '../../../components/fieldStyles';
-import { subHeading } from '../../../components/pageStyles';
 import { tableBody, tableCard } from '../../../components/tableStyles';
 import { useUnsavedChanges } from '../../../hooks/useUnsavedChanges';
 import { getErrorMessage } from '../../../api/client';
@@ -20,7 +19,6 @@ function ClientServerBlock({ enabled = true }: { enabled?: boolean }) {
   const { data: settings, isError } = useQuery({ queryKey: CLIENT_SETTINGS_QUERY_KEY, queryFn: getClientSettings, enabled });
   return (
     <div className="space-y-4">
-      <h3 className={subHeading}>Server</h3>
       {isError ? (
         <p role="alert" className="text-sm text-destructive">Could not load server settings.</p>
       ) : settings && <ServerForm settings={settings} />}

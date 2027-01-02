@@ -1,30 +1,55 @@
+import type { ReactNode } from 'react';
 import CollapsibleSection, { useCollapsibleOpen, useSectionVisible } from '../../components/CollapsibleSection';
 import ClientLimitsBlock from './deviceManagement/ClientLimitsBlock';
 import ClientProfilesBlock from './deviceManagement/ClientProfilesBlock';
 import ClientRetentionBlock from './deviceManagement/ClientRetentionBlock';
 import ClientServerBlock from './deviceManagement/ClientServerBlock';
 
-const STORAGE_KEY = 'settings-section-device-management';
+// Each section fetches only while it is open or matches a search.
+function DeviceSection({ title, subtitle, anchorId, render }: {
+  title: string;
+  subtitle: string;
+  anchorId: string;
+  render: (enabled: boolean) => ReactNode;
+}) {
+  const storageKey = `settings-section-${anchorId}`;
+  const [open, setOpen] = useCollapsibleOpen(storageKey);
+  const enabled = useSectionVisible(storageKey, open);
+  return (
+    <CollapsibleSection title={title} subtitle={subtitle} anchorId={anchorId} storageKey={storageKey} onToggle={setOpen}>
+      {render(enabled)}
+    </CollapsibleSection>
+  );
+}
 
 function DeviceManagementSection() {
-  // Fetch only while the card is on screen; the card is collapsed by default.
-  const [open, setOpen] = useCollapsibleOpen(STORAGE_KEY);
-  const enabled = useSectionVisible(STORAGE_KEY, open);
   return (
-    <CollapsibleSection
-      title="Device Management"
-      anchorId="device-management"
-      storageKey={STORAGE_KEY}
-      onToggle={setOpen}
-      subtitle="Profiles, devices, and the addresses apps use to reach this server."
-    >
-      <div className="space-y-6 divide-y divide-border [&>*:not(:first-child)]:pt-6 [&>*:not(:last-child)]:pb-6">
-        <ClientProfilesBlock enabled={enabled} />
-        <ClientServerBlock enabled={enabled} />
-        <ClientLimitsBlock enabled={enabled} />
-        <ClientRetentionBlock enabled={enabled} />
-      </div>
-    </CollapsibleSection>
+    <>
+      <DeviceSection
+        title="Profiles"
+        anchorId="device-profiles"
+        subtitle="Listeners, their devices, and how many requests each has used."
+        render={(enabled) => <ClientProfilesBlock enabled={enabled} />}
+      />
+      <DeviceSection
+        title="Server"
+        anchorId="device-server"
+        subtitle="The name and addresses apps use to reach this server."
+        render={(enabled) => <ClientServerBlock enabled={enabled} />}
+      />
+      <DeviceSection
+        title="Limits"
+        anchorId="device-limits"
+        subtitle="Caps on profiles, devices, stored data, and requests."
+        render={(enabled) => <ClientLimitsBlock enabled={enabled} />}
+      />
+      <DeviceSection
+        title="Episodes in use"
+        anchorId="device-episodes-in-use"
+        subtitle="Episodes that listeners still need, kept out of cleanup."
+        render={(enabled) => <ClientRetentionBlock enabled={enabled} />}
+      />
+    </>
   );
 }
 

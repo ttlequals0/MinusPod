@@ -774,7 +774,7 @@ Limits per profile:
 
 - A profile holds at most 50,000 live items. That limit is fixed.
 - The other limits are 64 MiB of item values, 200,000 item rows counting tombstones, and 1,000,000 statistics days by default. They are the `itemBytesPerProfile`, `itemsPerProfile`, and `statisticsRowsPerProfile` fields of `limits` in `GET/PUT /api/v1/settings/client`.
-- Settings > Device Management shows ten limit fields. Four cover devices and pairing: Profiles per server, Devices per profile, Pairing code lifetime (minutes), and Incorrect PINs before a code is void. Four cover listening data: Sync items per profile, Stored item size per profile (bytes), Statistics rows per profile, and Change history retention (days). Two cover requests: Requests per profile per day and Latest episodes per request.
+- Settings > Device management > Limits shows ten limit fields. Four cover devices and pairing: Profiles per server, Devices per profile, Pairing code lifetime (minutes), and Incorrect PINs before a code is void. Four cover listening data: Sync items per profile, Stored item size per profile (bytes), Statistics rows per profile, and Change history retention (days). Two cover requests: Requests per profile per day and Latest episodes per request.
 - A request that would exceed a limit returns 413, and its error names the store that is full. Nothing in it is applied. Updates, deletions of stored keys, and smaller values still succeed.
 - A tombstone is retained so that an older write of the same key still loses.
 

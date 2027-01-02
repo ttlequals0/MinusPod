@@ -301,7 +301,7 @@ The media address is a second base URL for episode file links. Set it under Sett
 
 A paired app can ask the server to process episodes. Each profile has a daily request limit, which is the cost control per profile alongside the provider spend cap.
 
-- The limit is one number for the server, 50 by default, in Settings > Device Management > Requests per profile per day. It counts each episode that a request would start, across all devices of the profile.
+- The limit is one number for the server, 50 by default, in Settings > Device management > Limits > Requests per profile per day. It counts each episode that a request would start, across all devices of the profile.
 - A request over the limit is refused as a whole with 429 and the time of the reset. The count resets at midnight in the server's time zone.
 - An audio request with a device feed key that would start processing counts in the same way. Global and subscriber keys are not counted.
 - An administrator can reset one profile's count from the profile list. The provider spend cap remains the limit on spend.

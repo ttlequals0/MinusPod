@@ -119,7 +119,7 @@ function SettingsGroupHeader({ title }: { title: string }) {
   );
 }
 
-export type SettingsCategoryId = 'general' | 'ai' | 'detection' | 'output' | 'data';
+export type SettingsCategoryId = 'general' | 'ai' | 'detection' | 'output' | 'data' | 'device';
 
 const SETTINGS_CATEGORIES: ReadonlyArray<{ id: SettingsCategoryId; label: string }> = [
   { id: 'general', label: 'General' },
@@ -127,7 +127,11 @@ const SETTINGS_CATEGORIES: ReadonlyArray<{ id: SettingsCategoryId; label: string
   { id: 'detection', label: 'Detection' },
   { id: 'output', label: 'Output' },
   { id: 'data', label: 'Data and security' },
+  { id: 'device', label: 'Device management' },
 ];
+
+// Anchors that moved: the old link opens the new section.
+const LEGACY_ANCHORS: Record<string, string> = { 'device-management': 'device-profiles' };
 
 // Category panel that holds the element with this id, read from the rendered DOM.
 function categoryOfAnchor(id: string): SettingsCategoryId | null {
@@ -138,7 +142,7 @@ function categoryOfAnchor(id: string): SettingsCategoryId | null {
 
 // Section cards rendered per category panel (hidden panels and search-hidden cards included).
 function countSectionsByCategory(root: ParentNode): Record<SettingsCategoryId, number> {
-  const counts = { general: 0, ai: 0, detection: 0, output: 0, data: 0 };
+  const counts = { general: 0, ai: 0, detection: 0, output: 0, data: 0, device: 0 };
   root.querySelectorAll<HTMLElement>('[data-settings-category]').forEach((panel) => {
     const id = panel.dataset.settingsCategory as SettingsCategoryId;
     counts[id] = Array.from(panel.querySelectorAll('[data-search-key]'))
@@ -883,7 +887,7 @@ function Settings() {
 
   // /settings#<anchorId>: the CollapsibleSection with that anchorId opens, scrolls and takes focus.
   const sectionTarget = location.hash.length > 1
-    ? { id: decodeURIComponent(location.hash.slice(1)), seq: location.key }
+    ? { id: LEGACY_ANCHORS[decodeURIComponent(location.hash.slice(1))] ?? decodeURIComponent(location.hash.slice(1)), seq: location.key }
     : null;
   const [activeCategory, setActiveCategory] = useState<SettingsCategoryId>('general');
   const targetKey = sectionTarget ? `${sectionTarget.id}:${sectionTarget.seq ?? ''}` : null;
@@ -2268,6 +2272,9 @@ function Settings() {
         plaintextSecretsCount={status?.security?.plaintextSecretsCount ?? 0}
       />
 
+      </SettingsCategoryPanel>
+
+      <SettingsCategoryPanel category="device" activeCategory={activeCategory}>
       <DeviceManagementSection />
       </SettingsCategoryPanel>
         </div>
