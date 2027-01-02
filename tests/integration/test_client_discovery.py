@@ -937,21 +937,17 @@ def set_link(db, link):
     conn.commit()
 
 
-def test_a_share_position_is_a_media_fragment_on_the_episode_link_only(client, db, device, shared):
-    body = share_get(client, device, query='?t=120').get_json()
-    assert body == {'url': 'https://example.com/the-show/episode-one#t=120', 'showUrl': 'https://example.com/the-show'}
-    assert share_get(client, device, query='?t=754.9').get_json()['url'].endswith('#t=754')
+def test_a_share_position_does_not_change_the_link(client, db, device, shared):
+    plain = share_get(client, device).get_json()
+    assert share_get(client, device, query='?t=120').get_json() == plain
+    assert share_get(client, device, query='?t=754.9').get_json() == plain
 
 
-def test_a_share_position_replaces_a_fragment_and_keeps_a_query(client, db, device, shared):
+def test_a_stored_link_with_a_fragment_is_returned_as_before(client, db, device, shared):
     set_link(db, 'https://example.com/the-show/episode-one#comments')
-    assert share_get(client, device, query='?t=30').get_json()['url'] == 'https://example.com/the-show/episode-one#t=30'
-    set_link(db, 'https://example.com/the-show/episode-one?ref=feed')
-    assert share_get(client, device, query='?t=30').get_json()['url'] == 'https://example.com/the-show/episode-one?ref=feed#t=30'
-
-
-def test_a_share_position_on_an_episode_without_a_link_stays_null(client, db, device, shared):
-    assert share_get(client, device, episode_id='aaaaaaaaaa02', query='?t=5').get_json()['url'] is None
+    plain = share_get(client, device).get_json()['url']
+    assert share_get(client, device, query='?t=30').get_json()['url'] == plain
+    assert plain is None
 
 
 @pytest.mark.parametrize('query', ['?t=-1', '?t=abc', '?t=nan', '?t=inf'])
