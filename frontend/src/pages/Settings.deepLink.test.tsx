@@ -339,6 +339,16 @@ describe('Settings Device management category', () => {
     expect(mockListProfiles).not.toHaveBeenCalled();
   });
 
+  it('open sections that read the same endpoint share one request', async () => {
+    for (const k of ['profiles', 'server', 'limits', 'episodes-in-use']) localStorage.setItem(`settings-section-device-${k}`, 'true');
+    renderSettings();
+    await waitFor(() => expect(mockClientSettings).toHaveBeenCalled());
+    await waitFor(() => expect(mockListProfiles).toHaveBeenCalled());
+    await screen.findByText('Each profile is one listener. A device pairs to a profile with a code.');
+    expect(mockClientSettings).toHaveBeenCalledTimes(1);
+    expect(mockListProfiles).toHaveBeenCalledTimes(1);
+  });
+
   it('opens only the targeted section and fetches for it', async () => {
     nav.hash = '#device-limits';
     renderSettings();

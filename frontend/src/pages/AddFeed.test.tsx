@@ -744,4 +744,15 @@ describe('AddFeed: Direct processing mode', () => {
     await userEvent.click(screen.getByText('Advanced options'));
     expect(modeOptions()).not.toContain('direct');
   });
+
+  it('falls back to standard when the address becomes a YouTube one', async () => {
+    renderAddFeed(enabled);
+    const input = await screen.findByLabelText(INPUT);
+    await userEvent.type(input, 'https://example.com/feed.xml');
+    await userEvent.click(screen.getByText('Advanced options'));
+    await userEvent.selectOptions(screen.getByLabelText('Processing mode'), 'direct');
+    await userEvent.clear(input);
+    await userEvent.type(input, 'https://www.youtube.com/playlist?list=PLabc123');
+    expect((screen.getByLabelText('Processing mode') as HTMLSelectElement).value).toBe('standard');
+  });
 });

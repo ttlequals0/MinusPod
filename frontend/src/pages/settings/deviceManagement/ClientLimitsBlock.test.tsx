@@ -43,7 +43,7 @@ describe('ClientLimitsBlock', () => {
     expect((screen.getByLabelText('Latest episodes per request') as HTMLInputElement).value).toBe('10');
     expect((screen.getByLabelText('New feeds per profile per day') as HTMLInputElement).value).toBe('50');
     expect(screen.getAllByRole('spinbutton')).toHaveLength(11);
-    expect(screen.getByText(/a profile's first library match is exempt/)).toBeTruthy();
+    expect(screen.getByText(/lifetime allowance of 500 new shows that a library match can add outside this limit/)).toBeTruthy();
     expect(screen.getByText(/resets at midnight in the server's time zone/)).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Save limits' }) as HTMLButtonElement).disabled).toBe(true);
   });

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { CREATE_PROCESSING_MODES, directModeAllowed, PROCESSING_MODE_HINTS, PROCESSING_MODE_ORDER, processingModeHint } from './processingMode';
+import { CREATE_PROCESSING_MODES, DIRECT_ACTION_TOOLTIP, feedCapabilities, PROCESSING_MODE_HINTS, PROCESSING_MODE_ORDER, processingModeHint } from './processingMode';
 
 describe('processingModeHint', () => {
   it('leaves every hint alone when a provider is set', () => {
@@ -29,10 +29,23 @@ describe('direct mode', () => {
     expect(CREATE_PROCESSING_MODES).toContain('direct');
   });
 
-  it('is allowed only for subscribed feeds', () => {
-    expect(directModeAllowed(undefined)).toBe(true);
-    expect(directModeAllowed('subscribed')).toBe(true);
-    for (const kind of ['local', 'recents', 'youtube']) expect(directModeAllowed(kind)).toBe(false);
+  it('can be picked only when the server says the feed allows it', () => {
+    expect(feedCapabilities({ directModeAllowed: true }).canPickDirect).toBe(true);
+    expect(feedCapabilities({ directModeAllowed: false }).canPickDirect).toBe(false);
+    expect(feedCapabilities({}).canPickDirect).toBe(false);
+    expect(feedCapabilities(undefined).canPickDirect).toBe(false);
+  });
+
+  it('blocks processing on a direct feed with a reason', () => {
+    expect(feedCapabilities({ processingMode: 'direct' })).toMatchObject({
+      canProcess: false, blockedReason: DIRECT_ACTION_TOOLTIP, isPassthrough: false,
+    });
+    expect(feedCapabilities({ processingMode: 'standard' })).toMatchObject({ canProcess: true, blockedReason: null });
+    expect(feedCapabilities(undefined).canProcess).toBe(true);
+  });
+
+  it('reports a pass-through feed', () => {
+    expect(feedCapabilities({ processingMode: 'passthrough' })).toMatchObject({ canProcess: true, isPassthrough: true });
   });
 
   it('explains that the server processes nothing and apps play the publisher audio', () => {

@@ -32,7 +32,7 @@ const LIMIT_FIELDS: { name: LimitName; label: string; help: string; min: number;
   {
     name: 'newFeedsPerDay',
     label: 'New feeds per profile per day',
-    help: "How many new shows one profile can add to the server each day. A show the server already has does not count, and a profile's first library match is exempt.",
+    help: "How many new shows one profile can add each day, not counting shows the server already has. Each profile has a lifetime allowance of 500 new shows that a library match can add outside this limit; after it is used, a match's new shows count against it.",
     min: 1,
     max: 500,
   },

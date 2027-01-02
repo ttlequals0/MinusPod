@@ -54,9 +54,18 @@ export const PROCESSING_MODE_ORDER: ProcessingMode[] = ['standard', 'keep_conten
 // cue_only needs cue templates, which a feed only has after creation.
 export const CREATE_PROCESSING_MODES = PROCESSING_MODE_ORDER.filter((m) => m !== 'cue_only');
 
-// Direct is only for subscribed feeds with an upstream RSS; the server answers 400 for other kinds.
-export function directModeAllowed(feedType?: string | null): boolean {
-  return !feedType || feedType === 'subscribed';
+// What the UI may offer for a feed. A direct feed is never processed, so the server
+// answers 409 to every processing action; directModeAllowed comes from the server.
+export function feedCapabilities(
+  feed?: { processingMode?: ProcessingMode; directModeAllowed?: boolean } | null,
+) {
+  const direct = feed?.processingMode === 'direct';
+  return {
+    canProcess: !direct,
+    canPickDirect: feed?.directModeAllowed === true,
+    blockedReason: direct ? DIRECT_ACTION_TOOLTIP : null,
+    isPassthrough: feed?.processingMode === 'passthrough',
+  };
 }
 
 export const DIRECT_FEED_NOTE = 'This feed is in direct mode, so its episodes are not processed.';

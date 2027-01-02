@@ -32,7 +32,7 @@ export function sharedStub(p: string, patternTotal = 1): unknown {
 // A subscribed feed as GET /feeds and GET /feeds/{slug} return it; placeholder data only.
 export const exampleFeed = (over: Record<string, unknown> = {}) => ({
   slug: 'example-podcast', title: 'Example Podcast', sourceUrl: 'https://example.com/rss',
-  feedUrl: 'https://example.com/feeds/example-podcast', feedType: 'subscribed', processingMode: 'standard',
+  feedUrl: 'https://example.com/feeds/example-podcast', feedType: 'subscribed', processingMode: 'standard', directModeAllowed: true,
   episodeCount: 3, processedCount: 1, followerCount: 0, lastRefreshed: '2026-12-01T00:00:00Z', createdAt: '2026-11-01T00:00:00Z',
   ...over,
 });

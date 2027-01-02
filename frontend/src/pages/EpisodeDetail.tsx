@@ -90,7 +90,7 @@ import { audioReviewNote } from '../utils/audioReview';
 import { URL_PREFIX } from '../urlPrefix';
 import { DemoDisabled } from '../components/DemoDisabled';
 import { IS_DEMO } from '../demo/flag';
-import { DIRECT_ACTION_TOOLTIP, DIRECT_FEED_NOTE } from './feeds/processingMode';
+import { DIRECT_FEED_NOTE, feedCapabilities } from './feeds/processingMode';
 
 function btnLabel(status: string, idle: string): string {
   if (status === 'saving') return 'Saving...';
@@ -654,12 +654,9 @@ function EpisodeDetail() {
   // Eligibility for every control that enqueues a reprocess/redetect/recut
   // run, derived from the server-authoritative jobState rather than ad-hoc
   // status checks.
-  // A direct feed is never processed, so every processing action is refused with a 409.
-  const feedIsDirect = feed?.processingMode === 'direct';
-  const reprocessBlocked = feedIsDirect || isActionBlocked(episode?.jobState, reprocessMutation.isPending);
-  const reprocessBlockedReason = feedIsDirect
-    ? DIRECT_ACTION_TOOLTIP
-    : reprocessBlocked ? blockedRunReason(episode?.jobState) : null;
+  const { canProcess, blockedReason, isPassthrough: feedIsPassthrough } = feedCapabilities(feed);
+  const reprocessBlocked = !canProcess || isActionBlocked(episode?.jobState, reprocessMutation.isPending);
+  const reprocessBlockedReason = blockedReason ?? (reprocessBlocked ? blockedRunReason(episode?.jobState) : null);
 
   // Guards a same-tick double activation (double-click, keyboard repeat) that
   // would fire two POSTs before the disabled prop re-renders. Above the early
@@ -1342,7 +1339,6 @@ function EpisodeDetail() {
     });
 
   // A pass-through feed's episode that an explicit reprocess processed can re-detect from its transcript.
-  const feedIsPassthrough = feed?.processingMode === 'passthrough';
   const processedDespitePassthrough = feedIsPassthrough && !episode.passthroughEnabled
     && !!episode.processedMode && episode.processedMode !== 'passthrough';
   const redetectOff = redetectOffTooltip(feed?.processingMode, processedDespitePassthrough);
@@ -1670,7 +1666,7 @@ function EpisodeDetail() {
                   />
                 </DemoDisabled>
               )}
-              {!feedIsDirect && <DemoDisabled>
+              {canProcess && <DemoDisabled>
                 <DropdownMenu
                   triggerLabel={reprocessTriggerLabel}
                   triggerClassName={`${btnBase} ${btnPrimary} shrink-0`}
@@ -1704,7 +1700,7 @@ function EpisodeDetail() {
                 />
               </DemoDisabled>}
             </div>
-            {feedIsDirect && <p className="text-sm text-muted-foreground">{DIRECT_FEED_NOTE}</p>}
+            {!canProcess && <p className="text-sm text-muted-foreground">{DIRECT_FEED_NOTE}</p>}
             {feedIsPassthrough && (
               <p className="text-sm text-muted-foreground">{PASSTHROUGH_OVERRIDE_NOTE}.</p>
             )}

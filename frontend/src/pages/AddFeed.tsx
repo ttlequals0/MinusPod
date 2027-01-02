@@ -314,6 +314,11 @@ const YOUTUBE_TOKEN = /^((PL|UU|UULF|UUSH|UULV)[A-Za-z0-9_-]{10,}|UC[A-Za-z0-9_-
 const hasProtocol = (v: string) => /^https?:\/\//i.test(v);
 
 // Mirrors youtube.urls.parse acceptance.
+// No feed exists yet here, so the server's per-feed answer is unavailable; it rejects direct for a YouTube feed.
+function newFeedAllowsDirect(text: string): boolean {
+  return !isYouTubeInput(text);
+}
+
 function isYouTubeInput(text: string): boolean {
   const value = text.trim();
   if (hasProtocol(value) || YOUTUBE_HOSTS.some((host) => value.toLowerCase().startsWith(`${host}/`))) {
@@ -523,7 +528,7 @@ function AddFeed() {
   const [autoProcessOverride, setAutoProcessOverride] = useState<boolean | null>(null);
   const [maxEpisodes, setMaxEpisodes] = useState<string>('');
   const [onlyExposeProcessedEpisodes, setOnlyExposeProcessedEpisodes] = useState<boolean | null>(null);
-  const [selectedMode, setProcessingMode] = useState<ProcessingMode>('standard');
+  const [processingMode, setProcessingMode] = useState<ProcessingMode>('standard');
 
   // Search state
   const [searchResults, setSearchResults] = useState<PodcastSearchResult[]>([]);
@@ -543,8 +548,6 @@ function AddFeed() {
   // URL validation (only when it looks like a URL)
   const isYouTube = isYouTubeInput(inputValue);
   const youtubeInDemo = IS_DEMO && isYouTube;
-  // The server rejects direct for a YouTube feed, so the choice falls back to standard there.
-  const processingMode: ProcessingMode = isYouTube && selectedMode === 'direct' ? 'standard' : selectedMode;
   const urlValidation = useMemo(() => {
     if (!isUrl) return { isValid: false, error: null, warning: null };
     const result = validateUrl(inputValue.trim());
@@ -686,6 +689,7 @@ function AddFeed() {
 
   const handleInputChange = (value: string) => {
     setInputValue(value);
+    if (!newFeedAllowsDirect(value) && processingMode === 'direct') setProcessingMode('standard');
     mutation.reset();
     previewAbortRef.current?.abort();
     setYoutubePreview(null);
@@ -933,7 +937,7 @@ function AddFeed() {
                 className={`${selectBase} w-full`}
                 aria-describedby={[processingMode === 'direct' && 'processingMode-direct-help', llmOff && 'processingMode-llm-disabled'].filter(Boolean).join(' ') || undefined}
               >
-                {CREATE_PROCESSING_MODES.filter((m) => m !== 'direct' || !isYouTube).map((m) => (
+                {CREATE_PROCESSING_MODES.filter((m) => m !== 'direct' || newFeedAllowsDirect(inputValue)).map((m) => (
                   <option key={m} value={m} disabled={m === 'keep_content' && llmOff}>{PROCESSING_MODE_LABELS[m]}</option>
                 ))}
               </select>

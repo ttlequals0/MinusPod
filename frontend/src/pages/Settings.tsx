@@ -130,9 +130,6 @@ const SETTINGS_CATEGORIES: ReadonlyArray<{ id: SettingsCategoryId; label: string
   { id: 'device', label: 'Device management' },
 ];
 
-// Anchors that moved: the old link opens the new section.
-const LEGACY_ANCHORS: Record<string, string> = { 'device-management': 'device-profiles' };
-
 // Category panel that holds the element with this id, read from the rendered DOM.
 function categoryOfAnchor(id: string): SettingsCategoryId | null {
   const panel = document.getElementById(id)?.closest<HTMLElement>('[data-settings-category]');
@@ -886,8 +883,10 @@ function Settings() {
   // starts expanded on first visit; afterwards the user's persisted collapsed/expanded preference is respected.
 
   // /settings#<anchorId>: the CollapsibleSection with that anchorId opens, scrolls and takes focus.
-  const sectionTarget = location.hash.length > 1
-    ? { id: LEGACY_ANCHORS[decodeURIComponent(location.hash.slice(1))] ?? decodeURIComponent(location.hash.slice(1)), seq: location.key }
+  // The old #device-management link opens the Profiles section.
+  const hashId = location.hash.length > 1 ? decodeURIComponent(location.hash.slice(1)) : null;
+  const sectionTarget = hashId
+    ? { id: hashId === 'device-management' ? 'device-profiles' : hashId, seq: location.key }
     : null;
   const [activeCategory, setActiveCategory] = useState<SettingsCategoryId>('general');
   const targetKey = sectionTarget ? `${sectionTarget.id}:${sectionTarget.seq ?? ''}` : null;

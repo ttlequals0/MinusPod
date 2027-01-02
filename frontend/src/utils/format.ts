@@ -225,7 +225,7 @@ export function formatElapsed(seconds: number): string {
 
 // Follower count line; undefined when the backend does not report one.
 export function followerLabel(count?: number | null): string | undefined {
-  if (count === undefined || count === null) return undefined;
+  if (count == null) return undefined;
   return count === 0 ? 'No followers' : plural(count, 'follower', true);
 }
 

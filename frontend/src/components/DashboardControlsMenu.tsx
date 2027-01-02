@@ -13,8 +13,8 @@ interface DashboardControlsMenuProps {
   onViewModeChange: (mode: 'grid' | 'list') => void;
   sortBy: FeedSortBy;
   onSortChange: (sort: FeedSortBy) => void;
-  followersFilter?: 'none';
-  onFollowersFilterChange: (filter?: 'none') => void;
+  followersFilter: 'all' | 'none';
+  onFollowersFilterChange: (filter: 'all' | 'none') => void;
   episodesPerPodcast: number;
   onEpisodesPerPodcastChange: (n: number) => void;
   perPodcastMin: number;
@@ -101,8 +101,8 @@ function DashboardControlsMenu({
               <span className="block text-xs font-medium text-muted-foreground">Show</span>
               <SegmentedToggle
                 options={FOLLOWERS_OPTIONS}
-                value={followersFilter ?? 'all'}
-                onChange={(v) => onFollowersFilterChange(v === 'none' ? 'none' : undefined)}
+                value={followersFilter}
+                onChange={onFollowersFilterChange}
                 ariaLabel="Show"
                 variant="toolbar"
                 fill

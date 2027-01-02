@@ -22,6 +22,7 @@ interface FeedListItemProps {
 }
 
 function FeedListItem({ feed, onRefresh, onDelete, isRefreshing }: FeedListItemProps) {
+  const followers = followerLabel(feed.followerCount);
   const artworkUrl = feedArtworkSrc(feed.slug, feed.artworkUrl);
   const hasUpstream = feedHasUpstream(feed);
 
@@ -46,8 +47,8 @@ function FeedListItem({ feed, onRefresh, onDelete, isRefreshing }: FeedListItemP
         </div>
         <p className="text-xs text-muted-foreground truncate">
           {feed.episodeCount} episodes
-          {followerLabel(feed.followerCount) && (
-            <span className="ml-2">{followerLabel(feed.followerCount)}</span>
+          {followers && (
+            <span className="ml-2">{followers}</span>
           )}
           {(feed.awaitingApprovalCount ?? 0) > 0 && (
             <span className="ml-2 text-warning">{feed.awaitingApprovalCount} awaiting approval</span>

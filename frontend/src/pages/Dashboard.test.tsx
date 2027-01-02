@@ -560,7 +560,7 @@ describe('Dashboard followers filter', () => {
   it('asks the server for feeds with no followers and keeps the filter in the URL', async () => {
     renderDashboard();
     await screen.findByText('Existing Feed');
-    expect(feedsQueryParams.every((p) => p.followers === undefined)).toBe(true);
+    expect(feedsQueryParams.every((p) => p.followers === 'all')).toBe(true);
     await userEvent.click(screen.getByRole('button', { name: 'View options' }));
     await userEvent.click(await screen.findByRole('button', { name: 'No followers' }));
     await waitFor(() => expect(feedsQueryParams.some((p) => p.followers === 'none')).toBe(true));
@@ -574,7 +574,7 @@ describe('Dashboard followers filter', () => {
     feedsQueryParams.length = 0;
     await userEvent.click(screen.getByRole('button', { name: 'View options' }));
     await userEvent.click(await screen.findByRole('button', { name: 'All feeds' }));
-    await waitFor(() => expect(feedsQueryParams.some((p) => p.followers === undefined && p.page === 1)).toBe(true));
+    await waitFor(() => expect(feedsQueryParams.some((p) => p.followers === 'all' && p.page === 1)).toBe(true));
   });
 
   it('says so when no feed matches and offers all feeds', async () => {
@@ -583,7 +583,7 @@ describe('Dashboard followers filter', () => {
     expect(await screen.findByText('Every feed has at least one follower.')).toBeTruthy();
     expect(screen.queryByText('No feeds yet.')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Show all feeds' }));
-    await waitFor(() => expect(feedsQueryParams[feedsQueryParams.length - 1]?.followers).toBeUndefined());
+    await waitFor(() => expect(feedsQueryParams[feedsQueryParams.length - 1]?.followers).toBe('all'));
   });
 
   it('keeps the first-run empty state when nothing is filtered', async () => {

@@ -196,6 +196,8 @@ export interface Feed {
   // passthrough/skip/detection-mode columns (each mode shadows the later
   // ones). Absent on older backends; fall back to the raw columns.
   processingMode?: ProcessingMode;
+  // True when the server accepts direct mode for this feed; absent means false.
+  directModeAllowed?: boolean;
   // Cue-only mode: how newly-created (unproven) cue templates are treated.
   // Null/absent behaves as 'hold_new'. Ignored outside cue_only mode.
   cueOnlySafety?: 'hold_new' | 'auto_cut' | null;

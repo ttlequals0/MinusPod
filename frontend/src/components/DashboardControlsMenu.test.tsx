@@ -12,6 +12,7 @@ function renderMenu(overrides: Partial<Parameters<typeof DashboardControlsMenu>[
       onViewModeChange={vi.fn()}
       sortBy="recent"
       onSortChange={vi.fn()}
+      followersFilter="all"
       onFollowersFilterChange={vi.fn()}
       episodesPerPodcast={3}
       onEpisodesPerPodcastChange={vi.fn()}

@@ -14,6 +14,7 @@ import { cardTitle } from './pageStyles';
 import { reprocessMenuItems, type ReprocessMenuMode } from '../utils/reprocessMenu';
 import { useLlmEnabled } from '../hooks/useLlmEnabled';
 import { DemoDisabled } from './DemoDisabled';
+import { feedCapabilities } from '../pages/feeds/processingMode';
 
 interface EpisodeRowActionsProps {
   feedSlug: string;
@@ -120,10 +121,10 @@ function EpisodeRowActions({
     : null;
 
   // A direct feed is never processed; only Delete stays.
-  const direct = processingMode === 'direct';
+  const canProcess = !deleteOnly && feedCapabilities({ processingMode }).canProcess;
   const menuItems = [
 
-      ...(deleteOnly || direct ? [] : reprocessMenuItems(
+      ...(!canProcess ? [] : reprocessMenuItems(
         { feedType, llmEnabled, processingMode, neverProcessed: !processed,
           transcriptAvailable: processed ? transcriptAvailable : false },
         ['reprocess', 'full', 'llm'],

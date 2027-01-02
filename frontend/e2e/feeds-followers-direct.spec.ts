@@ -2,7 +2,7 @@ import { test, expect, type Page, type Route } from '@playwright/test';
 import { apiPath, fulfillJson } from './fixtures/api-mock';
 import { expectNoHorizontalScroll } from './fixtures/no-scroll';
 import { shoot } from './fixtures/shots';
-import { exampleFeed } from './fixtures/stubs';
+import { exampleFeed, sharedStub } from './fixtures/stubs';
 
 const EPISODE = { id: 'a1b2c3d4e5f6', title: 'Example episode', published: '2026-12-01T00:00:00Z', status: 'discovered', ad_count: 0 };
 
@@ -13,7 +13,8 @@ async function mockApi(page: Page, { feeds = [], feed = exampleFeed() }: MockOpt
   await page.route('**/api/v1/**', async (route: Route) => {
     const url = new URL(route.request().url());
     const p = apiPath(route);
-    if (p === '/auth/status') return fulfillJson(route, 200, { passwordSet: true, authenticated: true });
+    const shared = sharedStub(p);
+    if (shared !== undefined) return fulfillJson(route, 200, shared);
     if (p === '/feeds') {
       feedRequests.push(url.search);
       const list = url.searchParams.get('followers') === 'none' ? feeds.filter((f) => f.followerCount === 0) : feeds;
@@ -22,8 +23,6 @@ async function mockApi(page: Page, { feeds = [], feed = exampleFeed() }: MockOpt
     if (p === `/feeds/${feed.slug}`) return fulfillJson(route, 200, feed);
     if (p === `/feeds/${feed.slug}/episodes`) return fulfillJson(route, 200, { episodes: [EPISODE], total: 1, limit: 50, offset: 0 });
     if (p === '/settings') return fulfillJson(route, 200, { llmEnabled: true, defaults: {} });
-    if (p === '/platforms') return fulfillJson(route, 200, { platforms: [] });
-    if (p === '/networks') return fulfillJson(route, 200, { networks: [] });
     if (p.endsWith('/cue-templates')) return fulfillJson(route, 200, []);
     return fulfillJson(route, 200, {});
   });
@@ -83,7 +82,7 @@ test.describe('feeds page followers', () => {
 test.describe('direct processing mode', () => {
   const direct = exampleFeed({ processingMode: 'direct', followerCount: 2 });
 
-  test('the mode control offers Direct with its help text for a subscribed feed', async ({ page }) => {
+  test('the mode control offers Direct with its help text for a subscribed feed', async ({ page }, info) => {
     await mockApi(page, { feed: direct });
     await page.goto('feeds/example-podcast?section=settings');
     const select = page.getByLabel('Processing mode');
@@ -91,12 +90,12 @@ test.describe('direct processing mode', () => {
     await expect(page.getByText(/processes nothing/)).toBeVisible();
     await select.scrollIntoViewIfNeeded();
     await expectNoHorizontalScroll(page);
-    if (coarse(test.info().project.name)) expect((await select.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    if (coarse(info.project.name)) expect((await select.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await shoot(page, `mode-direct-${page.viewportSize()!.width}`, 'direct');
   });
 
   test('a local feed does not offer Direct', async ({ page }) => {
-    await mockApi(page, { feed: exampleFeed({ feedType: 'local', sourceUrl: '' }) });
+    await mockApi(page, { feed: exampleFeed({ feedType: 'local', sourceUrl: '', directModeAllowed: false }) });
     await page.goto('feeds/example-podcast?section=settings');
     await expect(page.getByLabel('Processing mode')).toBeVisible();
     await expect(page.getByRole('option', { name: /^Direct/ })).toHaveCount(0);
