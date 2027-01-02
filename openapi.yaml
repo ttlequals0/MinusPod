@@ -18420,7 +18420,7 @@ paths:
       tags: [Client]
       operationId: clientMatchLibrary
       summary: Match a device's show list at the first pairing
-      description: A show that the server has is followed. An unknown show is fetched and added in direct mode. The first match of a profile in which every show was attempted does not count against the daily limit of new feeds; a match that ended before reaching some shows leaves that allowance available. A profile has one match in flight at a time, so a second answers 429 with a short Retry-After. A show that cannot be added answers failed with a short error category, and a request that exceeds the time allowed answers failed with the category timeout for the shows not yet reached.
+      description: A show that the server has is followed. An unknown show is fetched and added in direct mode. A profile has a lifetime allowance of 500 new feeds that a match can add outside the daily limit; a feed that is not created takes nothing from it. A profile has one match in flight at a time, so a second answers 429 with a short Retry-After. A show that cannot be added answers failed with a short error category, and a request that exceeds the time allowed answers failed with the category timeout for the shows not yet reached.
       security: [{ deviceToken: [] }]
       requestBody:
         required: true

@@ -12,7 +12,7 @@ from client_api.episodes import paging
 from client_api.binding import bind_after_fetch, lookup_before_fetch
 from client_api.feed_add import (
     CATEGORY_TEXT, DAILY_LIMIT, INTERNAL, INVALID_URL, FeedAddError, FetchedFeed, check_feed_url, create_feed, default_route,
-    NotAttempted, begin_match, end_match, fetch_for_follow, fetch_many, route_for_feed,
+    MATCH_CEILING_SECONDS, fetch_for_follow, fetch_many, route_for_feed,
 )
 from client_api.limits import library_limit
 from client_api.playback import client_episodes, device_feed_key, resolve_show_key, show_key
@@ -30,6 +30,8 @@ from utils.source_guid import address_is_public, listed_public_hosts
 logger = logging.getLogger('podcast.client')
 MAX_MATCH_SHOWS = 500
 MATCH_RETRY_SECONDS = 5
+# A match lease outlasts the request's ceiling by this much, so a crashed worker's lease lapses soon after.
+MATCH_LEASE_MARGIN_SECONDS = 10
 # One lock for "look the key up, then create the feed", so two addresses of one show end as one feed.
 _create_lock = threading.Lock()
 
@@ -243,39 +245,35 @@ def match_library():
     shows = body.get('shows') if body else None
     if not isinstance(shows, list) or len(shows) > MAX_MATCH_SHOWS:
         return client_error(f'shows must be a list of at most {MAX_MATCH_SHOWS}', 400)
-    if not begin_match(profile_id):
+    lease = db.claim_match_lease(profile_id, MATCH_CEILING_SECONDS + MATCH_LEASE_MARGIN_SECONDS)
+    if lease is None:
         return retry_after_response('A match of this profile is already running; try again shortly', MATCH_RETRY_SECONDS, 429,
                                     in_body=True, extra={'pollAfter': MATCH_RETRY_SECONDS})
     try:
         return _match(db, profile_id, shows)
     finally:
-        end_match(profile_id)
+        db.release_match_lease(profile_id, lease)
 
 
 def _match(db, profile_id: int, shows: list):
-    """The results of a match of the profile's shows; the first match does not count against the daily allowance."""
+    """The results of a match of the profile's shows; its new feeds draw on the lifetime allowance before the daily limit."""
     items = [_match_item(raw) for raw in shows]
     by_address = db.get_podcast_rows_by_addresses([url for url, _, usable in items if usable])
-    exempt = db.first_match_open(profile_id)
     limit = client_limit(db, 'newFeedsPerDay')
-    existing, days, refused = {}, {}, {}
+    existing, reservations, refused = {}, {}, {}
     for index, (url, _, usable) in enumerate(items):
         if not usable:
             continue
         found = lookup_before_fetch(url, by_address)
         if found is not None:
             existing[index] = found
-        elif exempt:
-            days[index] = None
         else:
-            day = db.reserve_new_feed(profile_id, limit)
-            if day is not None:
-                days[index] = day
+            reservation = db.reserve_match_feed(profile_id, limit)
+            if reservation is not None:
+                reservations[index] = reservation
             else:
                 refused[index] = DAILY_LIMIT
-    fetched = fetch_many(RSSParser(), list(dict.fromkeys(items[i][0] for i in days)))
-    if exempt and not any(isinstance(outcome, NotAttempted) for outcome in fetched.values()):
-        db.claim_first_match(profile_id)
+    fetched = fetch_many(RSSParser(), list(dict.fromkeys(items[i][0] for i in reservations)))
     results, podcasts, follows, shown_refused = [], {}, {}, set()
     for index, (url, client_key, usable) in enumerate(items):
         if not usable:
@@ -298,8 +296,8 @@ def _match(db, profile_id: int, shows: list):
                 shown_refused.add(podcast['id'])
             results.append({'feedUrl': url, 'clientShowKey': client_key, 'show': podcast['id'],
                             'result': 'added_direct' if added else 'followed_existing'})
-        if days.get(index) and not added:
-            db.release_new_feed(profile_id, days[index])
+        if index in reservations and not added:
+            db.release_match_feed(profile_id, reservations[index])
     rendered = {s['slug']: s for s in _shows(db, list(podcasts.values()), follows, refused_ids=shown_refused)}
     for result in results:
         if 'show' in result:

@@ -789,7 +789,10 @@ class SchemaMixin(DeferredUpgradeMixin):
         self._add_column_if_missing(
             conn, 'profiles', 'requests_reset_at', 'TEXT', self._get_table_columns(conn, 'profiles'))
         self._add_column_if_missing(
-            conn, 'profiles', 'first_match_at', 'TEXT', self._get_table_columns(conn, 'profiles'))
+            conn, 'profiles', 'match_allowance_remaining', 'INTEGER NOT NULL DEFAULT 500',
+            self._get_table_columns(conn, 'profiles'))
+        self._add_column_if_missing(
+            conn, 'profiles', 'match_lease_until', 'TEXT', self._get_table_columns(conn, 'profiles'))
         # Every feed that exists now was added by the administrator (no client path existed), so 0 is right for old rows.
         self._add_column_if_missing(
             conn, 'podcasts', 'device_added', 'INTEGER NOT NULL DEFAULT 0', self._get_table_columns(conn, 'podcasts'))

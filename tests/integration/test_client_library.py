@@ -81,7 +81,7 @@ def db():
         conn.execute(f'DELETE FROM {table}')  # noqa: S608
     conn.execute("DELETE FROM profiles WHERE username != 'owner'")
     conn.execute("DELETE FROM podcasts")
-    conn.execute("UPDATE profiles SET first_match_at = NULL")
+    conn.execute("UPDATE profiles SET match_allowance_remaining = 500, match_lease_until = NULL")
     conn.commit()
     d.set_setting('app_password', generate_password_hash(PW, method='scrypt'))
     d.set_setting('feed_auth_enabled', 'false', is_default=False)
@@ -600,8 +600,10 @@ def test_two_addresses_of_one_show_in_a_match_end_as_one_feed(client, db, device
     assert db.get_connection().execute('SELECT COUNT(*) FROM podcasts').fetchone()[0] == 1
 
 
-def test_the_first_match_is_exempt_from_the_allowance_and_the_next_one_counts(client, db, device, web):
+def test_new_feeds_of_a_match_use_the_allowance_first_and_then_count_against_the_day(client, db, device, web):
     db.set_setting('client_new_feeds_per_day', '1', is_default=False)
+    db.get_connection().execute('UPDATE profiles SET match_allowance_remaining = 3')
+    db.get_connection().commit()
     urls = [f'https://example.com/first-{n}.xml' for n in range(5)]
     for n, url in enumerate(urls):
         web.feeds[url] = feed_xml(f'First {n}')
@@ -632,38 +634,42 @@ def test_a_match_of_500_unreachable_hosts_finishes_within_the_ceiling(client, db
     assert [r['feedUrl'] for r in results] == [s['feedUrl'] for s in shows]
 
 
-def test_concurrent_matches_share_one_bound_on_fetches_and_start_none_after_the_ceiling(monkeypatch):
+def test_stalled_fetches_never_exceed_the_bound_and_every_slot_is_free_soon_after_the_ceiling(monkeypatch):
     running, peak, started = [0], [0], []
     lock = threading.Lock()
 
-    def slow_fetch(parser, url):
+    def stalling_fetch(parser, url, deadline_seconds=None):
         with lock:
             started.append(url)
             running[0] += 1
             peak[0] = max(peak[0], running[0])
-        time.sleep(0.2)
+        time.sleep(min(5.0, deadline_seconds))
         with lock:
             running[0] -= 1
-        raise feed_add.FeedAddError(feed_add.UNREACHABLE)
+        raise feed_add.FeedAddError(feed_add.TIMEOUT)
 
-    monkeypatch.setattr(feed_add, 'fetch_feed', slow_fetch)
+    monkeypatch.setattr(feed_add, 'fetch_feed', stalling_fetch)
     monkeypatch.setattr(feed_add, 'check_feed_url', lambda url: url)
+    monkeypatch.setattr(feed_add, 'MATCH_ITEM_SECONDS', 0.2)
+    monkeypatch.setattr(feed_add, 'MATCH_CEILING_SECONDS', 0.5)
+    outcomes = []
 
     def match(tag):
         with app.app_context():
-            feed_add.fetch_many(None, [f'https://{tag}-{n}.example.com/f.xml' for n in range(20)])
+            outcomes.append(feed_add.fetch_many(None, [f'https://{tag}-{n}.example.com/f.xml' for n in range(20)]))
 
     threads = [threading.Thread(target=match, args=(t,)) for t in ('a', 'b', 'c')]
     for t in threads:
         t.start()
     for t in threads:
         t.join(30)
-    assert peak[0] <= feed_add.MATCH_WORKERS and len(started) == 60
-    monkeypatch.setattr(feed_add, 'MATCH_CEILING_SECONDS', 0.1)
-    started.clear()
-    match('late')
-    time.sleep(0.6)
-    assert len(started) <= feed_add.MATCH_WORKERS
+    assert len(outcomes) == 3 and peak[0] <= feed_add.MATCH_WORKERS
+    assert all(isinstance(r, feed_add.FeedAddError) and r.category == 'timeout' for o in outcomes for r in o.values())
+    time.sleep(feed_add.MATCH_ITEM_SECONDS + 0.1)
+    assert feed_add._match_slots._value == feed_add.MATCH_WORKERS and running[0] == 0
+    seen = len(started)
+    time.sleep(0.5)
+    assert len(started) == seen
 
 
 def _post_match(headers, urls):
@@ -713,23 +719,46 @@ def test_a_plain_follow_is_not_starved_by_matches(client, db, device, web):
             feed_add._match_slots.release()
 
 
-def test_the_first_match_exemption_survives_a_starved_match_and_is_used_by_a_completed_one(client, db, device, web, monkeypatch):
+def _allowance(db, profile_id):
+    return db.get_connection().execute(
+        "SELECT match_allowance_remaining FROM profiles WHERE id = ?", (profile_id,)).fetchone()[0]
+
+
+def test_incomplete_matches_refund_only_feeds_that_were_not_created(client, db, device, web, monkeypatch):
     owner = db.first_profile_id()
-    urls = [f'https://first-{n}.example.com/f.xml' for n in range(8)]
+    urls = [f'https://draw-{n}.example.com/f.xml' for n in range(8)]
     for url in urls:
-        web.feeds[url] = feed_xml('First')
+        web.feeds[url] = feed_xml('Draw')
     web.delay = 0.3
     monkeypatch.setattr(feed_add, 'MATCH_CEILING_SECONDS', 0.2)
     monkeypatch.setattr(feed_add, 'MATCH_PROFILE_SLOTS', 1)
     starved = _post_match(device(), urls).get_json()['results']
-    assert 'timeout' in {r.get('error') for r in starved} and db.first_match_open(owner)
-    monkeypatch.setattr(feed_add, 'MATCH_CEILING_SECONDS', 60)
-    monkeypatch.setattr(feed_add, 'MATCH_PROFILE_SLOTS', 3)
-    web.delay = 0.0
-    time.sleep(0.5)
-    done = _post_match(device(), urls[:2]).get_json()['results']
-    assert {r['result'] for r in done} <= {'added_direct', 'followed_existing'}
-    assert not db.first_match_open(owner)
+    created = db.get_connection().execute('SELECT COUNT(*) FROM podcasts').fetchone()[0]
+    assert 'timeout' in {r.get('error') for r in starved} and created < 8
+    assert _allowance(db, owner) == 500 - created and new_feeds_used_today(db, owner) == 0
+    time.sleep(0.6)
+
+
+def test_600_new_shows_over_several_matches_take_500_from_the_allowance_and_the_rest_from_the_daily_limit(client, db, device, web):
+    owner = db.first_profile_id()
+    urls = [f'https://bulk-{n}.example.com/f.xml' for n in range(600)]
+    for n, url in enumerate(urls):
+        web.feeds[url] = feed_xml(f'Bulk {n}')
+    first = _post_match(device(), urls[:300]).get_json()['results']
+    second = _post_match(device(), urls[300:]).get_json()['results']
+    kinds = [r['result'] for r in second]
+    assert {r['result'] for r in first} == {'added_direct'}
+    assert kinds.count('added_direct') == 250 and kinds.count('failed') == 50
+    assert {r['error'] for r in second if r['result'] == 'failed'} == {'daily_limit'}
+    assert _allowance(db, owner) == 0 and new_feeds_used_today(db, owner) == 50
+
+
+def test_a_show_the_server_has_never_draws_from_the_allowance(client, db, device, web):
+    owner = db.first_profile_id()
+    seed_feed(db, 'have-it', url='https://have.example.com/f.xml')
+    results = _post_match(device(), ['https://have.example.com/f.xml']).get_json()['results']
+    assert results[0]['result'] == 'followed_existing'
+    assert _allowance(db, owner) == 500 and new_feeds_used_today(db, owner) == 0
 
 
 # --- events ---------------------------------------------------------------------------

@@ -8,23 +8,64 @@ from database.settings import instance_zone
 from database.stats import _PROCESSED_EPISODE_EXISTS_SQL
 from utils.source_guid import derived_guid
 from utils.sql import chunked
-from utils.time import utc_now_iso
+from utils.time import ISO_FORMAT, utc_now
+
+# New feeds a profile's matches can add outside the daily limit, for the life of the profile.
+MATCH_ALLOWANCE = 500
+ALLOWANCE = 'allowance'
 
 
 class LibraryMixin:
     def reserve_new_feed(self, profile_id: int, limit: int) -> str | None:
         """Count one new feed against the profile's day and return that day, or None when the day is full."""
+        with self.transaction(immediate=True) as conn:
+            return self._take_day(conn, profile_id, limit)
+
+    def _take_day(self, conn, profile_id: int, limit: int) -> str | None:
         # A ledger apart from client_processing_requests: an administrator's reset of today's requests leaves new feeds alone.
         day = local_day(instance_zone(self))
-        with self.transaction(immediate=True) as conn:
-            used = conn.execute(
-                "SELECT added FROM client_feed_additions WHERE profile_id = ? AND day = ?", (profile_id, day)).fetchone()
-            if used is not None and used['added'] >= limit:
-                return None
-            conn.execute(
-                "INSERT INTO client_feed_additions (profile_id, day, added) VALUES (?, ?, 1) "
-                "ON CONFLICT(profile_id, day) DO UPDATE SET added = added + 1", (profile_id, day))
+        used = conn.execute(
+            "SELECT added FROM client_feed_additions WHERE profile_id = ? AND day = ?", (profile_id, day)).fetchone()
+        if used is not None and used['added'] >= limit:
+            return None
+        conn.execute(
+            "INSERT INTO client_feed_additions (profile_id, day, added) VALUES (?, ?, 1) "
+            "ON CONFLICT(profile_id, day) DO UPDATE SET added = added + 1", (profile_id, day))
         return day
+
+    def reserve_match_feed(self, profile_id: int, limit: int) -> str | None:
+        """Take one new feed of a match: a unit of the profile's lifetime allowance (ALLOWANCE), else a count of its day; None when the day is full."""
+        # Nothing resets the allowance; no administrator action refills it.
+        with self.transaction(immediate=True) as conn:
+            if conn.execute(
+                    "UPDATE profiles SET match_allowance_remaining = match_allowance_remaining - 1 "
+                    "WHERE id = ? AND match_allowance_remaining > 0", (profile_id,)).rowcount:
+                return ALLOWANCE
+            return self._take_day(conn, profile_id, limit)
+
+    def release_match_feed(self, profile_id: int, reservation: str) -> None:
+        """Give back what reserve_match_feed took, for a feed that was not created."""
+        if reservation != ALLOWANCE:
+            self.release_new_feed(profile_id, reservation)
+            return
+        with self.transaction(immediate=True) as conn:
+            conn.execute("UPDATE profiles SET match_allowance_remaining = MIN(match_allowance_remaining + 1, ?) WHERE id = ?",
+                         (MATCH_ALLOWANCE, profile_id))
+
+    def claim_match_lease(self, profile_id: int, seconds: float) -> str | None:
+        """Take the profile's one match in flight for `seconds`; the lease token, or None while another match holds it."""
+        now = utc_now()
+        token = (now + timedelta(seconds=seconds)).strftime(ISO_FORMAT)
+        with self.transaction(immediate=True) as conn:
+            taken = conn.execute(
+                "UPDATE profiles SET match_lease_until = ? WHERE id = ? AND (match_lease_until IS NULL OR match_lease_until <= ?)",
+                (token, profile_id, now.strftime(ISO_FORMAT))).rowcount
+        return token if taken else None
+
+    def release_match_lease(self, profile_id: int, token: str) -> None:
+        """End a match lease; a lease that lapsed and was taken again is left alone."""
+        with self.transaction(immediate=True) as conn:
+            conn.execute("UPDATE profiles SET match_lease_until = NULL WHERE id = ? AND match_lease_until = ?", (profile_id, token))
 
     def purge_new_feed_additions(self) -> int:
         """Delete ledger days more than a week old; returns the count."""
@@ -38,18 +79,6 @@ class LibraryMixin:
             conn.execute(
                 "UPDATE client_feed_additions SET added = MAX(added - 1, 0) WHERE profile_id = ? AND day = ?",
                 (profile_id, day))
-
-    def first_match_open(self, profile_id: int) -> bool:
-        """Whether the profile has not yet completed a match in which every address was attempted."""
-        row = self.get_connection().execute("SELECT first_match_at FROM profiles WHERE id = ?", (profile_id,)).fetchone()
-        return row is not None and row['first_match_at'] is None
-
-    def claim_first_match(self, profile_id: int) -> bool:
-        """True once per profile: the caller completes the profile's first match, which the daily allowance does not count."""
-        with self.transaction(immediate=True) as conn:
-            return conn.execute(
-                "UPDATE profiles SET first_match_at = ? WHERE id = ? AND first_match_at IS NULL",
-                (utc_now_iso(), profile_id)).rowcount > 0
 
     def get_latest_followed_episodes(self, profile_id: int, limit: int, after: tuple[str, int] | None = None) -> list[dict]:
         """Episodes of the profile's followed shows, latest first, after the (sort key, id) of the previous page's last row."""

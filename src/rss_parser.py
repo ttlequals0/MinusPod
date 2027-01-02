@@ -578,7 +578,8 @@ class RSSParser:
 
     def fetch_feed_conditional(self, url: str, etag: str = None,
                                last_modified: str = None, timeout: int = 30,
-                               podcast=None, meta: dict | None = None, bypass_breaker: bool = False):
+                               podcast=None, meta: dict | None = None, bypass_breaker: bool = False,
+                               deadline_seconds: float | None = None):
         """Fetch RSS feed with conditional GET support.
 
         Sends If-None-Match / If-Modified-Since to skip unchanged feeds. etag and last_modified are
@@ -586,6 +587,7 @@ class RSSParser:
 
         meta, when given, is cleared and filled with this fetch's status, max-age, Retry-After and failure class.
         bypass_breaker: an explicit user refresh takes one probe through an open host breaker.
+        deadline_seconds: a shorter total time for the fetch, connect through the last body byte, than FEED_FETCH_DEADLINE_S.
         A device-added feed's blocked target is logged without its resolved address.
 
         Returns (content, new_etag, new_last_modified); on 304 (None, etag, last_modified);
@@ -608,7 +610,7 @@ class RSSParser:
             meta.update(kind='connection', detail='Paused after repeated failures')
             return None, None, None
 
-        deadline = time.monotonic() + FEED_FETCH_DEADLINE_S
+        deadline = time.monotonic() + min(deadline_seconds or FEED_FETCH_DEADLINE_S, FEED_FETCH_DEADLINE_S)
         try:
             response = safe_get(
                 url,

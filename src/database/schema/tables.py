@@ -740,7 +740,8 @@ TABLE_DDL['profiles'] = """CREATE TABLE IF NOT EXISTS profiles (
     listening_purged_seq INTEGER NOT NULL DEFAULT 0,
     listening_items_purged_seq INTEGER NOT NULL DEFAULT 0,
     requests_reset_at TEXT,
-    first_match_at TEXT
+    match_allowance_remaining INTEGER NOT NULL DEFAULT 500,
+    match_lease_until TEXT
 )"""
 
 TABLE_DDL['device_tokens'] = """CREATE TABLE IF NOT EXISTS device_tokens (

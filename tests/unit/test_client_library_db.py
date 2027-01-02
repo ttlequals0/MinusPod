@@ -81,9 +81,79 @@ def test_concurrent_reservations_never_pass_the_limit(temp_db):
     assert sum(1 for day in taken if day) == 3 and new_feeds_used_today(temp_db, profile) == 3
 
 
-def test_the_first_match_is_claimed_once_per_profile(temp_db):
-    a, b = _profile(temp_db, 'first.user'), _profile(temp_db, 'other.user')
-    assert [temp_db.claim_first_match(a), temp_db.claim_first_match(a), temp_db.claim_first_match(b)] == [True, False, True]
+def test_a_match_draws_from_the_lifetime_allowance_before_the_daily_limit(temp_db):
+    profile = _profile(temp_db)
+    temp_db.get_connection().execute("UPDATE profiles SET match_allowance_remaining = 2 WHERE id = ?", (profile,))
+    temp_db.get_connection().commit()
+    taken = [temp_db.reserve_match_feed(profile, 1) for _ in range(4)]
+    assert taken[:2] == [library_mod.ALLOWANCE] * 2 and taken[2] and taken[2] != library_mod.ALLOWANCE and taken[3] is None
+    assert new_feeds_used_today(temp_db, profile) == 1
+
+
+def test_a_feed_not_created_gives_back_only_what_it_took(temp_db):
+    profile = _profile(temp_db)
+    remaining = lambda: temp_db.get_connection().execute(  # noqa: E731
+        "SELECT match_allowance_remaining FROM profiles WHERE id = ?", (profile,)).fetchone()[0]
+    assert remaining() == library_mod.MATCH_ALLOWANCE == 500
+    token = temp_db.reserve_match_feed(profile, 5)
+    assert remaining() == 499
+    temp_db.release_match_feed(profile, token)
+    assert remaining() == 500 and new_feeds_used_today(temp_db, profile) == 0
+    temp_db.get_connection().execute("UPDATE profiles SET match_allowance_remaining = 0 WHERE id = ?", (profile,))
+    temp_db.get_connection().commit()
+    day = temp_db.reserve_match_feed(profile, 5)
+    assert new_feeds_used_today(temp_db, profile) == 1
+    temp_db.release_match_feed(profile, day)
+    assert remaining() == 0 and new_feeds_used_today(temp_db, profile) == 0
+
+
+def test_concurrent_draws_never_pass_the_allowance(temp_db):
+    profile = _profile(temp_db)
+    temp_db.get_connection().execute("UPDATE profiles SET match_allowance_remaining = 5 WHERE id = ?", (profile,))
+    temp_db.get_connection().commit()
+    taken, barrier = [], threading.Barrier(8)
+
+    def draw():
+        barrier.wait()
+        taken.append(temp_db.reserve_match_feed(profile, 1))
+
+    threads = [threading.Thread(target=draw) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(30)
+    assert taken.count(library_mod.ALLOWANCE) == 5 and taken.count(None) == 2
+
+
+def test_only_one_match_lease_is_held_per_profile_across_connections(temp_db):
+    profile = _profile(temp_db)
+    held, barrier = [], threading.Barrier(8)
+
+    def claim():
+        barrier.wait()
+        held.append(temp_db.claim_match_lease(profile, 60))
+
+    threads = [threading.Thread(target=claim) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(30)
+    tokens = [h for h in held if h]
+    assert len(held) == 8 and len(tokens) == 1
+    assert temp_db.claim_match_lease(_profile(temp_db, 'other.user'), 60)
+    temp_db.release_match_lease(profile, tokens[0])
+    assert temp_db.claim_match_lease(profile, 60)
+
+
+def test_a_lapsed_match_lease_can_be_taken_and_an_old_holder_cannot_release_the_new_one(temp_db):
+    profile = _profile(temp_db)
+    old = temp_db.claim_match_lease(profile, -1)
+    new = temp_db.claim_match_lease(profile, 60)
+    assert old and new and temp_db.claim_match_lease(profile, 60) is None
+    temp_db.release_match_lease(profile, old)
+    assert temp_db.claim_match_lease(profile, 60) is None
+    temp_db.release_match_lease(profile, new)
+    assert temp_db.claim_match_lease(profile, 60)
 
 
 def test_deleting_a_profile_removes_its_count(temp_db):
@@ -153,17 +223,18 @@ def test_the_upgrade_adds_the_table_the_column_and_the_indexes(tmp_path):
     conn.execute('DROP TABLE client_feed_additions')
     for index in ('idx_podcasts_source_url', 'idx_episodes_original_url', 'idx_episodes_latest'):
         conn.execute(f'DROP INDEX {index}')  # noqa: S608
-    conn.execute('ALTER TABLE profiles DROP COLUMN first_match_at')
+    conn.execute('ALTER TABLE profiles DROP COLUMN match_allowance_remaining')
+    conn.execute('ALTER TABLE profiles DROP COLUMN match_lease_until')
     conn.commit()
     _reset()
     db = Database(data_dir=str(tmp_path))
     conn = db.get_connection()
     names = {r['name'] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'index'")}
     assert {'idx_podcasts_source_url', 'idx_episodes_original_url', 'idx_episodes_latest'} <= names
-    assert 'first_match_at' in {r['name'] for r in conn.execute('PRAGMA table_info(profiles)')}
+    assert {'match_allowance_remaining', 'match_lease_until'} <= {r['name'] for r in conn.execute('PRAGMA table_info(profiles)')}
+    assert {r[0] for r in conn.execute('SELECT match_allowance_remaining FROM profiles')} == {500}
     assert conn.execute('SELECT COUNT(*) FROM client_feed_additions').fetchone()[0] == 0
     assert conn.execute('SELECT id FROM podcasts WHERE slug = ?', ('kept',)).fetchone()['id'] == pid
-    assert db.claim_first_match(db.first_profile_id()) is True
 
 
 def test_a_fresh_database_has_them_too(tmp_path):
