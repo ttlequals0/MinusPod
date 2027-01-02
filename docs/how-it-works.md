@@ -468,7 +468,7 @@ Skipping also changes two things:
 
 Runs that skipped the pass are labeled "(no verification)" in the episode's run list. They record no verification result rather than a zero, which would read as a clean second scan.
 
-The five processing modes (standard, keep content only, skip ad detection, pass-through, and cue-only) are selected from one **Processing mode** select; see [Episode Processing Workflows](workflows.md#processing-modes). When the REST API's underlying flags (`passthroughEnabled`, `skipAdDetection`, `detectionMode`) are set independently, they combine as follows. Pass-through beats skip ad detection, skip ad detection beats keep-content, and keep-content beats cue-only (a feed set to keep-content with skip on detects nothing).
+The six processing modes (standard, keep content only, skip ad detection, pass-through, direct, and cue-only) are selected from one **Processing mode** select; see [Episode Processing Workflows](workflows.md#processing-modes). When the REST API's underlying flags (`passthroughEnabled`, `skipAdDetection`, `detectionMode`) are set independently, they combine as follows. Direct beats every other flag, because a direct feed processes nothing. Pass-through beats skip ad detection, skip ad detection beats keep-content, and keep-content beats cue-only (a feed set to keep-content with skip on detects nothing).
 
 ---
 

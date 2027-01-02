@@ -227,6 +227,8 @@ Back up the database before the first start on 3.0. The automatic snapshot descr
 
 - The first start on 3.0 takes a database snapshot before it changes the listening tables. The file is named `pre-3.0-migration-<timestamp>-<pid>-<id>.db` and is placed in the `backups` folder of the data directory.
 - Existing listening data moves to the first profile, `owner`.
+- The first profile follows every existing feed through MinusPod, so its library starts with the shows that the server already has. A profile that an administrator creates later follows nothing until its app follows or matches shows.
+- A feed that an administrator adds later in the web UI, or through the admin API, is followed by the first profile. A feed that a paired device adds is followed by that device's profile only.
 - If the migration fails, the previous tables are unchanged and the server does not start. The log names the backup file. Correct the cause and start again.
 - A database that 3.0 migrated cannot be opened by 2.x. To return to 2.x, stop the server and restore the snapshot in place of the database. Changes made on 3.0 are lost.
 - A 2.x sync client cannot sync again until a device is paired. See [Client API](api-and-webhooks.md#client-api) for pairing.

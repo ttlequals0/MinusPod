@@ -138,6 +138,8 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Dormant feed** - A feed that no podcast app has fetched for the set number of days, so new episodes are no longer auto-processed until an app fetches it again. Off by default. [Configuration > Dormant feeds](configuration.md#dormant-feeds)
 
+**Direct (processing mode)** - The per-feed preset that lists a feed's episodes and processes nothing. The served feed names the publisher's own audio, so no ad is cut, and every processing action returns 409. Apps that a profile pairs use it for a show that the profile follows with the `direct` route. [Episode Processing Workflows > Processing modes](workflows.md#processing-modes)
+
 **Download history** - The History page's Downloads tab: one row per client download of episode audio, with time, client IP, optional location, subscriber label or device, and client app. Repeat requests from one client within 15 minutes merge into one row, and rows are pruned after 90 days by default. [Download History](download-history.md)
 
 **Download User-Agent override** - A per-feed download identifier in Feed settings > Advanced. Leaving it blank inherits the global string; cross-fetch still uses a different podcast client. [Configuration > Outbound Requests](configuration.md#outbound-requests)
@@ -165,6 +167,8 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 **False-positive text** - Transcript text stored from a confirmed "Mark as Not Ad" correction, matched against future episodes of the same podcast to automatically suppress similar text. [How It Works > Pattern Learning](how-it-works.md#pattern-learning)
 
 **Fingerprint** - An acoustic signature of a known ad, matched against new episodes without a transcript. One of the pattern types MinusPod learns from confirmed cuts. See Audio fingerprint. [How It Works > Pattern Learning](how-it-works.md#pattern-learning)
+
+**Follow** - A profile's choice to keep a show in its library, with a route. Several profiles can follow one feed, and unfollowing never deletes the feed. [API & Webhooks > The library](api-and-webhooks.md#the-library)
 
 **Force recheck all** - Starts another review of every active learned pattern, including previously reviewed ones, and replaces their pending cleanup suggestions. Work proceeds in batches. [Pattern Cleanup > Force recheck](pattern-cleanup.md#force-recheck)
 
@@ -213,6 +217,8 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 **Known ad patterns override** - A segment action override row: what happens to a defined pattern's match when its category resolves to Keep or Mark. Category, Remove (Default), Beep, Mark, or Keep, globally and per feed. [Configuration > Overrides for Keep and Mark](configuration.md#overrides-for-keep-and-mark)
 
 ## L
+
+**Library** - The shows that one profile follows. A paired app reads it with `GET /api/v1/client/library` and changes it by following, unfollowing, or setting a route. [API & Webhooks > The library](api-and-webhooks.md#the-library)
 
 **Library ID** - The `libraryId` returned by the listening sync route. It changes when all listening data is cleared with `DELETE /api/v1/profiles/{profileId}/listening`, so a client can tell that the server no longer holds what it sent. [API & Webhooks > Listening progress](api-and-webhooks.md#listening-progress)
 
@@ -290,7 +296,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Pass 1 detection (YouTube feeds)** - A per-feed switch that runs the LLM detector on a YouTube episode alongside SponsorBlock, even when marks exist. Both sets of segments are cut. Without it, the LLM runs only on episodes with no marks, while learned patterns always run; Reprocess with AI and Re-detect ads force it for that run. [YouTube Feeds > What determines the cuts](youtube-feeds.md#what-determines-the-cuts)
 
-**Pass-through** - One of the five presets in the per-feed Processing mode select. It disables processing entirely: episodes are downloaded and relayed with no transcription or ad removal, though the audio may be transcoded for serving. The feed URL remains the same when you switch modes. You can still process individual episodes of a pass-through feed with Reprocess, Full reprocess, or Re-detect ads. [Configuration > Pass-through mode](configuration.md#pass-through-mode)
+**Pass-through** - One of the presets in the per-feed Processing mode select. It disables processing entirely: episodes are downloaded and relayed with no transcription or ad removal, though the audio may be transcoded for serving. The feed URL remains the same when you switch modes. You can still process individual episodes of a pass-through feed with Reprocess, Full reprocess, or Re-detect ads. [Configuration > Pass-through mode](configuration.md#pass-through-mode)
 
 **Pass-through, per-episode** - A flag on a single episode that enables pass-through for that episode alone, even when its feed is in a different processing mode. Useful for a single dynamically inserted episode that should skip ad removal while the rest of the feed keeps it.
 
@@ -304,7 +310,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Preparing stage** - The first stage a job shows in the status bar, before any download or transcription starts. A run that reuses a retained original, such as a local-feed reprocess or re-detect, remains in Preparing and never shows Downloading. [How It Works](how-it-works.md)
 
-**Processing mode** - The per-feed preset, selected in Feed Settings, that determines what the pipeline does with each episode: standard, keep content only, skip ad detection, pass-through, or cue-only. Each processed episode records the mode it ran in as `processedMode`. [Episode Processing Workflows > Processing modes](workflows.md#processing-modes)
+**Processing mode** - The per-feed preset, selected in Feed Settings, that determines what the pipeline does with each episode: standard, keep content only, skip ad detection, pass-through, direct, or cue-only. Each processed episode records the mode it ran in as `processedMode`. [Episode Processing Workflows > Processing modes](workflows.md#processing-modes)
 
 **Processing queue** - The Queue page displays active jobs and the full waiting list, with controls for queue behavior and priority. [How It Works > Processing Queue](how-it-works.md#processing-queue)
 
@@ -372,6 +378,8 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Reviewer proposal (trimmed confirm)** - The narrower span the Ad Reviewer suggests for a held detection, stored as `reviewer_proposed_start` and `reviewer_proposed_end`. Confirming it approves only that span. The button appears only when the proposal overlaps the held span. [Configuration > Ad Reviewer](configuration.md#ad-reviewer)
 
+**Route (of a follow)** - Either `direct`, where the app plays the publisher's audio, or `minuspod`, where the app plays the audio that the server processes. Each profile sets the route of its own follows. A request for `minuspod` on a direct feed starts processing only if a device may add a processed show. [API & Webhooks > The library](api-and-webhooks.md#the-library)
+
 ## S
 
 **Search index journal** - The `search_index_changes` table that records every change to searchable content. The search index applies these changes every 6 hours (refresh) and is rebuilt in full weekly. A new title or transcript can therefore take up to 6 hours to appear in search. [Web Interface](web-interface.md#search-index)
@@ -401,6 +409,8 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 **Sharing tier (AdSieve)** - How widely a shared pattern reaches: show, network, ad platform, or all. The readiness check lists the tiers a pattern can use and the narrowest that fits, and the review step preselects the narrowest. [AdSieve (Beta) > Sharing tiers](adsieve.md#sharing-tiers)
 
 **Short ask** - A 2- to 40-second host ask (subscribe, rate, or the host's own promotion) or a sponsor thank-you. The model flags it when Detect short host asks and sponsor thanks is enabled. It retains its segment category and follows that category's action. [Configuration > Segment categories](configuration.md#segment-categories)
+
+**Show key** - The UUID that identifies a show across servers and apps. A feed that an administrator added uses its declared `podcast:guid`, else a key derived from its address. A feed that a device added always uses the key derived from its own address. [API & Webhooks > Show keys](api-and-webhooks.md#show-keys)
 
 **Silence snap** - Nudges a cut boundary to the nearest silence so the edit falls between words rather than inside one. See Precise cut edges for the global setting that goes further. [Audio Cues > Silence snap](audio-cues.md#silence-snap)
 

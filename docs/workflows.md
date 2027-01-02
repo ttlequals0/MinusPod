@@ -19,7 +19,7 @@ behind each stage, see [How It Works](how-it-works.md).
 | [Running without an LLM](#running-without-an-llm) | What still runs when the LLM provider is set to None |
 | [The YouTube pipeline](#the-youtube-pipeline) | Discovery, the SponsorBlock gate, early pattern pass, fallback, watch window, and recuts |
 | [Five kinds of evidence, five outcomes](#five-kinds-of-evidence-five-outcomes) | Free hints, paid model calls, System One batching, and gate outcomes |
-| [Processing modes](#processing-modes) | The five per-feed presets, stage matrix, and pass-through streaming |
+| [Processing modes](#processing-modes) | The per-feed presets, stage matrix, Direct mode, and pass-through streaming |
 | [Re-running an episode](#re-running-an-episode) | Which stages each re-run action runs, reuses, or skips |
 | [Learning loop](#learning-loop) | How detections become free patterns across show, network, and global scope |
 | [When something breaks](#when-something-breaks) | Partial cuts, offline queuing, held markers, and hard failures |
@@ -159,6 +159,14 @@ System One scores a window as one request with one question per line; see the di
 ## Processing modes
 
 Each feed has one mode. Changing it does not change the published address.
+
+Direct mode lists a feed's episodes and processes nothing. The served feed differs from the feed of a processed show only in its enclosures. Each enclosure names the publisher's own audio address, type, and length, so a podcast app downloads the audio from the publisher and no ad is cut. The mode is for subscribed feeds with an upstream RSS address.
+
+- A request to the episode's MinusPod audio address, for example from an older link, receives a 302 redirect to the publisher's audio. The server first checks that address under the feed's fetch rules, and a rejected address returns 404. Nothing is downloaded or queued.
+- A refresh lists new episodes and never queues them, and auto-process does not apply. Transcribing, detecting, cutting, and Streaming JIT are unavailable. Each processing action returns 409 and starts nothing.
+- Processed audio that remains on disk from an earlier mode is not served and is not listed. Retention removes it later. Switching the mode back to Standard or another mode resumes processing for new episodes, and the history of the feed is retained.
+- A paired app reports the `direct` playback state for every episode of the feed and plays `publisherAudioUrl`. A feed that a paired device adds is a direct feed until a device asks for MinusPod processing. See [API and webhooks > The library](api-and-webhooks.md#the-library).
+- Subscribers of the MinusPod feed address receive the direct enclosures, so an app that plays them never contacts the server for audio. The server records no download for them.
 
 A single episode can also be set to pass-through, which overrides the feed mode
 for that episode only and skips transcription, detection, and editing. The audio

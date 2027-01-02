@@ -48,6 +48,14 @@ System One tuning profiles are imported as partial field updates.
 
 See [System One](system-one.md#independent-tuning-profiles).
 
+Each feed exports its processing mode flags, including `direct_enabled` for [Direct mode](workflows.md#processing-modes), and `device_added`, the marker of a feed that a paired device added. `added_by_profile_id` is not exported, and neither are follows.
+
+- Import sets `direct_enabled` like the other mode flags. Only a subscribed feed can be direct, and any other feed type stops the import.
+- A feed with `device_added` set is created with the marker, so it retains the public-only fetch rules. See [Feeds that a paired device adds](security-and-storage.md#feeds-that-a-paired-device-adds).
+- An export without `device_added`, including a file from 2.x, imports as a feed that an administrator added.
+- An import never removes the marker from a feed that has it. An administrator lifts it by changing the feed's source address.
+- A feed that an import adds is followed by the first profile, as a feed added in the web UI is.
+
 YouTube feeds export with feed type `youtube`. Their feed settings are `youtube_source_kind`, `youtube_source_id`, and `youtube_include_shorts`, along with the overrides `yt_process_delay_minutes_override`, `yt_probe_attempts_override`, `yt_probe_interval_minutes_override`, `yt_llm_fallback_override`, `yt_ceiling_llm_fallback_override`, `yt_llm_on_top_override`, `yt_captions_override`, `yt_hide_private_override`, and `yt_transcribe_override`.
 
 - Import rejects these keys on any other feed type and verifies that the source matches the feed's `youtube://` identity.

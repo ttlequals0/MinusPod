@@ -900,7 +900,7 @@ Feed objects (`GET /api/v1/feeds`, feed detail, and the create and subscriber-ke
 
 ### Client API
 
-The client path, `/api/v1/client`, is for listening apps. Phases 1 to 3 of the client API are built. They cover profiles, device tokens, pairing, addresses, the client port, [listening sync](#listening-progress), device feed keys, playback answers, requests for processing, the original audio, the change feed, and the media address. The library is built too. The rest of the client API in the [design spec](specs/2026-12-31-client-api-design.md) is not built yet, including search, cut feedback, and the gPodder routes. Its contract version is 1 and `stable` is `false` until the RFC closes. The routes are in the `Client` and `Client admin` tags of [`openapi.yaml`](../openapi.yaml).
+The client path, `/api/v1/client`, is for listening apps. It covers profiles, device tokens, pairing, addresses, the client port, [listening sync](#listening-progress), device feed keys, playback answers, requests for processing, the original audio, the change feed, and the media address. It also covers [the library](#the-library), [show keys](#show-keys), [discovery](#discovery), and search of the followed shows. The rest of the client API in the [design spec](specs/2026-12-31-client-api-design.md) is not built yet, including cut feedback and the gPodder routes. Its contract version is 1 and `stable` is `false` until the RFC closes. The routes are in the `Client` and `Client admin` tags of [`openapi.yaml`](../openapi.yaml).
 
 There are two credential types, and each side rejects the other's.
 
@@ -992,7 +992,7 @@ A paired app fetches feeds, audio, transcripts, chapters, and covers via the fee
 | `not_requested` | The server knows the episode and no one has requested it. |
 | `audio_removed` | The episode was processed and retention removed its audio. `canRequest` states whether the profile has requests left today. |
 | `passthrough` | The feed is served without processing. |
-| `direct` | A direct feed, where the server has no audio. No feed reports it until the library phase. |
+| `direct` | A direct feed, where the server has no audio. The app plays `publisherAudioUrl`. |
 
 - `passthrough` and `direct` come from the feed's mode. Every episode of such a feed reports that value. The other states come from the episode.
 - When two states apply, the answer is what the device can play now. A reprocess reports `queued` or `processing` with `replacesVersion`. A preview with a full run in progress reports `streaming_preview`. A failed episode that is queued again reports `queued`.
@@ -1063,7 +1063,7 @@ Positions survive a recut. A sync request can send `originalPositionSeconds` (th
 | `awaiting_approval` | A finished cut is held until the operator approves it. |
 | `processing_failed` | A run ends in a failure that is not retried. A failure that will be retried sends no event. |
 | `audio_removed` | Retention, or an administrator's delete, removed the processed audio. |
-| `library_changed` | A show is added to or removed from the profile's library. Not sent yet because the library does not exist. |
+| `library_changed` | A show is added to or removed from the profile's library. |
 | `wrap_ready` | A yearly summary is ready. Not sent yet. |
 
 A full cut that replaces a Streaming JIT preview sends both `episode_ready` and `version_changed`, and `previousVersion` is the preview's `mediaVersion`.
@@ -1084,6 +1084,120 @@ The media address is a second base URL for episode files. See [Security and stor
 - A feed overrides it with `mediaAddressOverride` (`true`, `false`, or `null` to inherit) on `POST` and `PATCH /api/v1/feeds/{slug}`. In an aggregating feed, each link follows the override of the feed it belongs to.
 - A feed served via Culvert retains its relay links, and the media address does not apply there.
 
+#### The library
+
+A profile's library is the set of shows that it follows. A follow belongs to one profile and has a route, which states how the app plays the show.
+
+- `direct`: the app plays the publisher's audio. The server lists the episodes and does not download or process them.
+- `minuspod`: the app plays the episodes that the server processes and serves.
+
+The profiles of a server share one feed record for each show. Unfollowing removes the follow of that profile only. The feed, its episodes, and its mode remain on the server after the last profile unfollows. A device changes only the follows of its own profile.
+
+- `GET /api/v1/client/library` lists the followed shows, oldest follow first, as library shows. A library show has `showKey`, `slug`, `title`, `route`, `feedMode`, `following`, and `feedUrl`, the keyed MinusPod address, which is `null` for a direct feed. It also has `publisherFeedUrl`, `streaming`, `autoProcess`, `private`, and the [Podcasting 2.0 fields](#podcasting-20-fields). `feedMode` is `standard`, `keep_content`, `skip_detection`, `passthrough`, `cue_only`, or `direct`.
+- `PUT /api/v1/client/library/shows/{showKey}` follows a show. The body is optional and has `route` and `feedUrl`. With `feedUrl`, the server looks for a feed at that address. Without it, the server looks up `showKey` and returns 404 with `unknown_show` if it holds no such feed.
+- A follow that the server cannot resolve by key requires `feedUrl`. The server fetches the address once, creates the feed as a direct feed, and starts loading its episodes in the background. The response is the library show, and its `showKey` is the server's key.
+- Without `route`, an existing follow retains its route. A new follow of a direct feed is `direct`, and a new follow of any other feed is `minuspod`. A feed that the server adds is `direct`.
+- `DELETE /api/v1/client/library/shows/{showKey}` unfollows. It returns 204 also when the profile did not follow the show, and 404 with `unknown_show` if no feed has the key.
+- `POST /api/v1/client/library/shows/{showKey}/route` sets `route` on a followed show. It returns 400 for any other value and 404 if the profile does not follow the show.
+- `GET /api/v1/client/feeds/{slug}` returns one feed as a library show. `following` is `false` and `route` is the feed's default if the profile does not follow it. An unknown slug returns 404 with `unknown_show`.
+- `GET /api/v1/client/library/latest` returns the newest episodes of the followed shows, with the `limit` and `cursor` paging of the other episode lists.
+
+A request for `minuspod` on a direct feed asks the server to start processing it. The server does so only if a device may add a processed show, which is `deviceCanAddProcessedShow` in `GET/PUT /api/v1/settings/client` and is enabled by default.
+
+- If the setting is enabled, the feed changes to the Standard mode with auto-process on. The episodes that it already lists and its history remain. The change applies to the feed, so it affects every profile that follows it.
+- If the setting is disabled, the follow remains `direct`, and the response has `routeRefused: true`. The field is present only when the server rejected the route.
+- A new feed that a device adds with `route` set to `minuspod` is created in the Standard mode with auto-process on. With the setting disabled, it is created as a direct feed and the response has `routeRefused: true`.
+- A request for `direct` on a feed that is already processed changes only the follow. The feed retains its mode.
+
+`POST /api/v1/client/library/match` follows the shows of an app's local library, typically at the first pairing. It accepts up to 500 entries, and a larger library is sent in several requests.
+
+- Each entry has `feedUrl` and an optional `showKey`, which the response returns as `clientShowKey`. A request with no `shows` list, or with more than 500 entries, returns 400.
+- If the server holds a feed at the address, the profile follows it with no fetch. The route of an existing follow is retained. The route of a new follow is that feed's default.
+- Otherwise, the server fetches the address under the [public-only rules](#feeds-that-a-device-adds) and adds a direct feed. A match never creates a processed feed.
+- Up to 8 new addresses are fetched at a time. An address that takes more than 20 seconds, or that is not finished when the request reaches 60 seconds, fails with `timeout`.
+- Two addresses that lead to one show end as one feed when one of them permanently redirects to the other. A guid or a moved-feed notice does not join two feeds.
+
+Each entry receives one result, in the order of the request. `result` is one of the values below, and a failure of one entry never changes the others.
+
+| `result` | Meaning |
+|---|---|
+| `followed_existing` | The server held the feed, or the fetch led to a feed that it holds. `show` is the library show. |
+| `added_direct` | The server added the feed as a direct feed and the profile follows it. `show` is the library show. |
+| `failed` | The entry was not followed. `error` names the category, and the result has no `show`. |
+
+`error` is one of `invalid_url`, `blocked_address`, `unreachable`, `timeout`, `not_a_feed`, `daily_limit`, or `internal_error`. An entry that is not an object with a `feedUrl` string returns `invalid_url`.
+
+- `timeout`, `daily_limit`, and `internal_error` can succeed if the same entry is sent again later. The other categories require a different address.
+- The response never states the fetched content or the address that the server reached, only the category.
+- The first match of a profile is exempt from the [daily limit of new feeds](#the-daily-limit-of-new-feeds). Every later match counts, and an entry over the limit fails with `daily_limit`.
+
+#### Show keys
+
+Every feed and episode of the client API has a `showKey`. The key is a UUID that an app can compute itself, and the server's key is the one that counts. The response to a follow and each result of a match return it, and the app adopts it.
+
+- A feed that an administrator added has the `podcast:guid` that its channel declares. Without a valid, non-nil declaration, its key is derived from the feed address. The derivation follows a permanent redirect or a moved-feed notice to the current address, lowercases the host, and drops a default port and a fragment.
+- A feed that a device added always has the key derived from its own address, as the server received it. A `podcast:guid`, a redirect, or a moved-feed notice in that feed never changes the key, so a feed cannot claim the key of another show.
+- A feed that is judged private is stored with no `podcast:guid`. Its key is derived from the stored address, and `publisherFeedUrl` is `null`.
+- If several feeds share one key, a lookup by key returns the feed that the profile follows. Otherwise it returns a feed that an administrator added, and then the oldest.
+- A follow of an address that permanently redirects to the address of an existing feed follows that feed.
+- Two addresses of one show that devices added, with no permanent redirect between them, are two feeds with two keys. The server does not merge them.
+
+`POST /api/v1/client/feeds/preview` and the charts return a `showKey` too. It is the key of the feed that the server holds at that address, or the key that a follow would give, and `null` for an address judged private.
+
+#### Resolving references
+
+`POST /api/v1/client/resolve` turns references from outside the library into episodes, for example an episode link that a listener opened in another app. It fetches nothing.
+
+- `references` holds up to 500 entries. Each has a `feedUrl` or a `podcastGuid`, with an `itemGuid` or an `enclosureUrl`. More than 500 entries returns 400.
+- A result is `found: true` with the episode and its `playback` object, or `found: false`. A result follows the order of the request.
+- The show is found by the stored address first, then by the `podcastGuid`, then by the key derived from `feedUrl`. The episode is found by the item GUID, else by the enclosure address.
+
+#### The daily limit of new feeds
+
+A profile adds at most `newFeedsPerDay` feeds that the server did not hold each day. The limit is in `GET/PUT /api/v1/settings/client`, with a default of 50 and a range of 1 to 500. It is shown in Settings > Device management > Limits.
+
+- A follow or a match entry counts if the server has to fetch an address that no feed holds. A follow of a feed that the server already holds never counts.
+- The count is taken before the fetch. An address that cannot be fetched, or that turns out to belong to an existing feed, gives the count back.
+- A follow over the limit returns 429 with `code` `daily_request_limit`, `resetAt` in milliseconds, `Retry-After`, and `pollAfter`. The message states that the daily limit of new feeds is reached. The server fetches nothing.
+- The day starts and ends at midnight in the server's time zone, as for the [daily request limit](#requesting-processing). A match entry over the limit fails with `daily_limit`, not a 429.
+- The first match of a profile does not count. The exemption is used once for each profile.
+- An administrator cannot reset this count. It is independent of the count of processing requests.
+
+#### Feeds that a device adds
+
+A feed that a paired device adds is marked as added by a device, and the server fetches it under stricter rules than a feed that an administrator adds.
+
+- The server fetches only public addresses. An address on a loopback, private, or link-local range, a name that resolves to one, and a redirect that leads to one are rejected on every fetch. This includes the feed refresh, the scheduled refresh, audio requests, and the redirect of a direct feed's audio.
+- The rules apply even if `MINUSPOD_ALLOW_PRIVATE_FEED_HOSTS` or `MINUSPOD_PRIVATE_FEED_HOSTS` allows the address for an administrator's feeds.
+- The mark remains on the feed until an administrator changes its address in the web UI or with `PATCH /api/v1/feeds/{slug}` and `sourceUrl`. The server then fetches the new address under the operator's rules.
+- An address over 2048 characters is rejected with `invalid_url`. A rejected address returns only a fixed category and message.
+- The server sends the Feed Added webhook event for a feed that a device adds, and it loads the episodes in the background.
+- The publisher's feed address is returned as `publisherFeedUrl` only when the server judges it public. For example, a token or key in the address, a private host, a non-default port, or an `itunes:block` tag marks it private.
+
+#### Discovery
+
+The discovery routes find shows and episodes. Each route below is in the search group, except the share route, which is in the library group.
+
+- `GET /api/v1/client/podcast-search?q=` searches the configured directory. The response is that of `GET /api/v1/podcast-search`.
+- `GET /api/v1/client/podcast-search/top` returns the chart of the configured provider. `category` is an iTunes genre ID, or a PodcastIndex category name of up to 40 letters, digits, spaces, underscores, ampersands, and hyphens. `country` is two letters and applies to iTunes, with `us` by default. `limit` is 1 to 100, with a default of 50.
+- A category that the configured provider has no chart for returns 400. A PodcastIndex chart without saved credentials returns 503. A provider failure returns 502 with a fixed message.
+- `GET /api/v1/client/youtube/search?q=` searches YouTube playlists and channels. `enabled` is `false` if YouTube feeds are off.
+- `POST /api/v1/client/feeds/preview` takes `sourceUrl` and returns a `ShowPreview`: `title`, `feedUrl`, `author`, `description`, `artworkUrl`, `showKey`, `onServer`, and up to 20 recent episodes with `episodeId`, `title`, `publishedAt`, and `durationSeconds`. It stores nothing and processes nothing.
+- A preview scans the first 500 entries for the 20 newest with audio. It accepts a body of up to 5 MiB, follows at most 5 redirects, and stops after 20 seconds. It uses the public-only rules and has no effect on the failure tracking of the host. A failure returns 400 with a fixed message.
+- `GET /api/v1/client/search?q=&limit=` searches the titles, descriptions, and transcripts of the followed shows. A hit has `type`, `episode`, and `snippet`. A `transcript` hit has `positionSeconds` and `mediaVersion`.
+- `positionSeconds` is the start of the first transcript segment that matches, in seconds on the cut that `mediaVersion` names. A hit has neither field if the transcript has no timing or no segment matches. An episode with no cut has `positionSeconds` on the original audio and no `mediaVersion`.
+- Search treats the query as text. Operators and quotes do not widen it, and they never cause an error. The positions of at most 25 transcript hits are read for each request.
+- `GET /api/v1/client/people/episodes?name=` or `?href=` returns episodes of the followed shows with a matching `podcast:person`. The name matches exactly, ignoring case, and the address matches exactly. The server maintains no index of people and reads at most 500 episodes with a person tag for each request. A page can therefore hold fewer than `limit` episodes and still have a `nextCursor`.
+- `GET /api/v1/client/feeds/{slug}/episodes/{episode_id}/share` returns `url`, the publisher's page for the episode, and `showUrl`, the publisher's page for the show. Both are `null` if the feed's address is not judged public. Each is also `null` if the publisher gave no link. A link is never returned if it is an address of this server or the media address, has a key, or is shaped like a private link.
+
+#### Podcasting 2.0 fields
+
+Library shows return the channel's `persons`, `podroll`, and `funding`. Episodes return `persons` from the item. The fields use the names of the Podcasting 2.0 tags and are cleaned again when they are returned.
+
+- A person has `name`, `role`, `group`, `img`, and `href`. A show returns at most 50 people and 50 `podroll` entries, and an episode returns at most 50 people.
+- A `podroll` entry has `feedGuid` or `feedUrl`. A `funding` entry has `url` and `text`, and a show returns at most 20.
+- An address that is not HTTP or HTTPS is returned as `null`. Markup in a value is never expanded.
+
 #### Rate limits of the client path
 
 A limit on the client path is counted per device, by device token. The devices of one household share an address, and a reverse proxy may hide the real one. Each device has a separate allowance for each group, so a burst of status requests does not block a sync.
@@ -1092,9 +1206,9 @@ A limit on the client path is counted per device, by device token. The devices o
 |---|---|---|
 | Status | The playback answer, `POST /client/episodes/prepare`, the change feed | 60 |
 | Sync | `POST /client/listening/sync`, `GET /client/listening/up-next` | 120 |
-| Search | The search routes, not built yet | 30 |
+| Search | The discovery and search routes. See [Discovery](#discovery). | 30 |
 | Feedback | The cut feedback routes, not built yet | 30 |
-| Library | The episode list of a show, and the library and show routes when they exist | 60 |
+| Library | The episode list of a show, the library routes, `POST /client/resolve`, `GET /client/feeds/{slug}`, and the share route | 60 |
 
 - The ping and the pairing claim have no token. They are counted per IP address: the claim at 10 per minute, and the ping at the default of 200 per minute. The other client routes without a group use that default per IP address.
 - A 429 includes the `Retry-After` header and `pollAfter` in the body, both in seconds. An app reads either one.
@@ -1109,6 +1223,11 @@ A limit on the client path is counted per device, by device token. The devices o
 - `GET/PUT /api/v1/settings/client` has two more limits: `requestsPerDay` and `latestPerRequest`. It also has `retentionProtectInUse` (default on) and `retentionProtectDays` (default 30, 1 to 365) for [Retention and episodes in use](#retention-and-episodes-in-use).
 - `GET /api/v1/settings/media-address`, `PUT /api/v1/settings/media-address`, and `POST /api/v1/settings/media-address/test` manage the media address. They are listed with the other settings routes.
 - Feeds have `mediaAddressOverride`, and episode detail and list rows have `mediaVersion`.
+- `GET/PUT /api/v1/settings/client` also has `newFeedsPerDay` (default 50, 1 to 500), the daily limit of [new feeds](#the-daily-limit-of-new-feeds) for each profile.
+- `processingMode` accepts `direct` on `POST /api/v1/feeds` and `PATCH /api/v1/feeds/{slug}`. Only a subscribed feed with an upstream RSS address can be direct, and any other feed returns 400. A direct feed lists episodes and never downloads or processes audio.
+- On a direct feed, each action that would process audio returns 409 and queues nothing. These are reprocess, full reprocess, re-detect, recut, streaming reprocess, reprocess all, retry ad detection, re-render segments, the bulk `process` and `reprocess` actions, and setting pass-through for an episode. Deleting episodes and clearing pass-through remain available.
+- Feed objects have `followerCount`, the number of profiles that follow the feed, which is 0 for a feed that nobody follows. `GET /api/v1/feeds?followers=none` returns only the feeds that nobody follows, and any other value returns 400. The filter works with `sortBy`, `limit`, and `page`.
+- A feed that a device added retains the [public-only fetch rules](#feeds-that-a-device-adds) until `PATCH /api/v1/feeds/{slug}` changes its `sourceUrl`. A configuration import never lifts them.
 - Rows of `GET /api/v1/history/downloads` have `device` (`id`, `name`, and `profileUsername`) when a device feed key made the download, and `null` otherwise. Such a row has no subscriber key.
 
 #### Retention and episodes in use
