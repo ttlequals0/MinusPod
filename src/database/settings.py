@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from typing import Any
 from collections.abc import Callable
 
+from flask import g, has_request_context
+
 import config
 from database.client_settings import (
     CLIENT_BOOL_SETTINGS, CLIENT_INT_SETTINGS, CLIENT_LIMITS, DEFAULT_FEEDBACK_MODE, DEFAULT_SERVER_NAME, FEEDBACK_MODES,
@@ -1610,6 +1612,16 @@ def migration_recorded(conn, name: str) -> bool:
     return conn.execute("SELECT 1 FROM schema_migrations WHERE name = ?", (name,)).fetchone() is not None
 
 
+def _request_settings(conn) -> dict | None:
+    """The setting values read so far in this request, dropped once the connection has changed any row."""
+    if not has_request_context():
+        return None
+    cached = g.get('_settings_cache')
+    if cached is None or cached[0] is not conn or cached[1] != conn.total_changes:
+        cached = g._settings_cache = (conn, conn.total_changes, {})
+    return cached[2]
+
+
 class SettingsMixin:
     """Settings management methods."""
 
@@ -1661,13 +1673,16 @@ class SettingsMixin:
             yield conn
 
     def get_setting(self, key: str) -> str | None:
-        """Get a setting value."""
+        """Get a setting value; within a request, repeat reads of a key are served until the connection writes."""
         conn = self.get_connection()
-        cursor = conn.execute(
-            "SELECT value FROM settings WHERE key = ?", (key,)
-        )
-        row = cursor.fetchone()
-        return row['value'] if row else None
+        cache = _request_settings(conn)
+        if cache is not None and key in cache:
+            return cache[key]
+        row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+        value = row['value'] if row else None
+        if cache is not None:
+            cache[key] = value
+        return value
 
     def get_json_setting(self, key: str, default=None):
         """The setting decoded as a JSON object, or `default` when it is missing, not JSON or not an object."""
