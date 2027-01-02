@@ -91,11 +91,6 @@ class LibraryMixin:
                     found.setdefault(shown, []).append(row)
         return found
 
-    def guid_held_by_other_feed(self, guid: str, podcast_id: int) -> bool:
-        """Whether another feed stores this guid as its show key."""
-        return self.get_connection().execute(
-            "SELECT 1 FROM podcasts WHERE lower(source_guid) = ? AND id != ? LIMIT 1", (guid.lower(), podcast_id)).fetchone() is not None
-
     def get_podcast_rows_by_addresses(self, urls) -> dict[str, dict]:
         """{derived key of the address: preferred podcast row} for the addresses given, equal after host, port and fragment are normalised."""
         wanted = {derived_guid(u) for u in urls if u}

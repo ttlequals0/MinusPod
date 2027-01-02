@@ -390,8 +390,8 @@ def _refresh_source_guid(slug, prev, feed_url, meta, channel_elem):
         declared=identity['declared_guid'], blocked=identity['blocked'], served_guid=served,
         generator=identity['generator'],
         public_hosts=[sig for _, sigs in db.get_ad_scope_signatures('platforms') for sig in sigs])
-    if guid and prev.get('device_added') and db.guid_held_by_other_feed(guid, prev['id']):
-        # A feed a device added never takes a key that another feed holds: it keeps the key of its own address.
+    if guid and prev.get('device_added'):
+        # A feed a device added keeps the key of its own address, whatever guid or redirect it claims.
         guid, status = derived_guid(feed_url), STATUS_DERIVED
     if (guid, status) == (prev.get('source_guid'), prev.get('source_guid_status')):
         return

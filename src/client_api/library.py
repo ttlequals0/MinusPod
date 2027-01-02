@@ -9,7 +9,7 @@ from base_url import served_base_url
 from client_api import client
 from client_api.auth import client_error
 from client_api.episodes import _after, _page_limit, MAX_PAGE
-from client_api.binding import bind_or_rekey, lookup_before_fetch
+from client_api.binding import bind_after_fetch, lookup_before_fetch
 from client_api.feed_add import (
     CATEGORY_TEXT, DAILY_LIMIT, INTERNAL, INVALID_URL, FeedAddError, FetchedFeed, check_feed_url, create_feed, fetch_feed, fetch_many,
     route_for_feed,
@@ -136,7 +136,7 @@ def _add_feed(db, profile_id: int, url: str, requested: str | None):
     try:
         fetched = fetch_feed(RSSParser(), url)
         with _create_lock:
-            existing, fetched = bind_or_rekey(db, fetched)
+            existing = bind_after_fetch(db, fetched)
             if existing is None:
                 return create_feed(db, fetched, requested, profile_id)
     except FeedAddError as exc:
@@ -315,7 +315,7 @@ def _settle(db, profile_id: int, podcast: dict | None, outcome) -> tuple[dict, s
     if not isinstance(outcome, FetchedFeed):
         raise outcome if isinstance(outcome, FeedAddError) else FeedAddError(INTERNAL)
     with _create_lock:
-        podcast, outcome = bind_or_rekey(db, outcome)
+        podcast = bind_after_fetch(db, outcome)
         if podcast is None:
             podcast, route, refused = create_feed(db, outcome, None, profile_id)
             db.follow_show(profile_id, podcast['id'], route)

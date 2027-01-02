@@ -1,26 +1,11 @@
 """Which existing feed a device's follow binds to: the address first, then a shared show key only when something corroborates it."""
-from dataclasses import replace
-
 from client_api.feed_add import FetchedFeed
-from utils.source_guid import STATUS_DERIVED, derived_guid
+from utils.source_guid import derived_guid
 
 
 def corroborated_cheaply(row: dict) -> bool:
-    """A key match that needs no fetch to trust: the feed was added by the administrator."""
+    """A key match that can be trusted: the administrator added the feed. A redirect or moved-feed notice is evidence only about the feed that emits it."""
     return not row.get('device_added')
-
-
-def corroborated(row: dict, fetched: FetchedFeed) -> bool:
-    """A feed that shares the fetched feed's key is the same show: the administrator added it, or a permanent redirect or moved-feed notice links the two addresses.
-
-    Host equality is not evidence: shows share hosts.
-    """
-    if corroborated_cheaply(row):
-        return True
-    keyed_by = (row.get('source_guid') or '').lower()
-    return (derived_guid(row.get('source_url')) == derived_guid(fetched.canonical)
-            or (row.get('source_guid_status') == STATUS_DERIVED and keyed_by in (
-                derived_guid(fetched.canonical), derived_guid(fetched.url))))
 
 
 def lookup_before_fetch(url: str, client_key: str | None, by_address: dict, by_key: dict) -> tuple[dict | None, dict | None]:
@@ -41,13 +26,4 @@ def bind_after_fetch(db, fetched: FetchedFeed) -> dict | None:
     if found is not None:
         return found
     sharing = db.get_podcast_rows_sharing_show_keys([fetched.show_key]).get(fetched.show_key.lower(), [])
-    return next((row for row in sharing if corroborated(row, fetched)), None)
-
-
-def bind_or_rekey(db, fetched: FetchedFeed) -> tuple[dict | None, FetchedFeed]:
-    """(existing feed, feed to create): an uncorroborated key collision is created under the key of its own address, so keys stay unique."""
-    found = bind_after_fetch(db, fetched)
-    if found is not None or not db.get_podcast_rows_sharing_show_keys([fetched.show_key]).get(fetched.show_key.lower()):
-        return found, fetched
-    own = derived_guid(fetched.url)
-    return None, replace(fetched, source_guid=own, source_guid_status=STATUS_DERIVED, show_key=own)
+    return next((row for row in sharing if corroborated_cheaply(row)), None)

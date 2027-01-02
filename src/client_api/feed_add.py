@@ -20,7 +20,7 @@ from database.podcasts import BUILTIN_FEED_SLUGS
 from rss_parser import RSSParser
 from utils.http import log_ssrf_failure, safe_url_for_log
 from utils.safe_http import strict_feed_trust, validate_feed_source_url
-from utils.source_guid import derived_guid, resolve_source_guid
+from utils.source_guid import STATUS_DERIVED, derived_guid, resolve_source_guid
 from utils.url import SSRFError, classify_ssrf, reject_url_whitespace
 from utils.validation import is_valid_slug
 
@@ -154,7 +154,8 @@ def route_for_feed(db, podcast: dict, requested: str | None) -> tuple[str, bool]
 def create_feed(db, fetched: FetchedFeed, requested: str | None, profile_id: int) -> tuple[dict, str, bool]:
     """Create the fetched feed as a direct feed, or a standard auto-processed one when the device asked and may; (row, route, refused)."""
     processed = requested == ROUTE_MINUSPOD and client_bool_setting(db, 'deviceCanAddProcessedShow')
-    updates = {'source_guid': fetched.source_guid, 'source_guid_status': fetched.source_guid_status}
+    # A feed a device adds is keyed by its own address, never by a guid or a redirect it claims.
+    updates = {'source_guid': derived_guid(fetched.url), 'source_guid_status': STATUS_DERIVED}
     updates.update(PROCESSING_MODE_COLUMN_UPDATES[PROCESSING_MODE_STANDARD] if processed else {'direct_enabled': 1})
     if processed:
         updates['auto_process_override'] = 'true'

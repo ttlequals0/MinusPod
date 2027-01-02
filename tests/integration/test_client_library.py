@@ -277,14 +277,14 @@ def test_following_a_new_feed_fetches_it_once_and_adds_it_as_direct_with_the_ser
     assert db.new_feeds_used_today(db.first_profile_id()) == 1
 
 
-def test_a_declared_guid_is_the_key_and_a_client_computed_key_matches_the_server(client, db, device, web):
-    declared, plain = 'https://example.com/declared.xml', 'https://example.com/plain.xml'
-    web.feeds[declared] = feed_xml('Declared', guid='77777777-7777-4777-8777-777777777777')
+def test_a_client_computed_key_equals_the_servers_for_a_declared_guid_and_for_none(client, db, device, web):
+    guid = '77777777-7777-4777-8777-777777777777'
+    seed_feed(db, 'admin-declared', guid=guid, url='https://example.com/declared.xml', follow_for=db.first_profile_id())
+    plain = 'https://example.com/plain.xml'
     web.feeds[plain] = feed_xml('Plain')
-    a = put_show(client, derived_guid(declared), device(), feedUrl=declared).get_json()
-    b = put_show(client, derived_guid(plain), device(), feedUrl=plain).get_json()
-    assert a['showKey'] == '77777777-7777-4777-8777-777777777777'
-    assert b['showKey'] == derived_guid(plain)
+    shows = {s['slug']: s for s in client.get(f'{BASE}/library', headers=device()).get_json()['shows']}
+    assert shows['admin-declared']['showKey'] == guid
+    assert put_show(client, derived_guid(plain), device(), feedUrl=plain).get_json()['showKey'] == derived_guid(plain)
 
 
 def test_two_addresses_of_one_show_linked_by_a_redirect_end_as_one_feed(client, db, device, web):
@@ -296,16 +296,16 @@ def test_two_addresses_of_one_show_linked_by_a_redirect_end_as_one_feed(client, 
     a = put_show(client, guid, device(), feedUrl=one).get_json()
     assert db.new_feeds_used_today(db.first_profile_id()) == 1
     b = put_show(client, '99999999-9999-4999-8999-999999999999', device(), feedUrl=two).get_json()
-    assert a['slug'] == b['slug'] and b['showKey'] == guid
+    assert a['slug'] == b['slug'] and b['showKey'] == derived_guid(one)
     assert db.get_connection().execute('SELECT COUNT(*) FROM podcasts').fetchone()[0] == 1
     assert db.new_feeds_used_today(db.first_profile_id()) == 1
 
 
-def test_a_permanent_redirect_gives_the_key_of_its_target(client, db, device, web):
+def test_a_device_added_feed_keeps_the_key_of_its_own_address_whatever_it_redirects_to(client, db, device, web):
     old, new = 'https://example.com/old.xml', 'https://example.com/new-home.xml'
     web.feeds[old] = feed_xml('Moved')
     web.permanent[old] = new
-    assert put_show(client, derived_guid(old), device(), feedUrl=old).get_json()['showKey'] == derived_guid(new)
+    assert put_show(client, derived_guid(old), device(), feedUrl=old).get_json()['showKey'] == derived_guid(old)
 
 
 def test_a_new_show_requested_through_minuspod_is_processed_even_with_auto_process_off(client, db, device, web):
@@ -1071,7 +1071,7 @@ def test_after_the_squatting_sequence_the_two_feeds_have_different_keys(client, 
     _squat_web(web)
     real = put_show(client, GUID, device(), feedUrl=REAL).get_json()
     fake = put_show(client, GUID, second, feedUrl=FAKE).get_json()
-    assert real['showKey'] == GUID and fake['showKey'] == derived_guid(FAKE) != GUID
+    assert real['showKey'] == derived_guid(REAL) and fake['showKey'] == derived_guid(FAKE) != real['showKey']
     row = db.get_podcast_row(fake['slug'])
     assert row['source_guid'] == derived_guid(FAKE) and row['source_guid_status'] == 'derived'
     with patch.object(feeds_mod.rss_parser, 'fetch_feed_conditional', return_value=(web.feeds[FAKE], None, None)), \
@@ -1115,3 +1115,54 @@ def test_a_pre_existing_collision_resolves_per_profile(client, db, device, secon
     assert prepared.status_code in (202, 200) and prepared.get_json()['episodes'][0]['slug'] == 'collide-b'
     assert client.delete(f'{BASE}/library/shows/{GUID}', headers=device()).status_code == 204
     assert db.get_profile_follow(db.first_profile_id(), b) is None and db.get_profile_follow(second_profile_id(db), a)
+
+
+# --- a feed's own claim of another address is no evidence for that address ---------------------------------------
+
+ATTACKER = 'https://attacker.example.net/claims.xml'
+
+
+def _claim_sequence(client, db, device, second, web, *, notice):
+    web.feeds[REAL] = feed_xml('Real Show')
+    claim = feed_xml('Fake Show')
+    if notice:
+        claim = claim.replace('</channel>', f'<itunes:new-feed-url>{REAL}</itunes:new-feed-url></channel>')
+    else:
+        web.permanent[ATTACKER] = REAL
+    web.feeds[ATTACKER] = claim
+    fake = put_show(client, derived_guid(REAL), second, feedUrl=ATTACKER).get_json()
+    real = put_show(client, derived_guid(REAL), device(), feedUrl=REAL).get_json()
+    return fake, real
+
+
+@pytest.mark.parametrize('notice', [True, False], ids=['moved-feed notice', 'permanent redirect'])
+def test_a_feed_that_claims_to_be_the_real_address_never_holds_its_key(client, db, device, second, web, notice):
+    fake, real = _claim_sequence(client, db, device, second, web, notice=notice)
+    assert fake['slug'] != real['slug']
+    assert fake['publisherFeedUrl'] == ATTACKER and real['publisherFeedUrl'] == REAL
+    assert real['showKey'] == derived_guid(REAL) and fake['showKey'] == derived_guid(ATTACKER) != real['showKey']
+    assert db.get_connection().execute('SELECT COUNT(*) FROM podcasts').fetchone()[0] == 2
+    assert [s['slug'] for s in client.get(f'{BASE}/library', headers=device()).get_json()['shows']] == [real['slug']]
+
+
+def test_following_an_old_address_that_redirects_to_an_existing_feed_binds_to_that_feed(client, db, device, second, web):
+    old = 'https://old.example.org/moved.xml'
+    web.feeds[REAL] = feed_xml('Real Show')
+    web.feeds[old] = feed_xml('Real Show')
+    web.permanent[old] = REAL
+    real = put_show(client, derived_guid(REAL), second, feedUrl=REAL).get_json()
+    bound = put_show(client, derived_guid(old), device(), feedUrl=old).get_json()
+    assert bound['slug'] == real['slug'] and bound['publisherFeedUrl'] == REAL
+    assert db.get_connection().execute('SELECT COUNT(*) FROM podcasts').fetchone()[0] == 1
+
+
+def test_a_device_added_feed_is_keyed_by_its_own_address_even_with_a_declared_guid(client, db, device, web):
+    web.feeds[REAL] = feed_xml('Real Show', guid=GUID)
+    show = put_show(client, GUID, device(), feedUrl=REAL).get_json()
+    assert show['showKey'] == derived_guid(REAL) != GUID
+    with patch.object(feeds_mod.rss_parser, 'fetch_feed_conditional', return_value=(web.feeds[REAL], None, None)), \
+            patch.object(feeds_mod.storage, 'download_artwork'):
+        feeds_mod.refresh_rss_feed(show['slug'], REAL, force=True)
+    assert db.get_podcast_row(show['slug'])['source_guid'] == derived_guid(REAL)
+    seed_feed(db, 'admin-version', guid=GUID, url='https://admin.example.com/a.xml')
+    assert put_show(client, GUID, device()).get_json()['slug'] == 'admin-version'
