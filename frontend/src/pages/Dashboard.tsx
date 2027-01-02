@@ -44,7 +44,7 @@ const DASHBOARD_VIEW_OPTIONS = [
 const FEEDS_PER_PAGE = 24;
 
 // Feeds page lives in the URL so Back from a feed returns to the same page.
-const DASHBOARD_PARAM_DEFAULTS = { page: '1' };
+const DASHBOARD_PARAM_DEFAULTS = { page: '1', followers: '' };
 
 // Labelled actions show from md; they sit beside the title only from lg.
 const dashboardHeader = 'flex min-w-0 flex-col gap-4 mb-6 lg:flex-row lg:items-start lg:justify-between';
@@ -64,17 +64,18 @@ function Dashboard() {
   // not only under Settings > Data Management.
   const [opmlExportOpen, setOpmlExportOpen] = useState(false);
 
-  const { readPage, write } = useUrlParams(DASHBOARD_PARAM_DEFAULTS, { resetKey: 'page' });
+  const { readPage, readOneOf, write } = useUrlParams(DASHBOARD_PARAM_DEFAULTS, { resetKey: 'page' });
   // Last page count the server reported; clamps the URL page so a shrunken list never strands the pager.
   const [knownPages, setKnownPages] = useState<number | undefined>(undefined);
   const feedsPage = readPage('page', knownPages);
+  const followersFilter = readOneOf('followers', ['none', ''] as const, '') === 'none' ? 'none' as const : undefined;
   const setFeedsPage = (next: number) => write({ page: String(next) });
   const isEpisodesView = dashboardView === 'episodes';
   // The server orders the whole list before slicing the page, so the browser
   // must not re-sort what it receives.
   const pageParams = {
     page: feedsPage, limit: FEEDS_PER_PAGE,
-    sortBy, sortDir: feedSortDirection(sortBy),
+    sortBy, sortDir: feedSortDirection(sortBy), followers: followersFilter,
   };
 
   // Each view fetches only its own projection: the Podcasts grid never pays
@@ -250,6 +251,9 @@ function Dashboard() {
       <div className={dashboardHeader}>
         <div className="w-full lg:w-auto flex min-w-0 flex-wrap items-baseline gap-x-3">
           <h1 className={pageTitle}>Feeds</h1>
+          {followersFilter && (
+            <span className="text-sm text-muted-foreground">Showing feeds with no followers</span>
+          )}
           {lastRefreshCompletedAt && (
             <span
               className="text-sm text-muted-foreground"
@@ -292,6 +296,8 @@ function Dashboard() {
             onViewModeChange={setViewMode}
             sortBy={sortBy}
             onSortChange={(next) => { setSortBy(next); write({}); }}
+            followersFilter={followersFilter}
+            onFollowersFilterChange={(next) => write({ followers: next ?? '' })}
             episodesPerPodcast={episodesPerPodcast}
             onEpisodesPerPodcastChange={(n) => setEpisodesPerPodcast(clampEpisodesPerPodcast(n))}
             perPodcastMin={MIN_EPISODES_PER_PODCAST}
@@ -347,7 +353,18 @@ function Dashboard() {
         </div>
       </div>
 
-      {totalFeeds === 0 ? (
+      {totalFeeds === 0 && followersFilter ? (
+        <div className="text-center py-12 bg-card rounded-lg border border-border">
+          <p className="text-muted-foreground mb-4">Every feed has at least one follower.</p>
+          <button
+            type="button"
+            onClick={() => write({ followers: '' })}
+            className={`${btnLg} touch-target ${btnSecondary}`}
+          >
+            Show all feeds
+          </button>
+        </div>
+      ) : totalFeeds === 0 ? (
         <div className="text-center py-12 bg-card rounded-lg border border-border">
           <p className="text-muted-foreground mb-4">No feeds yet.</p>
           <Link

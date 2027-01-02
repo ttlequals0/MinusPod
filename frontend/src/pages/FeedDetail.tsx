@@ -41,7 +41,8 @@ import PodcastAdDistributionPanel from './feeds/PodcastAdDistributionPanel';
 import RecentsFeedPanel from './feeds/RecentsFeedPanel';
 import CueTemplatesPanel from './feeds/CueTemplatesPanel';
 import { formatStorage } from './settings/settingsUtils';
-import { formatDateTime, plural } from '../utils/format';
+import { followerLabel, formatDateTime, plural } from '../utils/format';
+import { DIRECT_FEED_NOTE } from './feeds/processingMode';
 import QueryError from '../components/QueryError';
 import RichText from '../components/RichText';
 import { Modal, ConfirmModal, dialogFooterBtn } from '../components/Modal';
@@ -469,6 +470,8 @@ function FeedDetail() {
     ['completed', 'failed', 'permanently_failed', 'deferred', 'streamed'].includes(ep.status)
   ).length;
   const hasSelection = effectiveSelectedIds.size > 0;
+  // A direct feed is never processed, so the server answers 409 to every processing action.
+  const isDirect = feed?.processingMode === 'direct';
   const requestBulkReprocess = (action: BulkAction) => {
     if (feed?.processingMode === 'passthrough') setReprocessConfirm(action);
     else bulkMutation.mutate({ action });
@@ -721,8 +724,10 @@ function FeedDetail() {
                 </button>
               </div>
             )}
+            {isDirect && <p className="mt-4 text-sm text-muted-foreground">{DIRECT_FEED_NOTE}</p>}
             <div className="mt-4 flex flex-wrap gap-4 text-sm text-muted-foreground">
               <span>{feed.episodeCount} episodes</span>
+              {followerLabel(feed.followerCount) && <span>{followerLabel(feed.followerCount)}</span>}
               {feed.lastRefreshed && (
                 <span>Updated {formatDateTime(feed.lastRefreshed)}</span>
               )}
@@ -951,7 +956,7 @@ function FeedDetail() {
               </button>
             </div>
             <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
-              {discoveredCount + pendingCount > 0 && (
+              {!isDirect && discoveredCount + pendingCount > 0 && (
                 <button
                   onClick={() => bulkMutation.mutate({ action: 'process' })}
                   disabled={selectionBusy}
@@ -960,7 +965,7 @@ function FeedDetail() {
                   {bulkMutation.isPending ? 'Processing...' : `Process now (${discoveredCount + pendingCount})`}
                 </button>
               )}
-              {processedCount > 0 && (
+              {!isDirect && processedCount > 0 && (
                 <DropdownMenu
                   triggerLabel={`Reprocess (${processedCount})`}
                   triggerClassName={`${btnBase} ${btnPrimary} w-full sm:w-auto`}
@@ -979,7 +984,7 @@ function FeedDetail() {
               )}
               {/* Pass-through applies regardless of episode status; only actively
                   processing rows are excluded from selection in the first place. */}
-              <DropdownMenu
+              {!isDirect && <DropdownMenu
                 triggerLabel={`Pass-through (${effectiveSelectedIds.size})`}
                 triggerClassName={`${btnBase} ${btnSecondary} w-full sm:w-auto`}
                 disabled={selectionBusy}
@@ -997,7 +1002,7 @@ function FeedDetail() {
                     onClick: () => passthroughMutation.mutate({ enabled: false }),
                   },
                 ]}
-              />
+              />}
             </div>
             {(bulkDeleteRemovesEpisodes ? effectiveSelectedIds.size > 0 : processedCount > 0) && (
               <button

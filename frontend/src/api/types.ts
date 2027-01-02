@@ -22,7 +22,7 @@ export type EpisodeStatusKey = typeof EPISODE_STATUS_KEYS[number];
 
 export type EpisodeStatusCounts = Record<EpisodeStatusKey, number>;
 
-export type ProcessingMode = 'passthrough' | 'skip_detection' | 'keep_content' | 'standard' | 'cue_only';
+export type ProcessingMode = 'direct' | 'passthrough' | 'skip_detection' | 'keep_content' | 'standard' | 'cue_only';
 
 // Mode an episode was processed in; sponsorblock and patterns are recorded only, never a feed setting.
 export type ProcessedMode = ProcessingMode | 'sponsorblock' | 'patterns';
@@ -51,6 +51,8 @@ export interface Feed {
   // default for feeds pulled from a source URL. Absent on backends that
   // predate local feeds, which read as 'subscribed'.
   feedType?: 'subscribed' | 'local' | 'recents' | 'youtube';
+  // Profiles that follow this feed; absent on older backends.
+  followerCount?: number;
   // Server-declared delete rules; absent on older backends.
   ownsEpisodeRows?: boolean;
   bulkDeleteRemovesEpisodes?: boolean;

@@ -20,7 +20,7 @@ import { badgeBase, tint } from '../components/badgeStyles';
 import DraftNumberInput, { parseOptionalNumber } from '../components/DraftNumberInput';
 import { btnBase, btnLg, btnPrimary, btnSecondary, btnGhost, touchTarget } from '../components/buttonStyles';
 import { focusRing, inputBase, selectBase, textareaBase, labelBase, fileInputBase } from '../components/fieldStyles';
-import { CREATE_PROCESSING_MODES, KEEP_CONTENT_DISABLED_NOTE, PROCESSING_MODE_LABELS } from './feeds/processingMode';
+import { CREATE_PROCESSING_MODES, KEEP_CONTENT_DISABLED_NOTE, PROCESSING_MODE_HINTS, PROCESSING_MODE_LABELS } from './feeds/processingMode';
 import { isLlmEnabled } from '../hooks/useLlmEnabled';
 import { IS_DEMO } from '../demo/flag';
 import { DemoExplainer } from '../components/DemoExplainer';
@@ -523,7 +523,7 @@ function AddFeed() {
   const [autoProcessOverride, setAutoProcessOverride] = useState<boolean | null>(null);
   const [maxEpisodes, setMaxEpisodes] = useState<string>('');
   const [onlyExposeProcessedEpisodes, setOnlyExposeProcessedEpisodes] = useState<boolean | null>(null);
-  const [processingMode, setProcessingMode] = useState<ProcessingMode>('standard');
+  const [selectedMode, setProcessingMode] = useState<ProcessingMode>('standard');
 
   // Search state
   const [searchResults, setSearchResults] = useState<PodcastSearchResult[]>([]);
@@ -543,6 +543,8 @@ function AddFeed() {
   // URL validation (only when it looks like a URL)
   const isYouTube = isYouTubeInput(inputValue);
   const youtubeInDemo = IS_DEMO && isYouTube;
+  // The server rejects direct for a YouTube feed, so the choice falls back to standard there.
+  const processingMode: ProcessingMode = isYouTube && selectedMode === 'direct' ? 'standard' : selectedMode;
   const urlValidation = useMemo(() => {
     if (!isUrl) return { isValid: false, error: null, warning: null };
     const result = validateUrl(inputValue.trim());
@@ -929,12 +931,17 @@ function AddFeed() {
                 value={processingMode}
                 onChange={(e) => setProcessingMode(e.target.value as ProcessingMode)}
                 className={`${selectBase} w-full`}
-                aria-describedby={llmOff ? 'processingMode-llm-disabled' : undefined}
+                aria-describedby={[processingMode === 'direct' && 'processingMode-direct-help', llmOff && 'processingMode-llm-disabled'].filter(Boolean).join(' ') || undefined}
               >
-                {CREATE_PROCESSING_MODES.map((m) => (
+                {CREATE_PROCESSING_MODES.filter((m) => m !== 'direct' || !isYouTube).map((m) => (
                   <option key={m} value={m} disabled={m === 'keep_content' && llmOff}>{PROCESSING_MODE_LABELS[m]}</option>
                 ))}
               </select>
+              {processingMode === 'direct' && (
+                <p id="processingMode-direct-help" className="mt-1 text-sm text-muted-foreground">
+                  {PROCESSING_MODE_HINTS.direct.text}
+                </p>
+              )}
               {llmOff && (
                 <p id="processingMode-llm-disabled" className="mt-1 text-sm text-muted-foreground">
                   {KEEP_CONTENT_DISABLED_NOTE}

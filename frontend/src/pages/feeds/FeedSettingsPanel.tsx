@@ -50,7 +50,7 @@ import { isSystemOneChapterRoute } from '../settings/systemoneWarnings';
 import { BLOCK_REACH_HELP } from '../settings/AudioCueDetectionSection';
 import { isLlmEnabled } from '../../hooks/useLlmEnabled';
 import { GENERATE_AS_AUTO_NOTE, LlmDisabledNote, LlmGate } from '../settings/LlmGate';
-import { KEEP_CONTENT_DISABLED_NOTE, PROCESSING_MODE_LABELS, PROCESSING_MODE_ORDER, processingModeHint } from './processingMode';
+import { directModeAllowed, KEEP_CONTENT_DISABLED_NOTE, PROCESSING_MODE_LABELS, PROCESSING_MODE_ORDER, processingModeHint } from './processingMode';
 
 const rowLabelTopSm = `${rowLabel} sm:pt-0.5`;
 
@@ -990,7 +990,7 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                     className={`self-start min-w-0 max-w-full disabled:opacity-50 ${selectBase} pl-2`}
                     aria-describedby={keepContentBlocked ? 'processing-mode-help processing-mode-llm-disabled' : 'processing-mode-help'}
                   >
-                    {PROCESSING_MODE_ORDER.map((m) => (
+                    {PROCESSING_MODE_ORDER.filter((m) => m !== 'direct' || directModeAllowed(feed.feedType) || processingMode === 'direct').map((m) => (
                       <option key={m} value={m} disabled={(m === 'cue_only' && !cueOnlyEligible) || (m === 'keep_content' && llmDisabled && processingMode !== 'keep_content')}>
                         {PROCESSING_MODE_LABELS[m]}
                       </option>

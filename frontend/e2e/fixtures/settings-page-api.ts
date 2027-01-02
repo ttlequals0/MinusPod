@@ -1,7 +1,7 @@
 import type { Page, Route } from '@playwright/test';
 import { apiPath, fulfillJson, notMocked } from './api-mock';
 import { settingsFixture } from './settings-page';
-import { processingTimeouts, sharedStub } from './stubs';
+import { exampleFeed, processingTimeouts, sharedStub } from './stubs';
 
 export const PROFILES = [
   { id: 1, username: 'owner', displayName: 'Owner', createdAt: 1_700_000_000_000, deviceCount: 0, requestsToday: 0 },
@@ -23,7 +23,7 @@ export async function settingsPageApi(page: Page, extra: (path: string) => Stub 
     else if (p === '/settings/processing-timeouts') body = processingTimeouts;
     else if (p === '/settings/webhooks') body = { webhooks: [] };
     else if (p === '/auth/tokens') body = { tokens: [] };
-    else if (p === '/feeds') body = { feeds: [{ slug: 'example-podcast', title: 'Example Podcast' }], lastRefreshCompletedAt: null };
+    else if (p === '/feeds') body = { feeds: [exampleFeed()], lastRefreshCompletedAt: null };
     else if (p.endsWith('/problems')) body = { count: 0, threshold: 3, problems: [] };
     body ??= sharedStub(p);
     if (body === undefined) return notMocked(route);

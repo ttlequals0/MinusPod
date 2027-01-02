@@ -29,6 +29,13 @@ const LIMIT_FIELDS: { name: LimitName; label: string; help: string; min: number;
   { name: 'eventRetentionDays', label: 'Change history retention (days)', help: 'How long the change feed and deletion markers are kept.', min: 1, max: 365 },
   { name: 'requestsPerDay', label: 'Requests per profile per day', help: "Processing requests that one profile can make each day. The day resets at midnight in the server's time zone.", min: 1, max: 1000 },
   { name: 'latestPerRequest', label: 'Latest episodes per request', help: "How many of a show's latest episodes an app can include in a single request.", min: 1, max: 50 },
+  {
+    name: 'newFeedsPerDay',
+    label: 'New feeds per profile per day',
+    help: "How many new shows one profile can add to the server each day. A show the server already has does not count, and a profile's first library match is exempt.",
+    min: 1,
+    max: 500,
+  },
 ];
 
 type Draft = Record<LimitName, number | null>;

@@ -15,7 +15,7 @@ vi.mock('../../../api/clientAdmin', () => ({
 const limits = {
   profiles: 50, devicesPerProfile: 25, itemsPerProfile: 200_000, itemBytesPerProfile: 67_108_864,
   statisticsRowsPerProfile: 1_000_000, eventRetentionDays: 30, pairingCodeMinutes: 10, pairingPinAttempts: 5,
-  requestsPerDay: 50, latestPerRequest: 10,
+  requestsPerDay: 50, latestPerRequest: 10, newFeedsPerDay: 50,
 };
 
 function renderBlock() {
@@ -29,7 +29,7 @@ beforeEach(() => {
 });
 
 describe('ClientLimitsBlock', () => {
-  it('shows the ten limits', async () => {
+  it('shows the eleven limits', async () => {
     renderBlock();
     expect((await screen.findByLabelText('Profiles per server') as HTMLInputElement).value).toBe('50');
     expect((screen.getByLabelText('Devices per profile') as HTMLInputElement).value).toBe('25');
@@ -41,7 +41,9 @@ describe('ClientLimitsBlock', () => {
     expect((screen.getByLabelText('Change history retention (days)') as HTMLInputElement).value).toBe('30');
     expect((screen.getByLabelText('Requests per profile per day') as HTMLInputElement).value).toBe('50');
     expect((screen.getByLabelText('Latest episodes per request') as HTMLInputElement).value).toBe('10');
-    expect(screen.getAllByRole('spinbutton')).toHaveLength(10);
+    expect((screen.getByLabelText('New feeds per profile per day') as HTMLInputElement).value).toBe('50');
+    expect(screen.getAllByRole('spinbutton')).toHaveLength(11);
+    expect(screen.getByText(/a profile's first library match is exempt/)).toBeTruthy();
     expect(screen.getByText(/resets at midnight in the server's time zone/)).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Save limits' }) as HTMLButtonElement).disabled).toBe(true);
   });
@@ -84,6 +86,8 @@ describe('ClientLimitsBlock', () => {
     ['Change history retention (days)', '366', 'Enter a whole number from 1 to 365.'],
     ['Requests per profile per day', '1001', 'Enter a whole number from 1 to 1,000.'],
     ['Latest episodes per request', '51', 'Enter a whole number from 1 to 50.'],
+    ['New feeds per profile per day', '501', 'Enter a whole number from 1 to 500.'],
+    ['New feeds per profile per day', '0', 'Enter a whole number from 1 to 500.'],
   ])('blocks %s outside its range', async (label, value, message) => {
     const user = userEvent.setup();
     renderBlock();
@@ -120,6 +124,17 @@ describe('ClientLimitsBlock', () => {
     await user.type(latest, '5');
     await user.click(screen.getByRole('button', { name: 'Save limits' }));
     await waitFor(() => expect(api.update).toHaveBeenCalledWith({ limits: { ...limits, requestsPerDay: 120, latestPerRequest: 5 } }));
+  });
+
+  it('saves the new-feeds limit', async () => {
+    const user = userEvent.setup();
+    renderBlock();
+    const field = await screen.findByLabelText('New feeds per profile per day');
+    await user.clear(field);
+    await user.type(field, '120');
+    await user.click(screen.getByRole('button', { name: 'Save limits' }));
+    await waitFor(() => expect(api.update).toHaveBeenCalledWith({ limits: { ...limits, newFeedsPerDay: 120 } }));
+    expect(await screen.findByText('Limits saved.')).toBeTruthy();
   });
 
   it('shows a server error for a new limit', async () => {

@@ -16,7 +16,7 @@ const CLIENT_SETTINGS = {
   limits: {
     profiles: 50, devicesPerProfile: 25, itemsPerProfile: 200_000, itemBytesPerProfile: 67_108_864,
     statisticsRowsPerProfile: 1_000_000, eventRetentionDays: 30, pairingCodeMinutes: 10, pairingPinAttempts: 5,
-    requestsPerDay: 50, latestPerRequest: 10,
+    requestsPerDay: 50, latestPerRequest: 10, newFeedsPerDay: 50,
   },
 };
 
@@ -100,13 +100,13 @@ test('section: no sideways scroll, touch floor, screenshots', async ({ page }) =
   await runSection(page);
 });
 
-test('limits block: ten fields, no sideways scroll, touch floor', async ({ page }) => {
+test('limits block: eleven fields, no sideways scroll, touch floor', async ({ page }) => {
   await mockApi(page);
   const section = await openSection(page);
   const width = page.viewportSize()!.width;
   const limits = section.locator('form', { has: page.getByRole('button', { name: 'Save limits' }) });
-  await expect(limits.getByRole('spinbutton')).toHaveCount(10);
-  for (const label of ['Sync items per profile', 'Stored item size per profile (bytes)', 'Statistics rows per profile', 'Change history retention (days)', 'Requests per profile per day', 'Latest episodes per request']) {
+  await expect(limits.getByRole('spinbutton')).toHaveCount(11);
+  for (const label of ['Sync items per profile', 'Stored item size per profile (bytes)', 'Statistics rows per profile', 'Change history retention (days)', 'Requests per profile per day', 'Latest episodes per request', 'New feeds per profile per day']) {
     await expect(limits.getByLabel(label)).toBeVisible();
   }
   await expect(limits.getByText(/resets at midnight in the server's time zone/)).toBeVisible();
@@ -122,6 +122,11 @@ test('limits block: ten fields, no sideways scroll, touch floor', async ({ page 
   await shoot(page, `limits-more-${width}`, 'limits');
   await scrollTo(page, limits.getByLabel('Requests per profile per day'), 200);
   await shoot(page, `limits-requests-${width}`, 'limits');
+  await scrollTo(page, limits.getByLabel('New feeds per profile per day'), 200);
+  await shoot(page, `limits-new-feeds-${width}`, 'limits');
+  await limits.getByLabel('New feeds per profile per day').fill('501');
+  await expect(limits.getByText('Enter a whole number from 1 to 500.')).toBeVisible();
+  await limits.getByLabel('New feeds per profile per day').fill('50');
   await limits.getByLabel('Sync items per profile').fill('9999');
   await expect(limits.getByText('Enter a whole number from 10,000 to 2,000,000.')).toBeVisible();
   expect(await noOverflow(page)).toBe(true);

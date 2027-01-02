@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeEach, describe, it, expect } from 'vitest';
-import { formatDurationHoursMinutes, keyLabel, formatPercent, formatElapsed, formatStageDetail, sentenceCase, cacheHit, formatTimestamp, formatDateShort, formatCost, formatDate, formatDateTime, formatDateTimeParts, formatDateTimeSeconds, formatTime } from './format';
+import { followerLabel, formatDurationHoursMinutes, keyLabel, formatPercent, formatElapsed, formatStageDetail, sentenceCase, cacheHit, formatTimestamp, formatDateShort, formatCost, formatDate, formatDateTime, formatDateTimeParts, formatDateTimeSeconds, formatTime } from './format';
 import { setDisplayPrefs } from './displayPrefs';
 
 // CI runs in UTC, where local and UTC fields agree. Pin a zone far from UTC for the whole file (before the
@@ -248,5 +248,19 @@ describe('date and time display preferences', () => {
       expect(formatDateTime(AFTERNOON)).not.toMatch(/PM/);
       expect(formatDateTimeSeconds(AFTERNOON)).toContain('15:26:05');
     });
+  });
+});
+
+describe('followerLabel', () => {
+  it('reads zero, one, and many', () => {
+    expect(followerLabel(0)).toBe('No followers');
+    expect(followerLabel(1)).toBe('1 follower');
+    expect(followerLabel(3)).toBe('3 followers');
+    expect(followerLabel(1200)).toBe('1,200 followers');
+  });
+
+  it('is empty when the backend sends no count', () => {
+    expect(followerLabel(undefined)).toBeUndefined();
+    expect(followerLabel(null)).toBeUndefined();
   });
 });

@@ -2,7 +2,7 @@ import { Link } from 'react-router';
 
 import { Feed } from '../api/types';
 import { feedDisplayTitle, feedHasUpstream } from '../utils/feedTitle';
-import { formatDate } from '../utils/format';
+import { followerLabel, formatDate } from '../utils/format';
 import Artwork from './Artwork';
 import FeedArtworkLink from './FeedArtworkLink';
 import { feedArtworkSrc } from '../utils/artworkUrl';
@@ -46,6 +46,9 @@ function FeedListItem({ feed, onRefresh, onDelete, isRefreshing }: FeedListItemP
         </div>
         <p className="text-xs text-muted-foreground truncate">
           {feed.episodeCount} episodes
+          {followerLabel(feed.followerCount) && (
+            <span className="ml-2">{followerLabel(feed.followerCount)}</span>
+          )}
           {(feed.awaitingApprovalCount ?? 0) > 0 && (
             <span className="ml-2 text-warning">{feed.awaitingApprovalCount} awaiting approval</span>
           )}

@@ -2535,3 +2535,27 @@ describe('FeedSettingsPanel speech-free gaps override', () => {
     expect((screen.getByRole('combobox', { name: SELECT }) as HTMLSelectElement).value).toBe('keep');
   });
 });
+
+describe('Direct processing mode', () => {
+  it('offers Direct for a subscribed feed and shows its help text when selected', async () => {
+    renderPanel(makeFeed({ feedType: 'subscribed', processingMode: 'direct' }));
+    const select = await screen.findByLabelText('Processing mode') as HTMLSelectElement;
+    expect(select.value).toBe('direct');
+    expect(within(select).getByRole('option', { name: 'Direct (list episodes, serve publisher audio)' })).toBeDefined();
+    expect(screen.getByText(/lists this feed's episodes and processes nothing/)).toBeDefined();
+  });
+
+  it('sends direct when chosen', async () => {
+    mockUpdateFeed.mockResolvedValue(makeFeed());
+    const user = userEvent.setup();
+    renderPanel(makeFeed({ processingMode: 'standard' }));
+    await user.selectOptions(await screen.findByLabelText('Processing mode'), 'direct');
+    await waitFor(() => expect(mockUpdateFeed).toHaveBeenCalledWith('test-feed', { processingMode: 'direct' }));
+  });
+
+  it.each(['local', 'recents', 'youtube'] as const)('does not offer Direct for a %s feed', async (feedType) => {
+    renderPanel(makeFeed({ feedType, processingMode: 'standard' }));
+    const select = await screen.findByLabelText('Processing mode');
+    expect(within(select).queryByRole('option', { name: /^Direct/ })).toBeNull();
+  });
+});

@@ -40,6 +40,7 @@ export interface ClientLimits {
   pairingPinAttempts: number;
   requestsPerDay: number;
   latestPerRequest: number;
+  newFeedsPerDay: number;
 }
 
 export interface ClientSettings {

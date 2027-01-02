@@ -119,6 +119,28 @@ function EpisodeRowActions({
     ? getErrorMessage(mutation.error, 'Could not start processing.')
     : null;
 
+  // A direct feed is never processed; only Delete stays.
+  const direct = processingMode === 'direct';
+  const menuItems = [
+
+      ...(deleteOnly || direct ? [] : reprocessMenuItems(
+        { feedType, llmEnabled, processingMode, neverProcessed: !processed,
+          transcriptAvailable: processed ? transcriptAvailable : false },
+        ['reprocess', 'full', 'llm'],
+      ).map(({ mode, ...item }) => ({ ...item, onClick: () => mutation.mutate(mode) }))),
+      ...(deletable ? [{
+        title: 'Delete',
+        subtitle: copy.subtitle,
+        onClick: () => {
+          mutation.reset();
+          deleteMutation.reset();
+          setDeleteError(null);
+          setDeleteStatus(null);
+          setConfirmDelete(true);
+        },
+      }] : []),
+  ];
+
   return (
     <div className="flex items-center gap-2 max-sm:flex-col-reverse max-sm:items-end max-sm:gap-0.5">
       {errorMessage && (
@@ -130,7 +152,7 @@ function EpisodeRowActions({
           Failed
         </span>
       )}
-      <DemoDisabled>
+      {menuItems.length > 0 && <DemoDisabled>
         <DropdownMenu
           // Below sm a three-dot icon replaces the label; from sm the 6rem floor aligns rows.
           triggerLabel={(
@@ -143,26 +165,9 @@ function EpisodeRowActions({
           chevronClassName="w-3 h-3 max-sm:hidden"
           disabled={blocked}
           title="Actions"
-          items={[
-            ...(deleteOnly ? [] : reprocessMenuItems(
-              { feedType, llmEnabled, processingMode, neverProcessed: !processed,
-                transcriptAvailable: processed ? transcriptAvailable : false },
-              ['reprocess', 'full', 'llm'],
-            ).map(({ mode, ...item }) => ({ ...item, onClick: () => mutation.mutate(mode) }))),
-            ...(deletable ? [{
-              title: 'Delete',
-              subtitle: copy.subtitle,
-              onClick: () => {
-                mutation.reset();
-                deleteMutation.reset();
-                setDeleteError(null);
-                setDeleteStatus(null);
-                setConfirmDelete(true);
-              },
-            }] : []),
-          ]}
+          items={menuItems}
         />
-      </DemoDisabled>
+      </DemoDisabled>}
       {deleteStatus && !confirmDelete && <span role="status" className="sr-only">{deleteStatus}</span>}
       {confirmDelete && (
         <Modal

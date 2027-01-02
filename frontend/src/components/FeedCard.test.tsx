@@ -148,3 +148,15 @@ describe('FeedCard aligned lines', () => {
     expect(container.querySelector('.min-\\[600px\\]\\:min-h-\\[2\\.75rem\\]')).not.toBeNull();
   });
 });
+
+describe('FeedCard followers', () => {
+  it.each([[0, 'No followers'], [1, '1 follower'], [4, '4 followers']])('shows %s as %s', (count, text) => {
+    renderCard(makeFeed({ followerCount: count }));
+    expect(screen.getByText(text)).toBeTruthy();
+  });
+
+  it('shows nothing when the count is absent', () => {
+    renderCard(makeFeed());
+    expect(screen.queryByText(/follower/)).toBeNull();
+  });
+});

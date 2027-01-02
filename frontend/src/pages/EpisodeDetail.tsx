@@ -90,6 +90,7 @@ import { audioReviewNote } from '../utils/audioReview';
 import { URL_PREFIX } from '../urlPrefix';
 import { DemoDisabled } from '../components/DemoDisabled';
 import { IS_DEMO } from '../demo/flag';
+import { DIRECT_ACTION_TOOLTIP, DIRECT_FEED_NOTE } from './feeds/processingMode';
 
 function btnLabel(status: string, idle: string): string {
   if (status === 'saving') return 'Saving...';
@@ -551,6 +552,7 @@ function EpisodeDetail() {
     && streamLlmEnabled
     && feed.feedType !== 'youtube'
     && streamMode !== 'passthrough'
+    && streamMode !== 'direct'
     && streamMode !== 'skip_detection'
     && streamMode !== 'cue_only'
     && !episode.passthroughEnabled
@@ -652,8 +654,12 @@ function EpisodeDetail() {
   // Eligibility for every control that enqueues a reprocess/redetect/recut
   // run, derived from the server-authoritative jobState rather than ad-hoc
   // status checks.
-  const reprocessBlocked = isActionBlocked(episode?.jobState, reprocessMutation.isPending);
-  const reprocessBlockedReason = reprocessBlocked ? blockedRunReason(episode?.jobState) : null;
+  // A direct feed is never processed, so every processing action is refused with a 409.
+  const feedIsDirect = feed?.processingMode === 'direct';
+  const reprocessBlocked = feedIsDirect || isActionBlocked(episode?.jobState, reprocessMutation.isPending);
+  const reprocessBlockedReason = feedIsDirect
+    ? DIRECT_ACTION_TOOLTIP
+    : reprocessBlocked ? blockedRunReason(episode?.jobState) : null;
 
   // Guards a same-tick double activation (double-click, keyboard repeat) that
   // would fire two POSTs before the disabled prop re-renders. Above the early
@@ -1664,7 +1670,7 @@ function EpisodeDetail() {
                   />
                 </DemoDisabled>
               )}
-              <DemoDisabled>
+              {!feedIsDirect && <DemoDisabled>
                 <DropdownMenu
                   triggerLabel={reprocessTriggerLabel}
                   triggerClassName={`${btnBase} ${btnPrimary} shrink-0`}
@@ -1696,8 +1702,9 @@ function EpisodeDetail() {
                       onClick: () => passthroughMutation.mutate(!episode.passthroughEnabled) },
                   ]}
                 />
-              </DemoDisabled>
+              </DemoDisabled>}
             </div>
+            {feedIsDirect && <p className="text-sm text-muted-foreground">{DIRECT_FEED_NOTE}</p>}
             {feedIsPassthrough && (
               <p className="text-sm text-muted-foreground">{PASSTHROUGH_OVERRIDE_NOTE}.</p>
             )}

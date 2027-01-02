@@ -175,6 +175,8 @@ interface GetFeedsParams {
   // page must never be re-sorted in the browser.
   sortBy?: FeedSortField;
   sortDir?: 'asc' | 'desc';
+  // 'none' lists only feeds that no profile follows.
+  followers?: 'none';
 }
 
 export async function getFeedsResponse(params?: GetFeedsParams): Promise<FeedsResponse> {
@@ -185,6 +187,7 @@ export async function getFeedsResponse(params?: GetFeedsParams): Promise<FeedsRe
     episodesPerFeed: params?.episodesPerFeed,
     sortBy: params?.sortBy,
     sortDir: params?.sortDir,
+    followers: params?.followers,
   });
   return apiRequest<FeedsResponse>(`/feeds${qs}`);
 }
