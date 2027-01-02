@@ -221,7 +221,7 @@ OWN_TESTS = {
     '/client/ping', '/client/me', '/client/me/devices', '/client/capabilities', '/client/listening/up-next', '/client/events',
     '/client/feeds/{slug}/episodes', '/client/feeds/{slug}/episodes/{episode_id}/playback',
     '/client/library', '/client/feeds/{slug}', '/client/library/latest',
-    '/client/podcast-search', '/client/youtube/search',
+    '/client/podcast-search', '/client/podcast-search/top', '/client/youtube/search',
 }
 
 UNCOVERED = {

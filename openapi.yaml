@@ -18689,6 +18689,45 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ClientError' }
 
+  /client/podcast-search/top:
+    get:
+      tags: [Client]
+      operationId: clientTopPodcasts
+      summary: Charts by category, from the configured provider
+      description: >-
+        The top shows of the search provider that the server is set to use: the iTunes top podcasts, or the PodcastIndex
+        trending shows. For iTunes, category is a genre ID made of digits, and for PodcastIndex it is a category name.
+        An answer is kept for one hour for each provider, category, and country, so the route is shared by all devices.
+        Counts toward the search allowance of the device.
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { name: category, in: query, required: false, schema: { type: string, pattern: '^[A-Za-z0-9 _&-]{1,40}$' }, description: 'Every category when absent.' }
+        - { name: country, in: query, required: false, schema: { type: string, pattern: '^[A-Za-z]{2}$', default: us }, description: 'The store country of the iTunes chart. PodcastIndex ignores it.' }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+      responses:
+        '200':
+          description: OK. A show without a feed address is left out.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [shows]
+                properties:
+                  shows: { type: array, items: { $ref: '#/components/schemas/ShowPreview' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+        '502':
+          description: The provider did not answer. The message is fixed and carries nothing from the provider.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientError' }
+        '503':
+          description: The configured provider has no credentials.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientError' }
+
   /client/youtube/search:
     get:
       tags: [Client]
@@ -29080,6 +29119,26 @@ components:
         group: { type: [string, 'null'] }
         img: { type: [string, 'null'] }
         href: { type: [string, 'null'] }
+    ShowPreview:
+      type: object
+      required: [title, feedUrl]
+      properties:
+        showKey: { type: [string, 'null'], description: 'The key that a follow of this address gets, or the key of the feed that the server holds at this address. Null for an address judged private.' }
+        title: { type: string }
+        author: { type: [string, 'null'] }
+        description: { type: [string, 'null'] }
+        artworkUrl: { type: [string, 'null'] }
+        feedUrl: { type: string }
+        onServer: { type: boolean, description: 'True when the server already has a feed at this address.' }
+        episodes:
+          type: array
+          items:
+            type: object
+            properties:
+              episodeId: { type: string }
+              title: { type: string }
+              publishedAt: { type: [integer, 'null'], description: 'Milliseconds since the epoch.' }
+              durationSeconds: { type: [number, 'null'] }
 
     ShowRoute: { type: string, enum: [direct, minuspod] }
     LibraryShow:
