@@ -14,6 +14,7 @@ TOKEN_ALLOWED = frozenset({
     'api.list_profiles', 'api.create_profile', 'api.update_profile', 'api.delete_profile',
     'api.list_profile_devices', 'api.clear_profile_listening', 'api.reset_profile_requests', 'api.remove_all_profile_devices', 'api.remove_profile_device',
     'api.get_client_settings', 'api.put_client_settings',
+    'api.get_media_address', 'api.test_media_address',
     'api.account_affected_runs',
     'api.add_feed',
     'api.add_normalization',
