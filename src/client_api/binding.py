@@ -1,4 +1,6 @@
 """Which existing feed a device's follow binds to: the address first, then a shared show key only when something corroborates it."""
+from dataclasses import replace
+
 from client_api.feed_add import FetchedFeed
 from utils.source_guid import STATUS_DERIVED, derived_guid
 
@@ -40,3 +42,12 @@ def bind_after_fetch(db, fetched: FetchedFeed) -> dict | None:
         return found
     sharing = db.get_podcast_rows_sharing_show_keys([fetched.show_key]).get(fetched.show_key.lower(), [])
     return next((row for row in sharing if corroborated(row, fetched)), None)
+
+
+def bind_or_rekey(db, fetched: FetchedFeed) -> tuple[dict | None, FetchedFeed]:
+    """(existing feed, feed to create): an uncorroborated key collision is created under the key of its own address, so keys stay unique."""
+    found = bind_after_fetch(db, fetched)
+    if found is not None or not db.get_podcast_rows_sharing_show_keys([fetched.show_key]).get(fetched.show_key.lower()):
+        return found, fetched
+    own = derived_guid(fetched.url)
+    return None, replace(fetched, source_guid=own, source_guid_status=STATUS_DERIVED, show_key=own)

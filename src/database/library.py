@@ -71,8 +71,10 @@ class LibraryMixin:
         """{show key: preferred podcast row} in two reads however many keys: a stored guid first, else the key derived from the address."""
         return {key: rows[0] for key, rows in self.get_podcast_rows_sharing_show_keys(keys).items()}
 
-    def get_podcast_rows_sharing_show_keys(self, keys) -> dict[str, list[dict]]:
-        """{show key: every podcast row with that key, preferred first}; an administrator-added feed, then the oldest."""
+    def get_podcast_rows_sharing_show_keys(self, keys, *, unkeyed_rows=None) -> dict[str, list[dict]]:
+        """{show key: every podcast row with that key, preferred first}; an administrator-added feed, then the oldest.
+
+        unkeyed_rows: a reader of the rows without a stored guid, so a caller resolving many times shares one read."""
         wanted = list(dict.fromkeys(k.strip().lower() for k in keys if k and k.strip()))
         found: dict[str, list[dict]] = {}
         for chunk in chunked(wanted):
@@ -83,11 +85,16 @@ class LibraryMixin:
                 found.setdefault(r['source_guid'].lower(), []).append(dict(r))
         rest = set(wanted) - set(found)
         if rest:
-            for row in self.get_podcast_rows_without_source_guid():
+            for row in (unkeyed_rows or self.get_podcast_rows_without_source_guid)():
                 shown = (derived_guid(row.get('source_url')) or '').lower()
                 if shown in rest:
                     found.setdefault(shown, []).append(row)
         return found
+
+    def guid_held_by_other_feed(self, guid: str, podcast_id: int) -> bool:
+        """Whether another feed stores this guid as its show key."""
+        return self.get_connection().execute(
+            "SELECT 1 FROM podcasts WHERE lower(source_guid) = ? AND id != ? LIMIT 1", (guid.lower(), podcast_id)).fetchone() is not None
 
     def get_podcast_rows_by_addresses(self, urls) -> dict[str, dict]:
         """{derived key of the address: preferred podcast row} for the addresses given, equal after host, port and fragment are normalised."""

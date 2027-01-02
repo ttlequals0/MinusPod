@@ -57,6 +57,11 @@ class FollowMixin:
             (profile_id, podcast_id)).fetchone()
         return dict(row) if row else None
 
+    def get_followed_podcast_ids(self, profile_id: int) -> set[int]:
+        """The ids of the feeds a profile follows."""
+        return {r['podcast_id'] for r in self.get_connection().execute(
+            "SELECT podcast_id FROM profile_follows WHERE profile_id = ?", (profile_id,))}
+
     def list_profile_follows(self, profile_id: int) -> list[dict]:
         """A profile's follows, oldest first: podcast_id, route, created_at."""
         rows = self.get_connection().execute(

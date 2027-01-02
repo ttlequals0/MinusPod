@@ -1063,3 +1063,55 @@ def test_a_shared_host_is_not_evidence_of_the_same_publisher(client, db, device,
     a = put_show(client, GUID, device(), feedUrl=one).get_json()
     b = put_show(client, GUID, second, feedUrl=two).get_json()
     assert a['slug'] != b['slug'] and b['publisherFeedUrl'] == two
+
+
+# --- keys stay unique, and a key-only lookup prefers the feed the profile follows --------------------------
+
+def test_after_the_squatting_sequence_the_two_feeds_have_different_keys(client, db, device, second, web):
+    _squat_web(web)
+    real = put_show(client, GUID, device(), feedUrl=REAL).get_json()
+    fake = put_show(client, GUID, second, feedUrl=FAKE).get_json()
+    assert real['showKey'] == GUID and fake['showKey'] == derived_guid(FAKE) != GUID
+    row = db.get_podcast_row(fake['slug'])
+    assert row['source_guid'] == derived_guid(FAKE) and row['source_guid_status'] == 'derived'
+    with patch.object(feeds_mod.rss_parser, 'fetch_feed_conditional', return_value=(web.feeds[FAKE], None, None)), \
+            patch.object(feeds_mod.storage, 'download_artwork'):
+        feeds_mod.refresh_rss_feed(fake['slug'], FAKE, force=True)
+    assert db.get_podcast_row(fake['slug'])['source_guid'] == derived_guid(FAKE)
+    assert client.get(f'{BASE}/library', headers=second).get_json()['shows'][0]['showKey'] == derived_guid(FAKE)
+
+
+def _collision(db, device, second):
+    """Two administrator-added feeds with one key; the owner follows B and the second profile follows A."""
+    a = seed_feed(db, 'collide-a', guid=GUID, url=REAL, follow_for=second_profile_id(db))
+    b = seed_feed(db, 'collide-b', guid=GUID, url=FAKE, follow_for=db.first_profile_id())
+    db.get_connection().execute("UPDATE podcasts SET created_at = '2001-01-01T00:00:00Z' WHERE slug = 'collide-a'")
+    db.get_connection().commit()
+    for slug, n in (('collide-a', 1), ('collide-b', 2)):
+        db.upsert_episode(slug, f'eeeeeeeeeee{n}', title=slug, original_url=f'https://cdn.example.com/{slug}.mp3',
+                          published_at='2026-01-01T00:00:00Z', status='discovered')
+    return a, b
+
+
+def second_profile_id(db):
+    return next(p['id'] for p in db.list_profiles() if p['username'] == 'second.user')
+
+
+def test_a_pre_existing_collision_resolves_per_profile(client, db, device, second):
+    a, b = _collision(db, device, second)
+    assert put_show(client, GUID, device()).get_json()['slug'] == 'collide-b'
+    assert put_show(client, GUID, second).get_json()['slug'] == 'collide-a'
+    assert client.post(f'{BASE}/library/shows/{GUID}/route', json={'route': 'direct'}, headers=device()).get_json()['slug'] == 'collide-b'
+    assert db.get_profile_follow(db.first_profile_id(), b)['route'] == 'direct'
+    assert db.get_profile_follow(second_profile_id(db), a)['route'] == 'minuspod'
+    ref = {'podcastGuid': GUID, 'itemGuid': 'x'}
+    for slug, headers in (('collide-b', device()), ('collide-a', second)):
+        db.upsert_episode(slug, rss_parser.RSSParser().generate_episode_id('u', 'x'), title='x', original_url='https://cdn.example.com/x',
+                          published_at='2026-01-01T00:00:00Z', status='discovered')
+        [found] = client.post(f'{BASE}/resolve', json={'references': [ref]}, headers=headers).get_json()['results']
+        assert found['episode']['slug'] == slug
+    prepared = client.post(f'{BASE}/episodes/prepare', json={'episodes': [{'showKey': GUID, 'episodeId': 'eeeeeeeeeee2'}]},
+                           headers=device())
+    assert prepared.status_code in (202, 200) and prepared.get_json()['episodes'][0]['slug'] == 'collide-b'
+    assert client.delete(f'{BASE}/library/shows/{GUID}', headers=device()).status_code == 204
+    assert db.get_profile_follow(db.first_profile_id(), b) is None and db.get_profile_follow(second_profile_id(db), a)

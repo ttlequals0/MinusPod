@@ -77,10 +77,22 @@ def show_key(podcast: dict) -> str | None:
     return podcast.get('source_guid') or derived_guid(podcast.get('source_url'))
 
 
-def resolve_show_key(db, key: str) -> dict | None:
-    """The podcast row whose show_key is `key`, or None; a declared guid wins over a derived one."""
-    return db.get_podcast_row_by_show_key(
-        key, unkeyed_rows=lambda: _per_request(('unkeyed_rows',), db.get_podcast_rows_without_source_guid))
+def resolve_show_keys(db, keys, profile_id: int | None = None) -> dict[str, dict]:
+    """{key, trimmed and lowercased: podcast row} for the keys that name a feed.
+
+    The one lookup of a feed by key. Of the feeds that share a key it takes the one the profile follows, then one the
+    administrator added, then the oldest.
+    """
+    sharing = db.get_podcast_rows_sharing_show_keys(
+        keys, unkeyed_rows=lambda: _per_request(('unkeyed_rows',), db.get_podcast_rows_without_source_guid))
+    followed = db.get_followed_podcast_ids(profile_id) if profile_id is not None and any(
+        len(rows) > 1 for rows in sharing.values()) else set()
+    return {key: next((row for row in rows if row['id'] in followed), rows[0]) for key, rows in sharing.items()}
+
+
+def resolve_show_key(db, key: str, profile_id: int | None = None) -> dict | None:
+    """The podcast row for one show key, or None; see resolve_show_keys."""
+    return resolve_show_keys(db, [key], profile_id).get(key.strip().lower())
 
 
 def _idle_hold() -> dict:

@@ -5,7 +5,7 @@ from api import get_database, json_response
 from client_api import client
 from client_api.auth import client_error
 from client_api.limits import library_limit
-from client_api.playback import client_episodes
+from client_api.playback import client_episodes, resolve_show_keys
 from rss_parser import RSSParser
 from utils.source_guid import derived_guid
 
@@ -28,7 +28,7 @@ def resolve_references():
     parsed = [(_text(r, 'feedUrl'), _text(r, 'podcastGuid'), _text(r, 'itemGuid'), _text(r, 'enclosureUrl')) for r in references]
     by_url = db.get_podcast_rows_by_source_urls([url for url, _, _, _ in parsed if url])
     keys = [guid for _, guid, _, _ in parsed if guid] + [derived_guid(url) for url, _, _, _ in parsed if url]
-    by_key = db.get_podcast_rows_by_show_keys(keys)
+    by_key = resolve_show_keys(db, keys, g.client_profile['id'])
     ids = RSSParser()
     wanted = []
     for (url, guid, item_guid, enclosure) in parsed:

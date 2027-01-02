@@ -9,13 +9,13 @@ from base_url import served_base_url
 from client_api import client
 from client_api.auth import client_error
 from client_api.episodes import _after, _page_limit, MAX_PAGE
-from client_api.binding import bind_after_fetch, lookup_before_fetch
+from client_api.binding import bind_or_rekey, lookup_before_fetch
 from client_api.feed_add import (
     CATEGORY_TEXT, DAILY_LIMIT, INTERNAL, INVALID_URL, FeedAddError, FetchedFeed, check_feed_url, create_feed, fetch_feed, fetch_many,
     route_for_feed,
 )
 from client_api.limits import library_limit
-from client_api.playback import client_episodes, device_feed_key, resolve_show_key, show_key
+from client_api.playback import client_episodes, device_feed_key, resolve_show_key, resolve_show_keys, show_key
 from config import PROCESSING_MODE_DIRECT, resolve_feed_processing_mode
 from database.client_settings import client_limit
 from database.follows import ROUTES
@@ -136,7 +136,7 @@ def _add_feed(db, profile_id: int, url: str, requested: str | None):
     try:
         fetched = fetch_feed(RSSParser(), url)
         with _create_lock:
-            existing = bind_after_fetch(db, fetched)
+            existing, fetched = bind_or_rekey(db, fetched)
             if existing is None:
                 return create_feed(db, fetched, requested, profile_id)
     except FeedAddError as exc:
@@ -178,9 +178,9 @@ def follow_show(showKey):
     url = feed_url.strip() if feed_url else ''
     if url:
         podcast, _ = lookup_before_fetch(url, showKey, db.get_podcast_rows_by_addresses([url]),
-                                         db.get_podcast_rows_by_show_keys([showKey]))
+                                         resolve_show_keys(db, [showKey], profile_id))
     else:
-        podcast = resolve_show_key(db, showKey)
+        podcast = resolve_show_key(db, showKey, profile_id)
     if podcast is None:
         if not feed_url or not feed_url.strip():
             return _unknown_show('The server does not have this show; send feedUrl')
@@ -201,11 +201,12 @@ def follow_show(showKey):
 @library_limit
 def unfollow_show(showKey):
     db = get_database()
-    podcast = resolve_show_key(db, showKey)
+    profile_id = g.client_profile['id']
+    podcast = resolve_show_key(db, showKey, profile_id)
     if podcast is None:
         return _unknown_show()
-    if db.unfollow_show(g.client_profile['id'], podcast['id']):
-        _announce(db, g.client_profile['id'], podcast)
+    if db.unfollow_show(profile_id, podcast['id']):
+        _announce(db, profile_id, podcast)
     return '', 204
 
 
@@ -218,7 +219,7 @@ def set_show_route(showKey):
     route, valid = _route_of(body or {}, required=True)
     if body is None or not valid:
         return client_error('route must be direct or minuspod', 400)
-    podcast = resolve_show_key(db, showKey)
+    podcast = resolve_show_key(db, showKey, profile_id)
     if podcast is None:
         return _unknown_show()
     if db.get_profile_follow(profile_id, podcast['id']) is None:
@@ -252,7 +253,7 @@ def match_library():
         return client_error(f'shows must be a list of at most {MAX_MATCH_SHOWS}', 400)
     items = [_match_item(raw) for raw in shows]
     asked = [item for item in items if item]
-    by_key = db.get_podcast_rows_by_show_keys([key for _, key in asked if key])
+    by_key = resolve_show_keys(db, [key for _, key in asked if key], profile_id)
     by_address = db.get_podcast_rows_by_addresses([url for url, _ in asked])
     exempt = db.claim_first_match(profile_id)
     limit = client_limit(db, 'newFeedsPerDay')
@@ -314,7 +315,7 @@ def _settle(db, profile_id: int, podcast: dict | None, outcome) -> tuple[dict, s
     if not isinstance(outcome, FetchedFeed):
         raise outcome if isinstance(outcome, FeedAddError) else FeedAddError(INTERNAL)
     with _create_lock:
-        podcast = bind_after_fetch(db, outcome)
+        podcast, outcome = bind_or_rekey(db, outcome)
         if podcast is None:
             podcast, route, refused = create_feed(db, outcome, None, profile_id)
             db.follow_show(profile_id, podcast['id'], route)
