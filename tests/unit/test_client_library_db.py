@@ -167,3 +167,54 @@ def test_a_fresh_database_has_them_too(tmp_path):
     conn = Database(data_dir=str(tmp_path)).get_connection()
     names = {r['name'] for r in conn.execute("SELECT name FROM sqlite_master")}
     assert {'client_feed_additions', 'idx_podcasts_source_url', 'idx_episodes_original_url', 'idx_episodes_latest'} <= names
+
+
+# --- the device-added marker ------------------------------------------------------------------------------
+
+def _import(db, monkeypatch, feed):
+    import config_transfer
+    from tests.unit.test_config_transfer import _document
+    document = _document({}, [feed])
+    preview = config_transfer.build_preview(db, document, 'feeds', [feed['slug']])
+    monkeypatch.setattr(config_transfer, '_after_feed_commit', lambda *_args: [])
+    config_transfer.apply_config(db, document, 'feeds', [feed['slug']], preview['previewToken'])
+
+
+def test_a_feed_stays_device_added_when_the_adding_profile_is_deleted(temp_db):
+    profile = _profile(temp_db)
+    temp_db.create_podcast('by-device', 'https://example.com/d.xml', follow=False, added_by_profile_id=profile, device_added=True)
+    temp_db.delete_profile(profile)
+    row = temp_db.get_podcast_row('by-device')
+    assert row['device_added'] == 1 and row['added_by_profile_id'] == profile
+
+
+def test_the_marker_round_trips_through_an_export_and_an_import(temp_db, monkeypatch):
+    import config_transfer
+    temp_db.create_podcast('marked', 'https://example.com/m.xml', 'Marked', follow=False, device_added=True)
+    temp_db.create_podcast('plain', 'https://example.com/p.xml', 'Plain', follow=False)
+    exported = config_transfer.export_config(temp_db, '3.0.0')
+    by_slug = {f['slug']: f['settings'] for f in exported['feeds']}
+    assert by_slug['marked']['device_added'] is True and by_slug['plain']['device_added'] is False
+    temp_db.delete_podcast('marked')
+    _import(temp_db, monkeypatch, next(f for f in exported['feeds'] if f['slug'] == 'marked'))
+    assert temp_db.get_podcast_row('marked')['device_added'] == 1
+
+
+def test_an_export_without_the_field_imports_as_administrator_added_and_never_lifts_a_marker(temp_db, monkeypatch):
+    from tests.unit.test_config_transfer import _feed
+    _import(temp_db, monkeypatch, _feed('legacy', 'https://example.com/legacy.xml'))
+    assert temp_db.get_podcast_row('legacy')['device_added'] == 0
+    temp_db.create_podcast('kept-marked', 'https://example.com/k.xml', follow=False, device_added=True)
+    _import(temp_db, monkeypatch, _feed('kept-marked', 'https://example.com/k.xml', device_added=False, description='x'))
+    assert temp_db.get_podcast_row('kept-marked')['device_added'] == 1
+
+
+def test_an_old_database_gets_the_marker_as_zero(tmp_path):
+    _reset()
+    db = Database(data_dir=str(tmp_path))
+    db.create_podcast('old', 'https://example.com/o.xml', follow=False)
+    conn = db.get_connection()
+    conn.execute('ALTER TABLE podcasts DROP COLUMN device_added')
+    conn.commit()
+    _reset()
+    assert Database(data_dir=str(tmp_path)).get_podcast_row('old')['device_added'] == 0

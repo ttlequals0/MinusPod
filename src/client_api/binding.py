@@ -15,7 +15,7 @@ def _host(url: str | None) -> str:
 
 def corroborated_cheaply(row: dict, url: str) -> bool:
     """A key match that needs no fetch to trust: the feed was added by the administrator, or the addresses share a host."""
-    return row.get('added_by_profile_id') is None or (_host(url) != '' and _host(url) == _host(row.get('source_url')))
+    return not row.get('device_added') or (_host(url) != '' and _host(url) == _host(row.get('source_url')))
 
 
 def corroborated(row: dict, fetched: FetchedFeed) -> bool:

@@ -10,7 +10,7 @@ _PAIR_CHUNK = 250
 
 _SORT_KEY = "COALESCE(e.published_at, e.created_at)"
 # Which feed answers a key that several share: one the administrator added, then the oldest.
-PREFERRED_FEED_ORDER = "added_by_profile_id IS NOT NULL, created_at, id"
+PREFERRED_FEED_ORDER = "device_added, created_at, id"
 _QUEUE_PLACE_SQL = """
     SELECT slug, episode_id, priority, position, queue_lane, feed_passthrough_enabled, skip_ad_detection,
            skip_second_pass, detection_mode, chapters_mode, episode_passthrough_enabled, episode_reprocess_mode

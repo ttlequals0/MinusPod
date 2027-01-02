@@ -1000,8 +1000,9 @@ def test_a_device_added_feed_records_its_creator_and_an_administrators_does_not(
     web.feeds[REAL] = feed_xml('Real Show', guid=GUID)
     slug = put_show(client, GUID, device(), feedUrl=REAL).get_json()['slug']
     seed_feed(db, 'by-admin')
-    assert db.get_podcast_row(slug)['added_by_profile_id'] == db.first_profile_id()
-    assert db.get_podcast_row('by-admin')['added_by_profile_id'] is None
+    row = db.get_podcast_row(slug)
+    assert row['added_by_profile_id'] == db.first_profile_id() and row['device_added'] == 1
+    assert db.get_podcast_row('by-admin')['device_added'] == 0
 
 
 # --- a stale status never unmasks a changed address ------------------------------------------------------

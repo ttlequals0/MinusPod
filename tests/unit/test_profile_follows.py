@@ -358,9 +358,8 @@ def test_a_feed_with_a_stored_key_does_not_answer_to_its_derived_key(temp_db):
 def test_the_oldest_feed_wins_a_shared_key_and_an_administrators_feed_beats_a_devices(temp_db):
     from utils.source_guid import derived_guid
     db = temp_db
-    profile = db.first_profile_id()
-    db.create_podcast('older', 'https://example.com/same.xml', follow=False, added_by_profile_id=profile)
-    db.create_podcast('newer', 'https://example.com/same.xml', follow=False, added_by_profile_id=profile)
+    db.create_podcast('older', 'https://example.com/same.xml', follow=False, device_added=True)
+    db.create_podcast('newer', 'https://example.com/same.xml', follow=False, device_added=True)
     conn = db.get_connection()
     conn.execute("UPDATE podcasts SET created_at = '2026-01-01T00:00:00Z' WHERE slug = 'older'")
     conn.execute("UPDATE podcasts SET created_at = '2026-02-01T00:00:00Z' WHERE slug = 'newer'")

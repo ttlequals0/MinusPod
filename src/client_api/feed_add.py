@@ -163,7 +163,7 @@ def create_feed(db, fetched: FetchedFeed, requested: str | None, profile_id: int
         try:
             with db.transaction() as conn:
                 db.create_podcast(slug, fetched.url, fetched.title or None, conn=conn, follow=False,
-                                  added_by_profile_id=profile_id)
+                                  added_by_profile_id=profile_id, device_added=True)
                 db.update_podcast(slug, conn=conn, **updates)
             break
         except sqlite3.IntegrityError:
