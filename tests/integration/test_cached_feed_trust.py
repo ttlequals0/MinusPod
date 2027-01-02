@@ -426,12 +426,23 @@ def _marked(body, key=GLOBAL_KEY, version=RSS_RENDER_VERSION):
             f'{render_marker(BASE, key)}\n<rss xmlns:itunes="i"><channel><title>T</title>{body}</channel></rss>')
 
 
-def test_the_renderer_drops_publisher_artwork_under_its_own_base_and_keeps_the_rest(db):
-    body = _rss('https://cdn.example.com/a.mp3', extra_item=f'<itunes:image href="{PUBLISHER_ART}"/>')
-    cached = _render(db, body)
-    assert 'size=big' not in cached and f'{BASE}/episodes/{SLUG}/x.jpg' not in cached
-    kept = _render(db, _rss('https://cdn.example.com/a.mp3', extra_item='<itunes:image href="https://cdn.example.com/art.jpg"/>'))
-    assert 'href="https://cdn.example.com/art.jpg"' in kept
+def _with_channel_art(body, href):
+    return body.replace('<description>d</description>', f'<description>d</description><itunes:image href="{href}"/>', 1)
+
+
+def test_publisher_artwork_on_the_servers_own_domain_is_kept_unless_it_is_a_server_link(db):
+    media = f'{BASE}/media/cover.jpg'
+    kept = _render(db, _with_channel_art(_rss('https://cdn.example.com/a.mp3', extra_item=f'<itunes:image href="{media}"/>'), media))
+    assert f'<url>{media}</url>' in kept and kept.count(f'<itunes:image href="{media}" />') == 2
+
+
+def test_a_publisher_value_exactly_like_a_server_link_is_dropped(db):
+    cover = f'{BASE}/{SLUG}/cover-minuspod-abcd1234.jpg'
+    artwork = f'{BASE}/episodes/{SLUG}/{EP}/artwork'
+    dropped = _render(db, _with_channel_art(_rss('https://cdn.example.com/a.mp3', extra_item=f'<itunes:image href="{artwork}"/>'), cover))
+    assert cover not in dropped and artwork not in dropped
+    assert _render(db, _rss('https://cdn.example.com/a.mp3', extra_item='<itunes:image href="https://cdn.example.com/art.jpg"/>')).count(
+        'href="https://cdn.example.com/art.jpg"') == 1
 
 
 def test_a_publisher_url_under_the_server_base_is_never_keyed_or_changed(db):
@@ -492,12 +503,10 @@ def test_a_legacy_feed_is_marked_when_served_without_a_refresh_even_under_a_hold
     assert extract_cached_feed_key_id(routes_mod.storage.get_rss(SLUG)) == feed_key_id(GLOBAL_KEY)
 
 
-def test_a_foreign_base_or_an_unparseable_cache_is_refused(db):
+def test_an_unparseable_cache_is_refused(db):
     with app.test_client() as client, patch('main_app.feeds.refresh_rss_feed'):
-        routes_mod.storage.save_rss(SLUG, _legacy(_legacy_enclosure(SLUG).replace(BASE, 'https://old.example.org')))
-        _hold(db)
-        assert client.get(f'/{SLUG}?key={GLOBAL_KEY}').status_code == 503
         routes_mod.storage.save_rss(SLUG, 'not a feed at all')
+        _hold(db)
         assert client.get(f'/{SLUG}?key={GLOBAL_KEY}').status_code == 503
 
 
@@ -821,15 +830,23 @@ def _no_key_in_any_200(client, path, *keys):
     return response
 
 
-@pytest.mark.parametrize('stored_key_left_in_cache', [True, False], ids=['stored-key', 'other-key'])
-def test_an_unmarked_cache_with_a_key_under_an_older_base_is_not_served_as_is(db, stored_key_left_in_cache):
-    held_key = GLOBAL_KEY if stored_key_left_in_cache else FAKE_KEY
-    routes_mod.storage.save_rss(SLUG, _legacy(_legacy_enclosure(SLUG, held_key).replace(BASE, OLD)))
+def test_an_unmarked_cache_holding_the_stored_key_under_an_older_base_is_served_without_any_key(db):
+    routes_mod.storage.save_rss(SLUG, _legacy_at(OLD, GLOBAL_KEY))
     db.set_setting('feed_auth_enabled', 'false', is_default=False)  # the stored key is kept
     _hold(db)
+    with app.test_client() as client:
+        response = _served(client, f'/{SLUG}')
+    assert response.status_code == 200
+    assert GLOBAL_KEY not in response.get_data(as_text=True) and OLD not in response.get_data(as_text=True)
+
+
+def test_an_unmarked_cache_holding_a_key_that_is_not_the_stored_key_is_not_served_as_is(db):
+    routes_mod.storage.save_rss(SLUG, _legacy_at(OLD, FAKE_KEY))
+    db.set_setting('feed_auth_enabled', 'false', is_default=False)
+    _hold(db)
     with app.test_client() as client, patch('main_app.feeds.refresh_rss_feed'):
-        response = _no_key_in_any_200(client, f'/{SLUG}', GLOBAL_KEY, FAKE_KEY)
-    assert response.status_code == 503
+        response = client.get(f'/{SLUG}')
+    assert response.status_code == 503 and FAKE_KEY not in response.get_data(as_text=True)
 
 
 def test_a_publisher_artwork_url_with_64_hex_on_a_non_server_path_still_serves(db):
@@ -910,3 +927,70 @@ def test_a_very_long_link_is_scanned_in_bounded_time(db):
     assert subscriber_keys_in_links(rss, SLUG, {BASE}) == set()
     assert time.monotonic() - started < 2.0
     assert len(long_url) > 100_000
+
+
+# --- a pre-upgrade cache rendered under a base address the operator has since changed ----------------------
+
+def _legacy_at(base, key=None, extra=''):
+    return _legacy(_legacy_enclosure(SLUG, key).replace(BASE, base) + extra)
+
+
+def test_a_legacy_cache_under_an_old_base_is_re_pointed_while_authentication_is_off(db):
+    db.set_setting('feed_auth_enabled', 'false', is_default=False)
+    routes_mod.storage.save_rss(SLUG, _legacy_at(OLD))
+    _hold(db)
+    with app.test_client() as client:
+        text = _served(client, f'/{SLUG}').get_data(as_text=True)
+    assert f'<enclosure url="{BASE}/episodes/{SLUG}/{EP}.mp3"' in text and OLD not in text
+
+
+def test_a_legacy_cache_under_an_old_base_keeps_serving_with_authentication_on(db):
+    routes_mod.storage.save_rss(SLUG, _legacy_at(OLD, GLOBAL_KEY))
+    _hold(db)
+    with app.test_client() as client:
+        text = _served(client, f'/{SLUG}?key={GLOBAL_KEY}').get_data(as_text=True)
+        sub = db.create_feed_subscriber_key(SLUG, 'P')['token']
+        subscribed = _served(client, f'/{SLUG}?key={sub}').get_data(as_text=True)
+    assert f'<enclosure url="{BASE}/episodes/{SLUG}/{EP}.mp3?key={GLOBAL_KEY}"' in text and OLD not in text
+    assert f'{EP}.mp3?key={sub}"' in subscribed and GLOBAL_KEY not in subscribed
+
+
+def test_a_legacy_cache_whose_links_hold_a_key_that_is_not_the_stored_key_is_refused(db):
+    routes_mod.storage.save_rss(SLUG, _legacy_at(OLD, FAKE_KEY))
+    _hold(db)
+    with app.test_client() as client, patch('main_app.feeds.refresh_rss_feed'):
+        assert client.get(f'/{SLUG}?key={GLOBAL_KEY}').status_code == 503
+
+
+def test_a_server_shaped_publisher_url_on_a_third_host_next_to_real_links_is_refused(db):
+    # Only a legacy cache can be affected, and only until its next refresh re-renders it with a marker.
+    routes_mod.storage.save_rss(SLUG, _legacy_at(OLD, GLOBAL_KEY, extra=f'<itunes:image href="https://third.example.net/{SLUG}/cover-minuspod.jpg"/>'))
+    _hold(db)
+    with app.test_client() as client, patch('main_app.feeds.refresh_rss_feed'):
+        assert client.get(f'/{SLUG}?key={GLOBAL_KEY}').status_code == 503
+
+
+# --- the relay base is part of the final guard --------------------------------------------------------------
+
+def test_the_guard_scans_a_relayed_body_and_refuses_a_foreign_subscriber_key(db):
+    from culvert_slug import slug_hash
+    from culvert_urls import RemoteAddress
+    address = RemoteAddress('https://relay.example.org', 't' * 16, 'ab' * 32)
+    hashed = slug_hash(address.slug_key, SLUG)
+    mine, other = db.create_feed_subscriber_key(SLUG, 'Mine')['token'], db.create_feed_subscriber_key(SLUG, 'Other')['token']
+
+    def body(key):
+        return f'<rss><channel><item><enclosure url="{address.base}/episodes/{hashed}/{EP}.mp3?key={key}"/></item></channel></rss>'
+
+    with app.test_request_context(f'/{SLUG}?key={mine}'), patch.object(routes_mod, 'is_culvert_request', return_value=True), \
+            patch.object(routes_mod, 'remote_address', return_value=address):
+        assert routes_mod._serves_a_foreign_key(body(other), SLUG, BASE) is True
+        assert routes_mod._serves_a_foreign_key(body(mine), SLUG, BASE) is False
+
+
+def test_rebuilding_a_local_feed_clears_the_early_repair_claim(db):
+    import local_feed_builder
+    db.update_podcast(SLUG, feed_type='local')
+    assert db.claim_unmarked_repair(SLUG) is True
+    assert local_feed_builder.rebuild_local_feed(SLUG, db.get_podcast_by_slug(SLUG)) is True
+    assert db.claim_unmarked_repair(SLUG) is True

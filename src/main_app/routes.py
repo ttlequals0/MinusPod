@@ -20,7 +20,7 @@ from werkzeug.utils import safe_join
 
 import config
 from base_url import get_base_url, local_name_base_url, served_base_url
-from culvert_urls import IMAGE_URL_LINK, map_feed_links, remote_address, rewrite_feed_links, to_remote
+from culvert_urls import IMAGE_URL_LINK, map_feed_links, remote_address, remote_slug, rewrite_feed_links, to_remote
 from api import apply_url_prefix, image_response, limiter, public_path
 from api.app_pairing import PRIVATE_HEADERS, TOKEN_RE, live_token_expiry
 import pairing_tokens
@@ -43,7 +43,8 @@ from database.downloads import capture_request
 from database.podcasts import has_upstream_audio, is_youtube_feed
 from database.queue import compute_queue_priority
 from feed_key_state import (
-    holds_key_shaped_link, rekey_cached_feed, repoint_feed_links, stamp_legacy_feed, subscriber_keys_in_links,
+    holds_key_shaped_link, rekey_cached_feed, repoint_feed_links, stamp_former_base_feed, stamp_legacy_feed,
+    subscriber_keys_in_links,
 )
 from storage import RssBuildLockTimeout
 from rss_parser import (
@@ -191,8 +192,13 @@ def _serves_a_foreign_key(served: str, slug: str, cached_base: str | None) -> bo
     stored = db.get_setting('feed_auth_key')
     if stored and supplied != stored and stored in served:
         return True
-    bases = {get_base_url(), served_base_url(), cached_base}
-    return any(token != supplied for token in subscriber_keys_in_links(served, slug, bases))
+    bases = _own_bases() | {cached_base}
+    tokens = subscriber_keys_in_links(served, slug, bases)
+    if is_culvert_request():
+        address = remote_address(db)
+        if address is not None:  # a relayed body's links are under the relay base with a hashed slug
+            tokens |= subscriber_keys_in_links(served, remote_slug(address.slug_key, slug), {address.base})
+    return any(token != supplied for token in tokens)
 
 
 def _at_current_key_state(slug: str, cached_rss: str) -> str | None:
@@ -223,7 +229,9 @@ def _stamped(slug: str, cached_rss: str) -> str:
     """A cache from before the marker with its marker added when its own links make that safe; otherwise unchanged."""
     if extract_cached_base_url(cached_rss) is not None:
         return cached_rss
-    return stamp_legacy_feed(slug, cached_rss, get_base_url()) or cached_rss
+    return (stamp_legacy_feed(slug, cached_rss, get_base_url())
+            or stamp_former_base_feed(slug, cached_rss, db.get_setting('feed_auth_key'))
+            or cached_rss)
 
 
 def _update_cache(slug: str, cached_rss: str, update) -> str | None:
@@ -251,8 +259,7 @@ def _personalize_rss_for_subscriber(cached_rss: str) -> str:
     if extract_cached_base_url(cached_rss) is None:
         return cached_rss  # an unmarked cache reaches here only once judged clean: it holds no key to replace
     base_url = extract_cached_base_url(cached_rss).rstrip('/')
-    own_bases = {get_base_url().rstrip('/'), served_base_url().rstrip('/')}
-    if not slug or base_url not in own_bases:
+    if not slug or base_url not in _own_bases():
         abort(503, description='cannot safely personalize scoped RSS')
     if slug == 'recents':
         asset_path = (r'(?:episodes/[^/"\'<> ]+/[^"\'<> ]*|'

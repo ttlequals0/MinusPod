@@ -12,6 +12,7 @@ from typing import NamedTuple
 from audio_processor import get_replacement_duration
 from chapter_notes import compose_item_description
 from review_links import append_review_links
+from server_links import is_server_link
 from datetime import datetime, timezone
 from email.utils import format_datetime, parsedate_to_datetime
 import requests
@@ -492,9 +493,12 @@ class RSSParser:
             return self._explicit_base_url
         return get_base_url()
 
-    def _is_own_url(self, url) -> bool:
-        """True for a publisher-supplied URL under this server's base address; the renderer drops it, so every such link in a feed is its own."""
-        return isinstance(url, str) and url.startswith(self._resolved_base_url().rstrip('/') + '/')
+    def _is_own_url(self, url, slug: str) -> bool:
+        """True for a publisher value that is exactly a link the renderer writes for this feed; the renderer drops it, so every such link in a feed is its own.
+
+        Any other URL under this server's address, such as images it hosts elsewhere on the domain, is kept.
+        """
+        return isinstance(url, str) and is_server_link(url, self._resolved_base_url().rstrip('/') + '/', slug)
 
     @staticmethod
     def _skip_for_capacity(url, exc, breaker, probe_token, meta=None):
@@ -1318,7 +1322,7 @@ class RSSParser:
         # Channel artwork comes from raw XML (feedparser's feed.image.href is corrupted by
         # per-episode overrides); emit both the <image> block and the preferred <itunes:image>.
         artwork_candidates = self.extract_podcast_artwork_url(feed_content, channel=channel_elem)
-        artwork_url = next((url for url in artwork_candidates if not self._is_own_url(url)), None)
+        artwork_url = next((url for url in artwork_candidates if not self._is_own_url(url, slug)), None)
         # With the watermark on and the cover cached, point the channel image at the badged
         # variant (issue #420) via the podcast-level path; a stable /episodes/ alias still
         # serves apps that cached the old URL. Falls back to upstream when the cover is not cached.
@@ -1498,7 +1502,7 @@ class RSSParser:
                 artwork_url = entry.image.href
             elif 'itunes_image' in entry:
                 artwork_url = entry.itunes_image.get('href')
-            if artwork_url and not self._is_own_url(artwork_url):
+            if artwork_url and not self._is_own_url(artwork_url, slug):
                 lines.append(f'  <itunes:image href="{self._escape_xml(artwork_url)}" />')
 
             # Podcasting 2.0 tags (transcript and chapters). Emits a
@@ -1665,7 +1669,7 @@ class RSSParser:
         explicit = explicit_line(ep.get('itunes_explicit'))
         if explicit:
             lines.append(explicit)
-        if ep.get('artwork_url') and not self._is_own_url(ep['artwork_url']):
+        if ep.get('artwork_url') and not self._is_own_url(ep['artwork_url'], slug):
             lines.append(f'  <itunes:image href="{self._escape_xml(ep["artwork_url"])}" />')
         self._append_podcasting2_tags(lines, slug, ep_id, storage, feed_auth_key,
                                       **self._flags_for(podcasting2_flags, ep_id))

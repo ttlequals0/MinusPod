@@ -1,12 +1,11 @@
 """Local changes to a cached served feed's key state, and markers for feeds cached before the marker existed."""
-import functools
 import logging
 import re
 import time
 
 from base_url import get_base_url
 from culvert_urls import IMAGE_URL_LINK, LINK_ELEMENT, map_feed_links
-from database.podcasts import RECENTS_SLUG
+from server_links import MAX_LINK, is_server_link, server_link_re
 from rss_parser import (
     _LEGACY_PROLOGUE_RE, _PROLOGUE_RE, extract_cached_base_url, with_render_marker,
 )
@@ -17,33 +16,9 @@ STAMP_GATE = 'served_feed_render_marker_once'
 _COVER = re.compile(r'(?P<head>.*/cover-minuspod)(?:-(?P<ver>[0-9a-f]{8}))?(?:-(?P<key>[0-9a-f]{64}))?\.jpg')
 _QUERY_KEY = re.compile(r'(?:^|&|&amp;)key=([0-9a-f]{64})(?=&|$)')
 # Any run the server can serve as a slug or id (legacy slugs hold dots, capitals, unicode); never a URL delimiter.
-# No link the renderer writes is longer; a longer one is publisher text and is never scanned further.
-_MAX_LINK = 2048
 # How many path segments of a prefix the server might be mounted under are tried when the base is unknown.
 _MAX_PREFIX_SEGMENTS = 6
 _SUBSCRIBER_TOKEN = re.compile(r'[0-9a-f]{16}\.[0-9a-f]{64}')
-_ID = r'[^/?#"\'<>&\s]+'
-_KEY_QUERY = r'(?:\?key=(?:[0-9a-f]{16}\.)?[0-9a-f]{64})?'
-
-
-@functools.cache
-def _server_link_re(slug: str) -> re.Pattern:
-    """The exact paths the renderer writes for a feed, after the base address: episode, transcript, chapters, artwork, cover.
-
-    The recents feed lists episodes of every feed, so its episode paths take any slug.
-    """
-    own = _ID if slug == RECENTS_SLUG else re.escape(slug)
-    return re.compile(
-        rf'episodes/{own}/{_ID}(?:-v\d+)?\.mp3{_KEY_QUERY}'
-        rf'|episodes/{own}/{_ID}\.vtt{_KEY_QUERY}'
-        rf'|episodes/{own}/{_ID}/chapters\.json{_KEY_QUERY}'
-        rf'|episodes/{own}/{_ID}/artwork{_KEY_QUERY}'
-        rf'|{re.escape(slug)}/cover-minuspod(?:-[0-9a-f]{{8}})?(?:-[0-9a-f]{{64}})?\.jpg{_KEY_QUERY}')
-
-
-def _is_server_link(url: str, prefix: str, slug: str) -> bool:
-    """True for a link that is exactly one of the shapes the renderer writes for this feed under this base."""
-    return len(url) <= _MAX_LINK and url.startswith(prefix) and _server_link_re(slug).fullmatch(url[len(prefix):]) is not None
 
 
 def _link_key(url: str) -> str | None:
@@ -90,11 +65,11 @@ def _with_key(url: str, key: str | None) -> str:
 
 def _shaped_like_a_server_link(url: str, slug: str) -> bool:
     """True when the path of a link, under any host and a short path prefix, is one of the shapes the renderer writes."""
-    if len(url) > _MAX_LINK:
+    if len(url) > MAX_LINK:
         return False
     path = url.split('://', 1)[1] if '://' in url else url
     segments = path.split('/', _MAX_PREFIX_SEGMENTS + 1)[1:]  # drop the host; the last piece keeps the remainder
-    pattern = _server_link_re(slug)
+    pattern = server_link_re(slug)
     return any(pattern.fullmatch('/'.join(segments[start:])) for start in range(min(len(segments), _MAX_PREFIX_SEGMENTS + 1)))
 
 
@@ -110,7 +85,7 @@ def subscriber_keys_in_links(rss: str, slug: str, bases) -> set[str]:
     found = []
     map_feed_links(rss, lambda url: found.append(url) or url, IMAGE_URL_LINK)
     prefixes = [base.rstrip('/') + '/' for base in bases if base]
-    return {token for url in found if any(_is_server_link(url, prefix, slug) for prefix in prefixes)
+    return {token for url in found if any(is_server_link(url, prefix, slug) for prefix in prefixes)
             for token in _SUBSCRIBER_TOKEN.findall(url)}
 
 
@@ -120,7 +95,7 @@ def _move_links(rss: str, slug: str, old_prefix: str, new_prefix: str, key) -> s
     The keyed shapes are moved in their attribute and image slots; the feed's own unkeyed address only as a <link>.
     """
     def change(url):
-        if not _is_server_link(url, old_prefix, slug):
+        if not is_server_link(url, old_prefix, slug):
             return url
         moved = new_prefix + url[len(old_prefix):]
         return moved if key is False else _with_key(moved, key)
@@ -167,12 +142,49 @@ def stamp_legacy_feed(slug: str, cached_rss: str, base: str) -> str | None:
     prefix = base.rstrip('/') + '/'
     found = []
     map_feed_links(cached_rss, lambda url: found.append(url) or url, IMAGE_URL_LINK)
-    keys = {_link_key(url) for url in found if _is_server_link(url, prefix, slug)}
+    keys = {_link_key(url) for url in found if is_server_link(url, prefix, slug)}
     if len(keys) > 1:
         return None
     if not keys and any('/episodes/' in url or '/cover-minuspod' in url for url in found):
         return None
     key = keys.pop() if keys else None
+    return with_render_marker(cached_rss, base, key) if keys_match(cached_rss, base, key) else None
+
+
+def _server_link_prefix(url: str, slug: str) -> str | None:
+    """The base address in front of a link shaped like a server link for this feed, under any host and a short prefix."""
+    if len(url) > MAX_LINK:
+        return None
+    body = url.split('://', 1)[1] if '://' in url else url
+    segments = body.split('/', _MAX_PREFIX_SEGMENTS + 1)
+    pattern = server_link_re(slug)
+    for start in range(1, min(len(segments), _MAX_PREFIX_SEGMENTS + 1) + 1):
+        if pattern.fullmatch('/'.join(segments[start:])):
+            return url[:len(url) - len('/'.join(segments[start:]))]
+    return None
+
+
+def stamp_former_base_feed(slug: str, cached_rss: str, stored_key: str | None) -> str | None:
+    """A cache from before the marker, rendered under another base address, stamped with that base; None when unsure.
+
+    Its server-shaped links must share one base and one key state, and that state must be no key (with the stored
+    key nowhere in the document) or exactly the stored key, which a publisher cannot produce.
+    """
+    if _PROLOGUE_RE.match(cached_rss) or not _LEGACY_PROLOGUE_RE.match(cached_rss):
+        return None
+    found = []
+    map_feed_links(cached_rss, lambda url: found.append(url) or url, IMAGE_URL_LINK)
+    parts = [(_server_link_prefix(url, slug), url) for url in found]
+    prefixes = {prefix for prefix, _ in parts if prefix}
+    keys = {_link_key(url) for prefix, url in parts if prefix}
+    if len(prefixes) != 1 or len(keys) != 1:
+        return None
+    prefix, key = prefixes.pop(), keys.pop()
+    if key is None and stored_key and stored_key in cached_rss:
+        return None
+    if key is not None and key != stored_key:
+        return None
+    base = prefix.rstrip('/')
     return with_render_marker(cached_rss, base, key) if keys_match(cached_rss, base, key) else None
 
 

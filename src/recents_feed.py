@@ -76,6 +76,7 @@ def rebuild_recents_feed(podcast: dict | None = None) -> bool:
             cap = db.get_max_episodes_for_podcast(RECENTS_SLUG, podcast=podcast)
             episodes = db.get_recent_processed_episodes(recents_cutoff(podcast), limit=cap, details=True)
             storage.save_rss(RECENTS_SLUG, build_recents_feed_xml(podcast, episodes, storage=storage, db=db))
+            db.clear_unmarked_repair(RECENTS_SLUG)
         db.update_podcast(RECENTS_SLUG, last_checked_at=utc_now_iso())
         invalidate_episode_lookup_cache(RECENTS_SLUG)
         return True
