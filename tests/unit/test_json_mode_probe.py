@@ -1,5 +1,8 @@
 """Tests for JSON-mode rejection detection and runtime self-correction."""
+from types import SimpleNamespace
 from unittest.mock import MagicMock
+
+import pytest
 
 from tests.app_bootstrap import bootstrap
 bootstrap('json_mode_probe_test_')
@@ -187,3 +190,57 @@ class TestRuntimeJsonModeFallback:
         assert client._token_param_cache['test-model'] == 'max_completion_tokens'
         second_kwargs = client._client.chat.completions.create.call_args_list[1][1]
         assert 'max_completion_tokens' in second_kwargs
+
+
+class TestVerifyProbesConfiguredModels:
+    """verify_connection() asks the models the pipeline uses, not the first one the endpoint lists (#1354)."""
+
+    def setup_method(self):
+        _clear_probe_state()
+        llm_client.reset_schema_probe_memo()
+        self._set_stage_models()
+
+    teardown_method = setup_method
+
+    @staticmethod
+    def _set_stage_models(**models):
+        from database import Database
+        from llm_capabilities import STAGE_MODEL_SETTING_KEYS
+        db = Database()
+        for key in STAGE_MODEL_SETTING_KEYS:
+            if key in models:
+                db.set_setting(key, models[key])
+            else:
+                db.clear_setting(key)
+        llm_client.invalidate_provider_cache()
+
+    @staticmethod
+    def _verify(client, listing_fails=False):
+        listed = [SimpleNamespace(id='tts-model'), SimpleNamespace(id='chat-model')]
+        if listing_fails:
+            client._client.models.list.side_effect = RuntimeError('no /v1/models')
+            client._try_ollama_native_list = lambda: listed
+        else:
+            client._client.models.list.return_value = SimpleNamespace(data=listed)
+        assert client.verify_connection() is True
+        return [call.kwargs['model'] for call in client._client.chat.completions.create.call_args_list]
+
+    @pytest.mark.parametrize('listing_fails', [False, True])
+    def test_each_configured_model_is_probed_once(self, listing_fails):
+        self._set_stage_models(claude_model='chat-model', verification_model='chat-model',
+                               chapters_model='small-model')
+        client = _make_client()
+
+        assert self._verify(client, listing_fails) == ['chat-model', 'small-model']
+        assert client._get_json_format_supported('chat-model') is True
+        assert client._get_json_format_supported('tts-model') is None
+
+    def test_first_listed_model_is_probed_without_configured_models(self):
+        assert self._verify(_make_client()) == ['tts-model']
+
+    def test_inconclusive_probe_is_not_repeated(self):
+        self._set_stage_models(claude_model='chat-model')
+        for expected in (['chat-model'], []):
+            client = _make_client()
+            client._client.chat.completions.create.side_effect = _bad_request_error("400 bad request")
+            assert self._verify(client) == expected

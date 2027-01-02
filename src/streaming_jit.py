@@ -831,11 +831,12 @@ class _ParallelTranscriber:
     """Slices spans of the source audio and transcribes them concurrently."""
 
     def __init__(self, transcriber, slug, episode_id, original_path, workers=2,
-                 language_override=None, cancel_event=None):
+                 language_override=None, cancel_event=None, download_done=None):
         self._transcriber = transcriber
         self._slug = slug
         self._episode_id = episode_id
         self._original_path = original_path
+        self._download_done = download_done
         self._language_override = language_override
         self._cancel_event = cancel_event
         self._closed = False
@@ -843,10 +844,29 @@ class _ParallelTranscriber:
 
     def _slice(self, pos, span_end):
         chunk_path = self._original_path.parent / f'{self._episode_id}-stream-chunk-{int(pos)}.mp3'
-        _ffmpeg('-ss', str(pos), '-t', str(span_end - pos),
-                '-i', _source_audio(self._original_path),
-                '-vn', '-ac', '1', '-ar', str(STREAM_SAMPLE_RATE),
-                '-b:a', '96k', str(chunk_path))
+
+        def extract(source):
+            _ffmpeg('-ss', str(pos), '-t', str(span_end - pos),
+                    '-i', source, '-vn', '-ac', '1', '-ar', str(STREAM_SAMPLE_RATE),
+                    '-b:a', '96k', str(chunk_path))
+
+        source = _source_audio(self._original_path)
+        try:
+            extract(source)
+        except subprocess.CalledProcessError:
+            # A partial file can be incomplete or renamed between selection and open.
+            if source == self._original_path:
+                raise
+            deadline = time.monotonic() + SOURCE_START_SECONDS
+            while self._download_done is not None and not self._download_done.is_set():
+                self._check_active()
+                if time.monotonic() >= deadline:
+                    raise
+                self._download_done.wait(0.25)
+            self._check_active()
+            if not self._original_path.exists():
+                raise
+            extract(self._original_path)
         return chunk_path
 
     def _check_active(self):
@@ -1329,7 +1349,7 @@ def run_streaming_episode(db, storage, transcriber, detector,
 
         pipeline = _ParallelTranscriber(
             transcriber, slug, episode_id, original_path,
-            language_override=language_override, cancel_event=cancel_event)
+            language_override=language_override, cancel_event=cancel_event, download_done=download_done)
         detect_pool = concurrent.futures.ThreadPoolExecutor(max_workers=2)
         probe_memo = {}
 
