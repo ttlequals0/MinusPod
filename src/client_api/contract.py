@@ -8,7 +8,6 @@ CONTRACT_STABLE = False
 # Version of the JSON in a pairing QR code.
 QR_FORMAT_VERSION = 1
 
-# A device ID is URL-safe: it appears in a path segment.
 DEVICE_ID_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,63}')
 
 

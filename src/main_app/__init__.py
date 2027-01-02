@@ -612,6 +612,7 @@ compress.init_app(app)
 
 # Import and register API blueprint
 from api import api as api_blueprint, init_limiter, limiter, register_api_routing_errors
+from api.csrf import apply_csrf_cookie
 from api.auth_state import (
     announce_generated_setup_token, cookie_auth, ensure_generated_setup_token, load_request_auth, session_cookie_secure,
 )
@@ -633,30 +634,33 @@ def _attach_request_id():
     g.request_id = inbound[:128] if inbound else uuid.uuid4().hex[:16]
 
 
+def _serves_feed(endpoint, method):
+    return method in ('GET', 'HEAD') and endpoint in FEED_LISTENER_ENDPOINTS
+
+
+# Listener check -> whether the port serves (endpoint, method); the client port also serves every client endpoint.
+_LISTENER_GATES = (
+    (is_feed_listener_request, _serves_feed),
+    (is_client_port_request, lambda endpoint, method: (endpoint or '').startswith('client.') or _serves_feed(endpoint, method)),
+)
+
+
 # A url_value_preprocessor because blueprint URL preprocessors can answer before any before_request hook.
 @app.url_value_preprocessor
 def _gate_feed_listener(endpoint, values):
-    """On the feed-only port, 404 everything but GET/HEAD of the allowlisted feed endpoints.
-
-    The client port also allows every client endpoint, with any method.
-    """
-    if is_feed_listener_request():
-        allowed = request.method in ('GET', 'HEAD') and endpoint in FEED_LISTENER_ENDPOINTS
-    elif is_client_port_request():
-        allowed = (endpoint or '').startswith('client.') or (
-            request.method in ('GET', 'HEAD') and endpoint in FEED_LISTENER_ENDPOINTS)
-    else:
-        return
-    if not allowed:
-        abort(Response(status=404))
+    """On a listener port, 404 every endpoint the port does not serve."""
+    for on_port, allows in _LISTENER_GATES:
+        if on_port():
+            if not allows(endpoint, request.method):
+                abort(Response(status=404))
+            return
 
 
 @app.before_request
 def _check_session():
     """Reset this request's auth state and mark it for one check on first use; anonymous pages read no settings."""
     # Public feed endpoints never read the session, so their responses stay cacheable.
-    load_request_auth(
-        check=not is_sessionless_request() and not is_feed_listener_request() and not is_client_port_request())
+    load_request_auth(check=not is_sessionless_request())
 
 
 @app.before_request
@@ -706,10 +710,7 @@ def _apply_csrf_cookie(response):
     `Vary: Cookie` that makes their (often large) responses uncacheable. See
     main_app.routes.PUBLIC_FEED_ENDPOINTS.
     """
-    from flask import request
-    from api.csrf import apply_csrf_cookie
-    from main_app.routes import is_sessionless_request
-    if is_sessionless_request() or is_feed_listener_request() or is_client_port_request():
+    if is_sessionless_request():
         return response
     cookie_secure = app.config.get('SESSION_COOKIE_SECURE', True)
     state = cookie_auth()

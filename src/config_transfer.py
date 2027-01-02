@@ -687,11 +687,7 @@ def _validate_document(document):
 
 
 def _validate_listening(section):
-    """The well-formed profile sections of the optional listening section; the rest is reported as skipped.
-
-    A 3.0 file keys each profile's section by username under `profiles`. A 2.x file has one section with
-    no `profiles` key and goes to the first profile (username None).
-    """
+    """The well-formed profile sections of the optional listening section, keyed by username (None: a 2.x file's one section)."""
     if section is None:
         return [], []
     if not isinstance(section, dict):

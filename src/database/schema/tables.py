@@ -637,8 +637,7 @@ TABLE_DDL['listening_totals'] = """CREATE TABLE IF NOT EXISTS listening_totals (
     stats_rows INTEGER NOT NULL DEFAULT 0
 )"""
 
-# Each trigger makes sure the profile's totals row exists, then moves its counters. No OR IGNORE:
-# an outer UPSERT overrides the conflict clause of a trigger statement.
+# No OR IGNORE: an outer UPSERT overrides a trigger statement's conflict clause, so each trigger checks for the totals row.
 LISTENING_TOTALS_TRIGGERS = {
     'listening_totals_items_insert': (
         "CREATE TRIGGER IF NOT EXISTS listening_totals_items_insert "

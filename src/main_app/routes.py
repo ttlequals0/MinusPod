@@ -110,7 +110,7 @@ from main_app.feed_auth import (
     SUBSCRIBER_KEY_RE, active_feed_key, allow_public_processing,
     feed_auth_enabled, require_feed_key,
 )
-from utils.feed_listener import is_culvert_request
+from utils.feed_listener import is_client_port_request, is_culvert_request, is_feed_listener_request
 from utils.http import client_ip, redact_feed_credentials
 
 # Resolved once at registration time
@@ -209,13 +209,13 @@ PAIRING_PAGE_ENDPOINTS = frozenset({'serve_pair_page', 'serve_pair_asset'})
 PAIR_PAGE_DIR = Path(__file__).parent / 'pair_page'
 PAIR_PAGE_ASSETS = frozenset({'pair.js', 'pair.css'})
 SESSIONLESS_ENDPOINTS = PUBLIC_FEED_ENDPOINTS | PAIRING_PAGE_ENDPOINTS
-# The client blueprint as a whole: a route added to it later is sessionless without being listed.
-SESSIONLESS_BLUEPRINTS = frozenset({'client'})
 
 
 def is_sessionless_request() -> bool:
     """True when this request reads no session and gets no session or CSRF cookie."""
-    return request.endpoint in SESSIONLESS_ENDPOINTS or request.blueprint in SESSIONLESS_BLUEPRINTS
+    # The whole client blueprint qualifies, so a route added to it later needs no listing.
+    return (request.endpoint in SESSIONLESS_ENDPOINTS or request.blueprint == 'client'
+            or is_feed_listener_request() or is_client_port_request())
 
 
 # The only endpoints reachable on the feed-only listener (GET/HEAD); a new route is blocked there by default.

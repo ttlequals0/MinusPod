@@ -101,8 +101,7 @@ class ProfileMixin:
                 return False
             if conn.execute("SELECT COUNT(*) FROM profiles").fetchone()[0] <= 1:
                 raise ProfileError('last_profile', 'The last profile cannot be deleted')
-            # Explicit so the cascade never depends on the connection's foreign_keys pragma
-            # Items and statistics first so their totals triggers run while the profile still exists.
+            # Explicit, not the FK cascade; items and statistics first so their totals triggers run while the profile exists.
             for table in ('listening_items', 'listening_statistics', 'listening_totals', 'listening_progress',
                           'listening_up_next', 'listening_up_next_state'):
                 conn.execute(f"DELETE FROM {table} WHERE profile_id = ?", (profile_id,))  # noqa: S608
