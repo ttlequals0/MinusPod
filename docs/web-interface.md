@@ -229,7 +229,7 @@ A completed episode plays in a built-in player rather than the browser's native 
 - The episode description and chapter notes sit under the player, collapsed with a Show more button when long.
 - Playback resumes from the position that the player saved in this browser. The web player does not sync: it neither reads nor writes the [listening progress](api-and-webhooks.md#listening-progress) that paired apps use. It saves the position every 30 seconds while playing, on pause, and on leaving the page, and marks the episode played at the end. An episode within 30 seconds of its end starts from the beginning.
 - A completed episode shows a **Played** badge.
-- When playback resumes from synced progress or an earlier cut, a notice gives the resume time and a **Start over** button that returns to the start.
+- When playback resumes from a position saved in this browser, a notice gives the resume time and a **Start over** button that returns to the start. If the episode has been cut again since the position was saved, the notice adds that it resumed from an earlier cut.
 
 ### Streaming
 

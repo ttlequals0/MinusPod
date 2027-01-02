@@ -361,8 +361,9 @@ removes these markers today, and they count toward the limit on stored rows.
 - A device that was away for longer sends a cursor that the server no longer
   has and receives `resync: true`. It then replaces its local copy with the
   server's, which has no deleted items.
-- The server records, per profile, the highest sequence number of a removed
-  marker. A cursor below it receives `resync: true` with the full state.
+- The server records two values per profile, one for progress markers and one
+  for item markers. A cursor below the value for its own kind receives
+  `resync: true`.
 - After `resync: true`, an app must not send back an item that it has locally
   and that the server does not have. That item was deleted on another device.
   The test values include this case.

@@ -769,7 +769,7 @@ Limits per profile:
 
 - A profile holds at most 50,000 live items. That limit is fixed.
 - The other limits are 64 MiB of item values, 200,000 item rows counting tombstones, and 1,000,000 statistics days by default. They are the `itemBytesPerProfile`, `itemsPerProfile`, and `statisticsRowsPerProfile` fields of `limits` in `GET/PUT /api/v1/settings/client`.
-- Settings > Device Management shows Profiles per server, Devices per profile, Pairing code lifetime, and Incorrect PINs before a code is void. It does not show the listening limits, so an operator changes those via `PUT /api/v1/settings/client`.
+- Settings > Device Management shows eight limit fields. Four cover devices and pairing: Profiles per server, Devices per profile, Pairing code lifetime (minutes), and Incorrect PINs before a code is void. Four cover listening data: Sync items per profile, Stored item size per profile (bytes), Statistics rows per profile, and Change history retention (days).
 - A request that would exceed a limit returns 413, and its error names the store that is full. Nothing in it is applied. Updates, deletions of stored keys, and smaller values still succeed.
 - A tombstone is retained so that an older write of the same key still loses.
 
@@ -787,8 +787,8 @@ How sync resolves changes:
 Deletion markers:
 
 - A tombstone is removed after the change feed retention period, 30 days by default. The `eventRetentionDays` field of `limits` in `GET/PUT /api/v1/settings/client` sets it (1 to 365), and the daily cleanup applies it.
-- The server records, per profile, the highest sequence number of a removed marker.
-- A device whose `since` cursor is below that number receives `resync: true` with the full state. The device then replaces its local copy rather than merging.
+- The server records two values per profile: the highest sequence number of a removed progress marker and the highest of a removed item marker.
+- A device whose cursor is below the value for its own kind receives `resync: true` with the full state. The `since` cursor is compared with the progress value and the `items` cursor with the item value. The device then replaces its local copy rather than merging.
 
 Admin route:
 
