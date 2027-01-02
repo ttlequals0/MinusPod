@@ -18330,6 +18330,204 @@ paths:
         '401': { $ref: '#/components/responses/ClientUnauthorized' }
         '429': { $ref: '#/components/responses/ClientRateLimited' }
 
+  /client/library:
+    get:
+      tags: [Client]
+      operationId: clientLibrary
+      summary: The shows that this profile follows
+      security: [{ deviceToken: [] }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [shows]
+                properties:
+                  shows: { type: array, items: { $ref: '#/components/schemas/LibraryShow' } }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+
+  /client/library/shows/{showKey}:
+    put:
+      tags: [Client]
+      operationId: clientFollowShow
+      summary: Follow a show
+      description: Adds the feed to the server when it does not exist. A feed that is new to the server is added in direct mode unless route is minuspod and the server allows a device to add an auto-processed show. A feed that is new to the server counts against the profile's daily limit of new feeds, and a request over the limit answers 429 with code daily_request_limit and resetAt.
+      security: [{ deviceToken: [] }]
+      parameters: [{ $ref: '#/components/parameters/showKey' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                feedUrl: { type: string, format: uri, description: 'Required when the server does not have the show.' }
+                route: { $ref: '#/components/schemas/ShowRoute' }
+      responses:
+        '200':
+          description: Followed. showKey in the response is the server's key, which the client adopts.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LibraryShow' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+    delete:
+      tags: [Client]
+      operationId: clientUnfollowShow
+      summary: Unfollow a show, for this profile only
+      security: [{ deviceToken: [] }]
+      parameters: [{ $ref: '#/components/parameters/showKey' }]
+      responses:
+        '204': { description: 'Unfollowed. The feed remains on the server.' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+
+  /client/library/shows/{showKey}/route:
+    post:
+      tags: [Client]
+      operationId: clientSetShowRoute
+      summary: Set how this profile listens to a show
+      security: [{ deviceToken: [] }]
+      parameters: [{ $ref: '#/components/parameters/showKey' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [route]
+              properties:
+                route: { $ref: '#/components/schemas/ShowRoute' }
+      responses:
+        '200':
+          description: The follow after the change. route may remain direct when the server does not allow a device to start processing; routeRefused is then true.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LibraryShow' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+
+  /client/library/match:
+    post:
+      tags: [Client]
+      operationId: clientMatchLibrary
+      summary: Match a device's show list at the first pairing
+      description: A show that the server has is followed. An unknown show is fetched and added in direct mode. The first match of a profile does not count against the daily limit of new feeds. A show that cannot be added answers failed with a short error category, and a request that exceeds the time allowed answers failed with the category timeout for the shows not yet reached.
+      security: [{ deviceToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [shows]
+              properties:
+                shows:
+                  type: array
+                  maxItems: 500
+                  items:
+                    type: object
+                    required: [feedUrl]
+                    properties:
+                      showKey: { type: string, description: 'The key that the client computed.' }
+                      feedUrl: { type: string, format: uri }
+      responses:
+        '200':
+          description: One result per show, in request order.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [results]
+                properties:
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      required: [feedUrl, result]
+                      properties:
+                        feedUrl: { type: string }
+                        clientShowKey: { type: [string, 'null'] }
+                        result: { type: string, enum: [followed_existing, added_direct, failed] }
+                        show: { $ref: '#/components/schemas/LibraryShow' }
+                        error: { type: string }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+
+  /client/resolve:
+    post:
+      tags: [Client]
+      operationId: clientResolve
+      summary: Resolve outside references to episodes
+      description: Reads only what the server stores and fetches nothing. A reference that names no known episode answers found false.
+      security: [{ deviceToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [references]
+              properties:
+                references:
+                  type: array
+                  maxItems: 500
+                  items:
+                    type: object
+                    description: feedUrl or podcastGuid, with itemGuid or enclosureUrl.
+                    properties:
+                      feedUrl: { type: string, format: uri }
+                      podcastGuid: { type: string }
+                      itemGuid: { type: string }
+                      enclosureUrl: { type: string, format: uri }
+      responses:
+        '200':
+          description: One result per reference, in request order.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [results]
+                properties:
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      required: [found]
+                      properties:
+                        found: { type: boolean }
+                        episode: { $ref: '#/components/schemas/ClientEpisode' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+
+  /client/feeds/{slug}:
+    get:
+      tags: [Client]
+      operationId: clientFeed
+      summary: Feed details for a player
+      description: Any feed on the server. following is false and route is the feed's default for a feed that this profile does not follow.
+      security: [{ deviceToken: [] }]
+      parameters: [{ $ref: '#/components/parameters/slug' }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LibraryShow' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+
   /client/feeds/{slug}/episodes:
     get:
       tags: [Client]
@@ -18348,6 +18546,25 @@ paths:
               schema: { $ref: '#/components/schemas/ClientEpisodePage' }
         '401': { $ref: '#/components/responses/ClientUnauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+
+  /client/library/latest:
+    get:
+      tags: [Client]
+      operationId: clientLatestEpisodes
+      summary: The latest episodes across the profile's library
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/pageLimit' }
+        - { $ref: '#/components/parameters/pageCursor' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientEpisodePage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
         '429': { $ref: '#/components/responses/ClientRateLimited' }
 
   /client/feeds/{slug}/episodes/{episode_id}/playback:
@@ -18702,6 +18919,7 @@ components:
       description: 'A device token from the pairing claim, sent as Authorization Bearer mpd_... Valid on the client path only. An API token is rejected there, and a device token is rejected on the admin API.'
 
   parameters:
+    showKey: { name: showKey, in: path, required: true, schema: { type: string, format: uuid } }
     pageLimit:
       name: limit
       in: query
@@ -28809,6 +29027,29 @@ components:
         group: { type: [string, 'null'] }
         img: { type: [string, 'null'] }
         href: { type: [string, 'null'] }
+
+    ShowRoute: { type: string, enum: [direct, minuspod] }
+    LibraryShow:
+      type: object
+      required: [showKey, slug, title, route, feedMode, following]
+      properties:
+        showKey: { type: string, format: uuid }
+        slug: { type: string }
+        title: { type: string }
+        author: { type: [string, 'null'] }
+        artworkUrl: { type: [string, 'null'], format: uri }
+        feedUrl: { type: [string, 'null'], format: uri, description: 'The MinusPod feed address with the device key, or null for a direct feed.' }
+        publisherFeedUrl: { type: [string, 'null'], format: uri, description: 'Masked to null for a feed flagged private, except in the profile''s own export.' }
+        following: { type: boolean }
+        route: { $ref: '#/components/schemas/ShowRoute' }
+        routeRefused: { type: boolean, description: 'True when minuspod was requested and the server did not start processing.' }
+        feedMode: { type: string, enum: [standard, keep_content, skip_detection, passthrough, cue_only, direct], description: 'The server''s processing mode, as information.' }
+        streaming: { type: boolean }
+        autoProcess: { type: boolean }
+        private: { type: boolean }
+        persons: { type: array, items: { $ref: '#/components/schemas/Person' } }
+        podroll: { type: array, items: { type: object, properties: { feedGuid: { type: string }, feedUrl: { type: string } } } }
+        funding: { type: array, items: { type: object, properties: { url: { type: string }, text: { type: string } } } }
 
     PlaybackState:
       type: string

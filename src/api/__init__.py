@@ -406,12 +406,12 @@ def retry_after_response(message, seconds, status, *, in_body=False, extra=None)
     return response
 
 
-def daily_limit_response(db):
-    """429 for a profile at its daily request limit: code, when the count resets, and Retry-After."""
+def daily_limit_response(db, message='The daily request limit is reached'):
+    """429 for a profile at a daily limit: code, when the count resets, and Retry-After."""
     reset = next_reset(instance_zone(db))
     seconds = max(1, math.ceil(reset.timestamp() - time.time()))
     return retry_after_response(
-        'The daily request limit is reached', seconds, 429, in_body=True,
+        message, seconds, 429, in_body=True,
         extra={'code': 'daily_request_limit', 'resetAt': int(reset.timestamp() * 1000), 'pollAfter': seconds})
 
 

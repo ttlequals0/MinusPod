@@ -12,7 +12,7 @@ from client_api.shapes import (
     addresses, current_device_json, device_json, no_store, pairing_code_json, profile_json, removal_json, server_json,
     with_paired_flag,
 )
-from database.client_settings import DEFAULT_FEEDBACK_MODE, client_limit
+from database.client_settings import DEFAULT_FEEDBACK_MODE, client_bool_setting, client_limit
 from database.device_tokens import DeviceTokenError
 from database.profiles import ProfileError, validate_username
 from database.settings import server_id
@@ -153,10 +153,10 @@ def capabilities():
         'server': server_json(db),
         # A feature is true only when the client path serves it today.
         'features': {
-            'streaming': False, 'sessions': False, 'directFeeds': False,
+            'streaming': False, 'sessions': False, 'directFeeds': True,
             'feedbackMode': db.get_setting('client_feedback_mode') or DEFAULT_FEEDBACK_MODE,
             'sponsorBlockVotes': False, 'poke': [], 'vapidPublicKey': None, 'gpodder': False,
-            'deviceCanAddProcessedShow': False,
+            'deviceCanAddProcessedShow': client_bool_setting(db, 'deviceCanAddProcessedShow'),
         },
         'limits': {
             'syncItemsPerRequest': listening_sync.MAX_ITEMS,

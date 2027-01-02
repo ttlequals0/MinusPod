@@ -220,6 +220,7 @@ OWN_TESTS = {
     '/feeds/{slug}/episodes/{episode_id}/peaks', '/streaming/streams',
     '/client/ping', '/client/me', '/client/me/devices', '/client/capabilities', '/client/listening/up-next', '/client/events',
     '/client/feeds/{slug}/episodes', '/client/feeds/{slug}/episodes/{episode_id}/playback',
+    '/client/library', '/client/feeds/{slug}', '/client/library/latest',
 }
 
 UNCOVERED = {

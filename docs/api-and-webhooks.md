@@ -900,7 +900,7 @@ Feed objects (`GET /api/v1/feeds`, feed detail, and the create and subscriber-ke
 
 ### Client API
 
-The client path, `/api/v1/client`, is for listening apps. Phases 1 to 3 of the client API are built. They cover profiles, device tokens, pairing, addresses, the client port, [listening sync](#listening-progress), device feed keys, playback answers, requests for processing, the original audio, the change feed, and the media address. The rest of the client API in the [design spec](specs/2026-12-31-client-api-design.md) is not built yet, including the library, search, cut feedback, and the gPodder routes. Its contract version is 1 and `stable` is `false` until the RFC closes. The routes are in the `Client` and `Client admin` tags of [`openapi.yaml`](../openapi.yaml).
+The client path, `/api/v1/client`, is for listening apps. Phases 1 to 3 of the client API are built. They cover profiles, device tokens, pairing, addresses, the client port, [listening sync](#listening-progress), device feed keys, playback answers, requests for processing, the original audio, the change feed, and the media address. The library is built too. The rest of the client API in the [design spec](specs/2026-12-31-client-api-design.md) is not built yet, including search, cut feedback, and the gPodder routes. Its contract version is 1 and `stable` is `false` until the RFC closes. The routes are in the `Client` and `Client admin` tags of [`openapi.yaml`](../openapi.yaml).
 
 There are two credential types, and each side rejects the other's.
 
@@ -932,6 +932,14 @@ Client routes:
 - `GET /api/v1/client/feeds/{slug}/episodes/{episode_id}/playback` - The playback answer for one episode: its `state`, the feed route URLs, `mediaVersion`, and `pollAfter`. 404 with `unknown_show` or `unknown_episode`. Limited to 60 per minute per device, shared with the other status routes. See [The playback object](#the-playback-object).
 - `GET /api/v1/client/feeds/{slug}/episodes/{episode_id}/original.mp3` - The original audio that the server retains, with range requests. It requires a device token header or the device feed key as `?key=`. 404 with `original_not_retained` when the server holds no original. See [The original audio](#the-original-audio).
 - `POST /api/v1/client/episodes/prepare` - Queue episodes, given as `episodes` (up to 50 keys) or as `showKey` with `latest`. Returns 202 with each episode's playback object and `requestsRemainingToday`. See [Requesting processing](#requesting-processing). Limited to 60 per minute per device, shared with the other status routes.
+- `GET /api/v1/client/library` - The shows that the profile follows, each with its route, processing mode, streaming setting, and feed addresses. Limited to 60 per minute per device, shared with the other library routes.
+- `PUT /api/v1/client/library/shows/{showKey}` - Follow a show by key, or by `feedUrl` when the server does not have it. The server fetches a new feed once and adds it as a direct feed, or as an auto-processed one when `route` is `minuspod` and a device may add a processed show (`routeRefused` is `true` otherwise). A new feed counts against the profile's daily limit of new feeds, and a request over the limit returns 429 with `daily_request_limit` and `resetAt`. The response carries the server's key.
+- `DELETE /api/v1/client/library/shows/{showKey}` - Unfollow for this profile only. Returns 204 also when the show was not followed, and 404 with `unknown_show` for a key that no feed has.
+- `POST /api/v1/client/library/shows/{showKey}/route` - Set `direct` or `minuspod` for a followed show, with the same refusal rule as the follow. Returns 404 when the profile does not follow the show.
+- `POST /api/v1/client/library/match` - Follow up to 500 shows at the first pairing. Each result is `followed_existing`, `added_direct`, or `failed` with a short error category. The first match of a profile does not count against the daily limit of new feeds.
+- `POST /api/v1/client/resolve` - Turn up to 500 references (a `feedUrl` or `podcastGuid`, with an `itemGuid` or `enclosureUrl`) into episodes with their playback object, or `found: false`. Fetches nothing.
+- `GET /api/v1/client/feeds/{slug}` - One feed of the server as a library show, with `following` false and the feed's default route when the profile does not follow it.
+- `GET /api/v1/client/library/latest` - The newest episodes across the followed shows, in pages of `limit` (default 50, at most 200) with an opaque `nextCursor`.
 - `GET /api/v1/client/capabilities` - The server version, the contract version, the server identity, the enabled features, and the limits.
 
 Admin routes for the client API. They accept a session or an API token unless stated.

@@ -532,6 +532,6 @@ def test_capabilities_match_the_contract(db, owner, anon):
     assert body['limits']['syncItemsPerRequest'] == 500 and body['limits']['devicesPerProfile'] == 25
     features = body['features']
     assert features['poke'] == [] and features['feedbackMode'] == 'review'
-    assert not any(v is True for v in features.values())
+    assert {name for name, v in features.items() if v is True} == {'directFeeds', 'deviceCanAddProcessedShow'}
     db.set_setting('client_max_devices_per_profile', '7', is_default=False)
     assert anon.get(f'{BASE}/capabilities', headers=_bearer(token)).get_json()['limits']['devicesPerProfile'] == 7

@@ -1,0 +1,778 @@
+"""The library routes: follow, unfollow, route, match, resolve, feed details and the latest episodes."""
+import logging
+import threading
+import time
+from types import SimpleNamespace
+
+import pytest
+from werkzeug.security import generate_password_hash
+
+from tests.app_bootstrap import bootstrap
+from tests.client_helpers import issue_device
+from tests.integration.openapi_conformance import assert_response_conforms
+
+bootstrap('client_library_', secret_key='client-library-secret', passphrase='client-library-passphrase')
+
+import database  # noqa: E402
+import main_app.feeds as feeds_mod  # noqa: E402
+import rss_parser  # noqa: E402
+from api import limiter  # noqa: E402
+from client_api import feed_add  # noqa: E402
+from main_app import app  # noqa: E402
+from utils.source_guid import derived_guid  # noqa: E402
+
+PW = 'correct-password-123456'
+BASE = '/api/v1/client'
+SHOW_PATH = '/client/library/shows/{showKey}'
+NAMESPACE = 'xmlns:podcast="https://podcastindex.org/namespace/1.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"'
+
+
+def feed_xml(title, guid=None, items=()):
+    declared = f'<podcast:guid>{guid}</podcast:guid>' if guid else ''
+    body = ''.join(f'<item><title>{t}</title><guid>{g}</guid><enclosure url="{u}" type="audio/mpeg" length="1"/></item>'
+                   for t, g, u in items)
+    return f'<?xml version="1.0"?><rss version="2.0" {NAMESPACE}><channel><title>{title}</title>{declared}{body}</channel></rss>'
+
+
+class FakeWeb:
+    """Stands in for the feed host: serves XML by address and records every fetch."""
+
+    def __init__(self):
+        self.feeds: dict[str, str] = {}
+        self.permanent: dict[str, str] = {}
+        self.fetched: list[str] = []
+        self.delay = 0.0
+        self.lock = threading.Lock()
+
+    def __call__(self, url, etag=None, last_modified=None, timeout=30, podcast=None, meta=None, **kwargs):
+        with self.lock:
+            self.fetched.append(url)
+        time.sleep(self.delay)
+        meta = {} if meta is None else meta
+        meta.clear()
+        if url not in self.feeds:
+            meta.update(kind='connection', detail='Connection failed')
+            return None, None, None
+        if url in self.permanent:
+            meta['permanent_url'] = self.permanent[url]
+        return self.feeds[url], None, None
+
+
+@pytest.fixture
+def web(monkeypatch):
+    fake = FakeWeb()
+    monkeypatch.setattr(rss_parser.RSSParser, 'fetch_feed_conditional', fake)
+    monkeypatch.setattr(feed_add, 'validate_feed_source_url', lambda url: url)
+    monkeypatch.setattr(feed_add, 'start_refresh', lambda slug: None)
+    return fake
+
+
+@pytest.fixture
+def db():
+    d = database.Database()
+    conn = d.get_connection()
+    for table in ('api_tokens', 'device_tokens', 'auth_failures', 'client_events', 'client_feed_additions'):
+        conn.execute(f'DELETE FROM {table}')  # noqa: S608
+    conn.execute("DELETE FROM profiles WHERE username != 'owner'")
+    conn.execute("DELETE FROM podcasts")
+    conn.execute("UPDATE profiles SET first_match_at = NULL")
+    conn.commit()
+    d.set_setting('app_password', generate_password_hash(PW, method='scrypt'))
+    d.set_setting('feed_auth_enabled', 'false', is_default=False)
+    d.set_setting('client_new_feeds_per_profile_per_day', '50', is_default=False)
+    d.set_setting('client_device_can_add_show', 'true', is_default=False)
+    feeds_mod.invalidate_feed_cache()
+    app.config['TESTING'] = True
+    limiter.enabled = False
+    yield d
+    limiter.enabled = True
+    limiter.reset()
+    d.set_setting('app_password', '')
+    conn.execute("DELETE FROM podcasts")
+    for table in ('api_tokens', 'device_tokens', 'auth_failures', 'client_events', 'client_feed_additions'):
+        conn.execute(f'DELETE FROM {table}')  # noqa: S608
+    conn.execute("DELETE FROM profiles WHERE username != 'owner'")
+    conn.commit()
+    feeds_mod.invalidate_feed_cache()
+
+
+@pytest.fixture
+def client():
+    return app.test_client()
+
+
+@pytest.fixture
+def device(db):
+    issued = {}
+
+    def headers(device_id='phone', profile_id=None):
+        profile_id = profile_id or db.first_profile_id()
+        if (device_id, profile_id) not in issued:
+            token = issue_device(db, profile_id, device_id, app_id='app.example.player')['token']
+            issued[(device_id, profile_id)] = {'Authorization': f'Bearer {token}'}
+        return issued[(device_id, profile_id)]
+
+    return headers
+
+
+@pytest.fixture
+def second(db, device):
+    """Headers of a device of a second profile."""
+    profile = db.create_profile('second.user', 'Second')
+    return device('tablet', profile['id'])
+
+
+def put_show(client, key, headers, **body):
+    return client.put(f'{BASE}/library/shows/{key}', json=body, headers=headers)
+
+
+def seed_feed(db, slug='example-show', url=None, title='Example Show', *, direct=False, guid=None, follow_for=None,
+              route='minuspod'):
+    """A feed row, optionally followed."""
+    url = url or f'https://example.com/{slug}.xml'
+    pid = db.create_podcast(slug, url, title, follow=False)
+    updates = {'direct_enabled': 1} if direct else {}
+    if guid:
+        updates.update(source_guid=guid, source_guid_status='declared')
+    if updates:
+        db.update_podcast(slug, **updates)
+    if follow_for:
+        db.follow_show(follow_for, pid, route)
+    return pid
+
+
+def count_selects(db, call):
+    """The number of SELECT statements the call makes on this thread's connection."""
+    seen = []
+    conn = db.get_connection()
+    conn.set_trace_callback(lambda sql: seen.append(sql) if sql.lstrip().upper().startswith(('SELECT', 'WITH')) else None)
+    try:
+        call()
+    finally:
+        conn.set_trace_callback(None)
+    return len(seen)
+
+
+# --- library --------------------------------------------------------------------
+
+def test_every_route_needs_a_device_token(client, db):
+    for method, path in (('get', '/library'), ('put', '/library/shows/x'), ('delete', '/library/shows/x'),
+                         ('post', '/library/shows/x/route'), ('post', '/library/match'), ('post', '/resolve'),
+                         ('get', '/feeds/some-slug'), ('get', '/library/latest')):
+        response = getattr(client, method)(f'{BASE}{path}')
+        assert response.status_code == 401 and response.get_json()['code'] == 'invalid_token', path
+
+
+def test_the_library_lists_followed_shows_as_library_shows(client, db, device):
+    owner = db.first_profile_id()
+    seed_feed(db, 'followed-show', follow_for=owner, guid='11111111-1111-4111-8111-111111111111')
+    seed_feed(db, 'other-show')
+    response = client.get(f'{BASE}/library', headers=device())
+    assert_response_conforms('get', '/client/library', response)
+    [show] = response.get_json()['shows']
+    assert show['slug'] == 'followed-show' and show['showKey'] == '11111111-1111-4111-8111-111111111111'
+    assert show['following'] is True and show['route'] == 'minuspod' and show['feedMode'] == 'standard'
+    assert show['feedUrl'].endswith('/followed-show') and show['publisherFeedUrl'] == 'https://example.com/followed-show.xml'
+    assert show['private'] is False and show['autoProcess'] is True and show['streaming'] is False
+
+
+def test_a_direct_feed_has_no_feed_address_and_a_private_one_no_publisher_address(client, db, device):
+    owner = db.first_profile_id()
+    seed_feed(db, 'direct-show', direct=True, follow_for=owner, route='direct')
+    pid = seed_feed(db, 'private-show', follow_for=owner)
+    db.update_podcast('private-show', source_guid_status='private')
+    assert pid
+    shows = {s['slug']: s for s in client.get(f'{BASE}/library', headers=device()).get_json()['shows']}
+    assert shows['direct-show']['feedUrl'] is None and shows['direct-show']['feedMode'] == 'direct'
+    assert shows['direct-show']['route'] == 'direct' and shows['direct-show']['autoProcess'] is False
+    assert shows['private-show']['private'] is True and shows['private-show']['publisherFeedUrl'] is None
+    assert shows['private-show']['feedUrl']
+
+
+def test_the_feed_address_carries_this_devices_own_key(client, db, device):
+    db.set_setting('feed_auth_enabled', 'true', is_default=False)
+    seed_feed(db, 'keyed-show', follow_for=db.first_profile_id())
+    a = client.get(f'{BASE}/library', headers=device('phone-a')).get_json()['shows'][0]['feedUrl']
+    b = client.get(f'{BASE}/library', headers=device('phone-b')).get_json()['shows'][0]['feedUrl']
+    assert '?key=' in a and '?key=' in b and a != b
+
+
+def test_the_library_query_count_does_not_grow_with_the_number_of_shows(client, db, device):
+    owner = db.first_profile_id()
+    for n in range(2):
+        seed_feed(db, f'few-{n}', follow_for=owner)
+    headers = device()
+    client.get(f'{BASE}/library', headers=headers)
+    few = count_selects(db, lambda: client.get(f'{BASE}/library', headers=headers))
+    for n in range(25):
+        seed_feed(db, f'many-{n}', follow_for=owner)
+    many = count_selects(db, lambda: client.get(f'{BASE}/library', headers=headers))
+    assert len(client.get(f'{BASE}/library', headers=headers).get_json()['shows']) == 27
+    assert many == few
+
+
+def test_the_feed_route_reports_following_and_the_default_route(client, db, device):
+    owner = db.first_profile_id()
+    seed_feed(db, 'mine', follow_for=owner, route='direct')
+    seed_feed(db, 'not-mine')
+    seed_feed(db, 'not-mine-direct', direct=True)
+    got = {slug: client.get(f'{BASE}/feeds/{slug}', headers=device()) for slug in ('mine', 'not-mine', 'not-mine-direct')}
+    for response in got.values():
+        assert_response_conforms('get', '/client/feeds/{slug}', response)
+    assert [(got[s].get_json()['following'], got[s].get_json()['route']) for s in got] == [
+        (True, 'direct'), (False, 'minuspod'), (False, 'direct')]
+    missing = client.get(f'{BASE}/feeds/no-such', headers=device())
+    assert missing.status_code == 404 and missing.get_json()['code'] == 'unknown_show'
+
+
+# --- follow ---------------------------------------------------------------------
+
+def test_following_an_existing_show_by_key_is_idempotent_and_defaults_to_minuspod(client, db, device, web):
+    key = '22222222-2222-4222-8222-222222222222'
+    seed_feed(db, 'known', guid=key)
+    first = put_show(client, key, device())
+    assert_response_conforms('put', SHOW_PATH, first)
+    assert first.get_json()['route'] == 'minuspod' and first.get_json()['following'] is True
+    assert put_show(client, key, device()).status_code == 200
+    assert len(db.list_profile_follows(db.first_profile_id())) == 1
+    assert web.fetched == []
+
+
+def test_following_an_existing_direct_show_defaults_to_direct(client, db, device, web):
+    key = '33333333-3333-4333-8333-333333333333'
+    seed_feed(db, 'known-direct', guid=key, direct=True)
+    assert put_show(client, key, device()).get_json()['route'] == 'direct'
+
+
+def test_following_finds_an_existing_feed_by_its_address_when_the_key_is_unknown(client, db, device, web):
+    seed_feed(db, 'by-address', url='https://example.com/by-address.xml')
+    response = put_show(client, '44444444-4444-4444-8444-444444444444', device(), feedUrl='https://example.com/by-address.xml')
+    assert response.status_code == 200 and response.get_json()['slug'] == 'by-address'
+    assert web.fetched == []
+
+
+def test_following_an_unknown_show_without_an_address_is_404(client, db, device, web):
+    response = put_show(client, '55555555-5555-4555-8555-555555555555', device())
+    assert response.status_code == 404 and response.get_json()['code'] == 'unknown_show'
+
+
+def test_following_a_new_feed_fetches_it_once_and_adds_it_as_direct_with_the_servers_key(client, db, device, web):
+    url = 'https://example.com/new.xml'
+    web.feeds[url] = feed_xml('New Show')
+    response = put_show(client, '66666666-6666-4666-8666-666666666666', device(), feedUrl=url)
+    assert_response_conforms('put', SHOW_PATH, response)
+    show = response.get_json()
+    assert web.fetched == [url]
+    assert show['showKey'] == derived_guid(url) != '66666666-6666-4666-8666-666666666666'
+    assert show['feedMode'] == 'direct' and show['route'] == 'direct' and show['feedUrl'] is None
+    assert show['slug'] == 'new-show' and show['following'] is True and 'routeRefused' not in show
+    row = db.get_podcast_row('new-show')
+    assert row['direct_enabled'] == 1 and row['source_guid_status'] == 'derived'
+    assert [f['podcast_id'] for f in db.list_profile_follows(db.first_profile_id())] == [row['id']]
+    assert db.new_feeds_used_today(db.first_profile_id()) == 1
+
+
+def test_a_declared_guid_is_the_key_and_a_client_computed_key_matches_the_server(client, db, device, web):
+    declared, plain = 'https://example.com/declared.xml', 'https://example.com/plain.xml'
+    web.feeds[declared] = feed_xml('Declared', guid='77777777-7777-4777-8777-777777777777')
+    web.feeds[plain] = feed_xml('Plain')
+    a = put_show(client, derived_guid(declared), device(), feedUrl=declared).get_json()
+    b = put_show(client, derived_guid(plain), device(), feedUrl=plain).get_json()
+    assert a['showKey'] == '77777777-7777-4777-8777-777777777777'
+    assert b['showKey'] == derived_guid(plain)
+
+
+def test_two_addresses_of_one_show_end_as_one_feed(client, db, device, web):
+    one, two = 'https://example.com/one.xml', 'https://mirror.example.com/two.xml'
+    guid = '88888888-8888-4888-8888-888888888888'
+    web.feeds[one] = feed_xml('Show', guid=guid)
+    web.feeds[two] = feed_xml('Show', guid=guid)
+    a = put_show(client, guid, device(), feedUrl=one).get_json()
+    assert db.new_feeds_used_today(db.first_profile_id()) == 1
+    b = put_show(client, '99999999-9999-4999-8999-999999999999', device(), feedUrl=two).get_json()
+    assert a['slug'] == b['slug'] and b['showKey'] == guid
+    assert db.get_connection().execute('SELECT COUNT(*) FROM podcasts').fetchone()[0] == 1
+    assert db.new_feeds_used_today(db.first_profile_id()) == 1
+
+
+def test_a_permanent_redirect_gives_the_key_of_its_target(client, db, device, web):
+    old, new = 'https://example.com/old.xml', 'https://example.com/new-home.xml'
+    web.feeds[old] = feed_xml('Moved')
+    web.permanent[old] = new
+    assert put_show(client, derived_guid(old), device(), feedUrl=old).get_json()['showKey'] == derived_guid(new)
+
+
+def test_a_new_show_requested_through_minuspod_is_processed_even_with_auto_process_off(client, db, device, web):
+    db.set_setting('auto_process_enabled', 'false')
+    url = 'https://example.com/processed.xml'
+    web.feeds[url] = feed_xml('Processed')
+    show = put_show(client, derived_guid(url), device(), feedUrl=url, route='minuspod').get_json()
+    assert show['route'] == 'minuspod' and show['feedMode'] == 'standard' and show['autoProcess'] is True
+    assert show['feedUrl'] and 'routeRefused' not in show
+    row = db.get_podcast_row('processed')
+    assert row['auto_process_override'] == 'true' and not row['direct_enabled']
+    db.set_setting('auto_process_enabled', 'true')
+
+
+def test_a_new_show_requested_through_minuspod_stays_direct_when_the_setting_is_off(client, db, device, web):
+    db.set_setting('client_device_can_add_show', 'false', is_default=False)
+    url = 'https://example.com/refused.xml'
+    web.feeds[url] = feed_xml('Refused')
+    response = put_show(client, derived_guid(url), device(), feedUrl=url, route='minuspod')
+    assert_response_conforms('put', SHOW_PATH, response)
+    show = response.get_json()
+    assert show['route'] == 'direct' and show['routeRefused'] is True and show['feedMode'] == 'direct'
+    assert db.get_podcast_row('refused')['direct_enabled'] == 1
+
+
+def test_a_bad_body_is_400(client, db, device, web):
+    key = '12121212-1212-4121-8121-121212121212'
+    assert put_show(client, key, device(), route='sideways', feedUrl='https://example.com/x.xml').status_code == 400
+    assert put_show(client, key, device(), feedUrl=5).status_code == 400
+    assert client.put(f'{BASE}/library/shows/{key}', data='[1]', content_type='application/json',
+                      headers=device()).status_code == 400
+
+
+# --- unfollow and route ----------------------------------------------------------
+
+def test_unfollow_is_idempotent_and_leaves_the_feed(client, db, device):
+    key = '13131313-1313-4131-8131-131313131313'
+    pid = seed_feed(db, 'leaving', guid=key, follow_for=db.first_profile_id())
+    db.update_podcast('leaving', direct_enabled=0)
+    first = client.delete(f'{BASE}/library/shows/{key}', headers=device())
+    again = client.delete(f'{BASE}/library/shows/{key}', headers=device())
+    assert first.status_code == again.status_code == 204
+    assert db.get_podcast_row('leaving')['id'] == pid and db.list_profile_follows(db.first_profile_id()) == []
+    unknown = client.delete(f'{BASE}/library/shows/14141414-1414-4141-8141-141414141414', headers=device())
+    assert unknown.status_code == 404 and unknown.get_json()['code'] == 'unknown_show'
+
+
+def test_unfollowing_by_the_last_profile_retains_the_feed_and_its_mode(client, db, device):
+    key = '15151515-1515-4151-8151-151515151515'
+    seed_feed(db, 'retained', guid=key, follow_for=db.first_profile_id())
+    db.update_podcast('retained', passthrough_enabled=1)
+    assert client.delete(f'{BASE}/library/shows/{key}', headers=device()).status_code == 204
+    row = db.get_podcast_row('retained')
+    assert row is not None and row['passthrough_enabled'] == 1
+    assert db.get_follower_counts([row['id']]) == {row['id']: 0}
+
+
+def test_two_profiles_follow_one_feed_record(client, db, device, second):
+    key = '16161616-1616-4161-8161-161616161616'
+    seed_feed(db, 'shared', guid=key)
+    assert put_show(client, key, device()).status_code == 200
+    assert put_show(client, key, second, route='direct').status_code == 200
+    assert db.get_connection().execute('SELECT COUNT(*) FROM podcasts').fetchone()[0] == 1
+    assert client.get(f'{BASE}/library', headers=device()).get_json()['shows'][0]['route'] == 'minuspod'
+    assert client.get(f'{BASE}/library', headers=second).get_json()['shows'][0]['route'] == 'direct'
+
+
+def test_a_device_cannot_change_another_profiles_follow(client, db, device, second):
+    key = '17171717-1717-4171-8171-171717171717'
+    pid = seed_feed(db, 'private-to-owner', guid=key, follow_for=db.first_profile_id())
+    assert client.delete(f'{BASE}/library/shows/{key}', headers=second).status_code == 204
+    route = client.post(f'{BASE}/library/shows/{key}/route', json={'route': 'direct'}, headers=second)
+    assert route.status_code == 404
+    assert db.get_profile_follow(db.first_profile_id(), pid)['route'] == 'minuspod'
+    assert client.get(f'{BASE}/library', headers=second).get_json()['shows'] == []
+
+
+def test_setting_the_route_of_a_follow(client, db, device):
+    key = '18181818-1818-4181-8181-181818181818'
+    seed_feed(db, 'routed', guid=key, follow_for=db.first_profile_id())
+    path = f'{BASE}/library/shows/{key}/route'
+    direct = client.post(path, json={'route': 'direct'}, headers=device())
+    assert_response_conforms('post', SHOW_PATH + '/route', direct)
+    assert direct.get_json()['route'] == 'direct'
+    back = client.post(path, json={'route': 'minuspod'}, headers=device())
+    assert back.get_json()['route'] == 'minuspod' and 'routeRefused' not in back.get_json()
+    assert client.post(path, json={'route': 'x'}, headers=device()).status_code == 400
+    assert client.post(path, json={}, headers=device()).status_code == 400
+
+
+def test_minuspod_on_a_direct_feed_starts_processing_and_keeps_history(client, db, device, web):
+    key = '19191919-1919-4191-8191-191919191919'
+    seed_feed(db, 'history', guid=key, direct=True, follow_for=db.first_profile_id(), route='direct')
+    db.upsert_episode('history', 'aaaaaaaaaaa1', title='Old', original_url='https://example.com/old.mp3',
+                      published_at='2026-01-01T00:00:00Z', status='discovered')
+    db.set_setting('auto_process_enabled', 'false')
+    show = client.post(f'{BASE}/library/shows/{key}/route', json={'route': 'minuspod'}, headers=device()).get_json()
+    db.set_setting('auto_process_enabled', 'true')
+    assert show['route'] == 'minuspod' and show['feedMode'] == 'standard' and show['autoProcess'] is True
+    assert db.get_episode('history', 'aaaaaaaaaaa1')['title'] == 'Old'
+
+
+def test_minuspod_on_a_direct_feed_is_refused_when_the_setting_is_off(client, db, device):
+    db.set_setting('client_device_can_add_show', 'false', is_default=False)
+    key = '20202020-2020-4202-8202-202020202020'
+    seed_feed(db, 'stays-direct', guid=key, direct=True, follow_for=db.first_profile_id(), route='direct')
+    show = client.post(f'{BASE}/library/shows/{key}/route', json={'route': 'minuspod'}, headers=device()).get_json()
+    assert show['route'] == 'direct' and show['routeRefused'] is True and show['feedMode'] == 'direct'
+    assert db.get_podcast_row('stays-direct')['direct_enabled'] == 1
+
+
+# --- the daily allowance -----------------------------------------------------------
+
+def test_the_daily_allowance_blocks_a_new_feed_before_any_fetch(client, db, device, web):
+    db.set_setting('client_new_feeds_per_profile_per_day', '1', is_default=False)
+    urls = [f'https://example.com/cap-{n}.xml' for n in range(2)]
+    for url in urls:
+        web.feeds[url] = feed_xml(f'Cap {url[-5]}')
+    assert put_show(client, derived_guid(urls[0]), device(), feedUrl=urls[0]).status_code == 200
+    blocked = put_show(client, derived_guid(urls[1]), device(), feedUrl=urls[1])
+    assert blocked.status_code == 429
+    body = blocked.get_json()
+    assert body['code'] == 'daily_request_limit' and isinstance(body['resetAt'], int) and 'Retry-After' in blocked.headers
+    assert web.fetched == [urls[0]]
+    assert db.get_connection().execute('SELECT COUNT(*) FROM podcasts').fetchone()[0] == 1
+
+
+def test_a_show_the_server_has_never_counts_against_the_allowance(client, db, device, web):
+    db.set_setting('client_new_feeds_per_profile_per_day', '1', is_default=False)
+    for n in range(3):
+        seed_feed(db, f'have-{n}', guid=f'30303030-3030-4303-8303-30303030300{n}')
+        assert put_show(client, f'30303030-3030-4303-8303-30303030300{n}', device()).status_code == 200
+    assert db.new_feeds_used_today(db.first_profile_id()) == 0
+
+
+def test_a_failed_fetch_gives_the_count_back(client, db, device, web):
+    url = 'https://example.com/unreachable.xml'
+    response = put_show(client, derived_guid(url), device(), feedUrl=url)
+    assert response.status_code == 404 and response.get_json()['code'] == 'unknown_show'
+    assert db.new_feeds_used_today(db.first_profile_id()) == 0
+
+
+def test_concurrent_follows_of_new_feeds_never_pass_the_allowance(db, device, web):
+    db.set_setting('client_new_feeds_per_profile_per_day', '3', is_default=False)
+    headers = device()
+    urls = [f'https://example.com/race-{n}.xml' for n in range(8)]
+    for n, url in enumerate(urls):
+        web.feeds[url] = feed_xml(f'Race {n}')
+    web.delay = 0.05
+    statuses, barrier = [], threading.Barrier(8)
+
+    def follow(url):
+        barrier.wait()
+        statuses.append(app.test_client().put(f'{BASE}/library/shows/{derived_guid(url)}', json={'feedUrl': url},
+                                              headers=headers).status_code)
+
+    threads = [threading.Thread(target=follow, args=(u,)) for u in urls]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(30)
+    assert sorted(statuses) == [200] * 3 + [429] * 5
+    assert db.get_connection().execute('SELECT COUNT(*) FROM podcasts').fetchone()[0] == 3
+    assert db.new_feeds_used_today(db.first_profile_id()) == 3
+
+
+# --- fetch safety --------------------------------------------------------------------
+
+@pytest.mark.parametrize('url', [
+    'http://127.0.0.1/feed.xml', 'http://169.254.169.254/latest/meta-data', 'http://10.0.0.5/feed.xml',
+    'http://192.168.1.10/feed.xml', 'http://[::1]/feed.xml', 'ftp://8.8.4.4/feed.xml', 'file:///etc/passwd',
+    'http://8.8.4.4:22/feed.xml', 'not a url'])
+def test_an_internal_or_odd_address_is_refused_without_a_fetch(client, db, device, monkeypatch, url):
+    fetched = []
+    monkeypatch.setattr(rss_parser.RSSParser, 'fetch_feed_conditional', lambda *a, **k: fetched.append(a) or (None, None, None))
+    response = put_show(client, '21212121-2121-4212-8212-212121212121', device(), feedUrl=url)
+    assert response.status_code == 400
+    assert fetched == [] and db.get_connection().execute('SELECT COUNT(*) FROM podcasts').fetchone()[0] == 0
+    assert db.new_feeds_used_today(db.first_profile_id()) == 0
+    text = response.get_data(as_text=True)
+    assert '127.0.0.1' not in text and '169.254' not in text and '10.0.0.5' not in text and '192.168' not in text
+
+
+def test_a_redirect_to_an_internal_address_is_refused_and_not_logged_with_the_address(client, db, device, monkeypatch, caplog):
+    import requests
+    import utils.safe_http as safe_http
+
+    class Redirecting(requests.adapters.HTTPAdapter):
+        def __init__(self, *args, **kwargs):
+            super().__init__()
+
+        def send(self, request, **kwargs):
+            response = requests.Response()
+            response.status_code = 302
+            response.headers['Location'] = 'http://169.254.169.254/latest/meta-data'
+            response.url = request.url
+            response.request = request
+            response.raw = SimpleNamespace(read=lambda *a, **k: b'', close=lambda: None, release_conn=lambda: None)
+            return response
+
+    monkeypatch.setattr(safe_http, 'PinnedHTTPAdapter', Redirecting)
+    monkeypatch.setattr(feed_add, 'start_refresh', lambda slug: None)
+    caplog.set_level(logging.DEBUG)
+    response = put_show(client, '22222222-0000-4000-8000-222222222222', device(), feedUrl='http://8.8.4.4/redirect.xml')
+    assert response.status_code == 400
+    assert db.get_connection().execute('SELECT COUNT(*) FROM podcasts').fetchone()[0] == 0
+    assert '169.254' not in response.get_data(as_text=True) + caplog.text
+
+
+def test_errors_and_logs_carry_no_token_key_or_internal_address(client, db, device, monkeypatch, caplog):
+    headers = device()
+    token = headers['Authorization'].split()[1]
+
+    def boom(self, url, *args, **kwargs):
+        raise RuntimeError(f'failed for {url} with {token} at 10.1.2.3')
+
+    monkeypatch.setattr(rss_parser.RSSParser, 'fetch_feed_conditional', boom)
+    monkeypatch.setattr(feed_add, 'validate_feed_source_url', lambda url: url)
+    caplog.set_level(logging.DEBUG)
+    url = 'https://example.com/secret.xml?key=feedkey123456'
+    response = put_show(client, derived_guid(url), headers, feedUrl=url)
+    match = client.post(f'{BASE}/library/match', json={'shows': [{'feedUrl': url}]}, headers=headers)
+    [item] = match.get_json()['results']
+    # The match answer echoes the address the device itself sent; nothing else of the request may appear.
+    everything = response.get_data(as_text=True) + item['error'] + caplog.text
+    assert token not in everything and 'feedkey123456' not in everything and '10.1.2.3' not in everything
+
+
+# --- match -------------------------------------------------------------------------
+
+def test_a_match_follows_existing_feeds_and_adds_unknown_ones_as_direct(client, db, device, web):
+    key = '23232323-2323-4232-8232-232323232323'
+    seed_feed(db, 'has-it', guid=key, url='https://example.com/has-it.xml')
+    seed_feed(db, 'by-url', url='https://example.com/by-url.xml')
+    unknown = 'https://example.com/unknown.xml'
+    web.feeds[unknown] = feed_xml('Unknown Show')
+    response = client.post(f'{BASE}/library/match', headers=device(), json={'shows': [
+        {'showKey': key, 'feedUrl': 'https://other.example.com/has-it.xml'},
+        {'feedUrl': 'https://example.com/by-url.xml'},
+        {'showKey': 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'feedUrl': unknown},
+        {'feedUrl': 'https://example.com/dead.xml', 'showKey': 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'},
+        {'nothing': True}, 'text']})
+    assert_response_conforms('post', '/client/library/match', response)
+    results = response.get_json()['results']
+    assert [r['result'] for r in results] == ['followed_existing', 'followed_existing', 'added_direct', 'failed', 'failed', 'failed']
+    assert results[0]['show']['slug'] == 'has-it' and results[0]['clientShowKey'] == key
+    assert results[2]['show']['feedMode'] == 'direct' and results[2]['show']['showKey'] == derived_guid(unknown)
+    assert results[2]['clientShowKey'] == 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
+    assert results[3]['error'] == 'unreachable' and results[4]['error'] == 'invalid_url' and 'show' not in results[3]
+    assert web.fetched == [unknown, 'https://example.com/dead.xml']
+    assert {s['slug'] for s in client.get(f'{BASE}/library', headers=device()).get_json()['shows']} == {
+        'has-it', 'by-url', 'unknown-show'}
+
+
+def test_a_match_of_an_already_followed_show_keeps_its_route(client, db, device, web):
+    key = '24242424-2424-4242-8242-242424242424'
+    seed_feed(db, 'kept', guid=key, follow_for=db.first_profile_id(), route='direct')
+    results = client.post(f'{BASE}/library/match', headers=device(),
+                          json={'shows': [{'showKey': key, 'feedUrl': 'https://example.com/kept.xml'}]}).get_json()['results']
+    assert results[0]['result'] == 'followed_existing' and results[0]['show']['route'] == 'direct'
+
+
+def test_a_match_over_the_limit_is_400_and_an_empty_one_is_fine(client, db, device, web):
+    assert client.post(f'{BASE}/library/match', json={'shows': [{'feedUrl': 'https://x.example.com/a'}] * 501},
+                       headers=device()).status_code == 400
+    assert client.post(f'{BASE}/library/match', json={}, headers=device()).status_code == 400
+    assert client.post(f'{BASE}/library/match', json={'shows': []}, headers=device()).get_json() == {'results': []}
+
+
+def test_two_addresses_of_one_show_in_a_match_end_as_one_feed(client, db, device, web):
+    one, two = 'https://example.com/m1.xml', 'https://mirror.example.com/m2.xml'
+    guid = '25252525-2525-4252-8252-252525252525'
+    web.feeds[one] = feed_xml('Twin', guid=guid)
+    web.feeds[two] = feed_xml('Twin', guid=guid)
+    results = client.post(f'{BASE}/library/match', headers=device(),
+                          json={'shows': [{'feedUrl': one}, {'feedUrl': two}]}).get_json()['results']
+    assert [r['result'] for r in results] == ['added_direct', 'followed_existing']
+    assert results[0]['show']['slug'] == results[1]['show']['slug']
+    assert db.get_connection().execute('SELECT COUNT(*) FROM podcasts').fetchone()[0] == 1
+
+
+def test_the_first_match_is_exempt_from_the_allowance_and_the_next_one_counts(client, db, device, web):
+    db.set_setting('client_new_feeds_per_profile_per_day', '1', is_default=False)
+    urls = [f'https://example.com/first-{n}.xml' for n in range(5)]
+    for n, url in enumerate(urls):
+        web.feeds[url] = feed_xml(f'First {n}')
+    first = client.post(f'{BASE}/library/match', headers=device(),
+                        json={'shows': [{'feedUrl': u} for u in urls[:3]]}).get_json()['results']
+    assert [r['result'] for r in first] == ['added_direct'] * 3
+    assert db.new_feeds_used_today(db.first_profile_id()) == 0
+    later = client.post(f'{BASE}/library/match', headers=device(),
+                        json={'shows': [{'feedUrl': u} for u in urls[3:]]}).get_json()['results']
+    assert [r['result'] for r in later] == ['added_direct', 'failed']
+    assert later[1]['error'] == 'daily_limit'
+    assert urls[4] not in web.fetched
+    assert db.new_feeds_used_today(db.first_profile_id()) == 1
+
+
+def test_a_match_of_500_unreachable_hosts_finishes_within_the_ceiling(client, db, device, web, monkeypatch):
+    monkeypatch.setattr(feed_add, 'MATCH_CEILING_SECONDS', 1.5)
+    monkeypatch.setattr(feed_add, 'MATCH_ITEM_SECONDS', 1.0)
+    web.delay = 0.1
+    shows = [{'feedUrl': f'https://host-{n}.example.com/feed.xml'} for n in range(500)]
+    started = time.monotonic()
+    response = client.post(f'{BASE}/library/match', json={'shows': shows}, headers=device())
+    elapsed = time.monotonic() - started
+    assert response.status_code == 200 and elapsed < 5
+    results = response.get_json()['results']
+    assert len(results) == 500 and {r['result'] for r in results} == {'failed'}
+    assert {r['error'] for r in results} <= {'unreachable', 'timeout'} and 'timeout' in {r['error'] for r in results}
+    assert [r['feedUrl'] for r in results] == [s['feedUrl'] for s in shows]
+
+
+# --- events ---------------------------------------------------------------------------
+
+def _event_types(client, headers, since):
+    return [e['type'] for e in client.get(f'{BASE}/events', query_string={'since': since}, headers=headers).get_json()['events']]
+
+
+def test_library_changed_is_sent_to_the_profile_on_follow_and_unfollow_only_once_each(client, db, device, second):
+    key = '26262626-2626-4262-8262-262626262626'
+    seed_feed(db, 'evented', guid=key)
+    cursor = client.get(f'{BASE}/events', headers=device()).get_json()['cursor']
+    other_cursor = client.get(f'{BASE}/events', headers=second).get_json()['cursor']
+    put_show(client, key, device())
+    put_show(client, key, device())
+    assert _event_types(client, device(), cursor) == ['library_changed']
+    assert _event_types(client, second, other_cursor) == []
+    cursor = client.get(f'{BASE}/events', headers=device()).get_json()['cursor']
+    client.post(f'{BASE}/library/shows/{key}/route', json={'route': 'direct'}, headers=device())
+    assert _event_types(client, device(), cursor) == []
+    client.delete(f'{BASE}/library/shows/{key}', headers=device())
+    client.delete(f'{BASE}/library/shows/{key}', headers=device())
+    assert _event_types(client, device(), cursor) == ['library_changed']
+
+
+def test_episode_events_are_not_limited_to_followed_shows(client, db, device):
+    pid = seed_feed(db, 'unfollowed-events')
+    cursor = client.get(f'{BASE}/events', headers=device()).get_json()['cursor']
+    db.upsert_episode('unfollowed-events', 'aaaaaaaaaaa1', title='E', original_url='https://example.com/e.mp3',
+                      published_at='2026-01-01T00:00:00Z', status='discovered')
+    db.record_episode_ready('unfollowed-events', 'aaaaaaaaaaa1', [], podcast_id=pid)
+    assert _event_types(client, device(), cursor) == ['episode_ready']
+
+
+# --- capabilities ----------------------------------------------------------------------
+
+def test_capabilities_turn_on_direct_feeds_and_follow_the_device_setting(client, db, device):
+    features = client.get(f'{BASE}/capabilities', headers=device()).get_json()['features']
+    assert features['directFeeds'] is True and features['deviceCanAddProcessedShow'] is True
+    db.set_setting('client_device_can_add_show', 'false', is_default=False)
+    assert client.get(f'{BASE}/capabilities', headers=device()).get_json()['features']['deviceCanAddProcessedShow'] is False
+
+
+# --- latest -----------------------------------------------------------------------------
+
+def _episodes(db, slug, count, published='2026-03-01T00:00:00Z'):
+    for n in range(count):
+        db.upsert_episode(slug, f'{slug[0]}{n:011x}', title=f'{slug} {n}', original_url=f'https://example.com/{slug}/{n}.mp3',
+                          published_at=published, status='discovered')
+
+
+def test_latest_pages_across_followed_shows_with_equal_timestamps(client, db, device):
+    owner = db.first_profile_id()
+    seed_feed(db, 'alpha', follow_for=owner)
+    seed_feed(db, 'bravo', follow_for=owner)
+    seed_feed(db, 'charlie')
+    _episodes(db, 'alpha', 4)
+    _episodes(db, 'bravo', 4)
+    _episodes(db, 'charlie', 3)
+    db.upsert_episode('alpha', 'a0000000000f', title='Newest', original_url='https://example.com/n.mp3',
+                      published_at='2026-04-01T00:00:00Z', status='discovered')
+    seen, cursor, pages = [], None, 0
+    while True:
+        query = {'limit': 3, **({'cursor': cursor} if cursor else {})}
+        response = client.get(f'{BASE}/library/latest', query_string=query, headers=device())
+        assert_response_conforms('get', '/client/library/latest', response)
+        body = response.get_json()
+        seen += [(e['slug'], e['episodeId']) for e in body['episodes']]
+        pages += 1
+        cursor = body['nextCursor']
+        if not cursor:
+            break
+    assert pages == 3 and len(seen) == len(set(seen)) == 9
+    assert seen[0] == ('alpha', 'a0000000000f') and all(slug != 'charlie' for slug, _ in seen)
+    assert all('playback' in e for e in body['episodes'])
+
+
+def test_latest_rejects_a_bad_limit_and_cursor_and_is_empty_without_follows(client, db, device):
+    assert client.get(f'{BASE}/library/latest', headers=device()).get_json() == {'episodes': [], 'nextCursor': None}
+    assert client.get(f'{BASE}/library/latest?limit=0', headers=device()).status_code == 400
+    assert client.get(f'{BASE}/library/latest?limit=201', headers=device()).status_code == 400
+    assert client.get(f'{BASE}/library/latest?cursor=nope', headers=device()).status_code == 400
+
+
+def test_latest_query_count_does_not_grow_with_the_page(client, db, device):
+    owner = db.first_profile_id()
+    seed_feed(db, 'counted', follow_for=owner)
+    headers = device()
+    _episodes(db, 'counted', 2)
+    client.get(f'{BASE}/library/latest', headers=headers)
+    few = count_selects(db, lambda: client.get(f'{BASE}/library/latest?limit=2', headers=headers))
+    _episodes(db, 'counted', 40)
+    many = count_selects(db, lambda: client.get(f'{BASE}/library/latest?limit=40', headers=headers))
+    assert many == few
+
+
+# --- resolve -----------------------------------------------------------------------------
+
+def _resolve(client, headers, references):
+    return client.post(f'{BASE}/resolve', json={'references': references}, headers=headers)
+
+
+def test_resolve_finds_episodes_by_each_kind_of_reference(client, db, device, web):
+    guid = '27272727-2727-4272-8272-272727272727'
+    seed_feed(db, 'resolved', guid=guid, url='https://example.com/resolved.xml')
+    parser = rss_parser.RSSParser()
+    by_guid = parser.generate_episode_id('https://cdn.example.com/a.mp3', 'item-guid-1')
+    by_enclosure = parser.generate_episode_id('https://cdn.example.com/b.mp3')
+    for episode_id, url in ((by_guid, 'https://cdn.example.com/a.mp3'), (by_enclosure, 'https://cdn.example.com/b.mp3'),
+                            ('bbbbbbbbbbbb', 'https://cdn.example.com/c.mp3')):
+        db.upsert_episode('resolved', episode_id, title=episode_id, original_url=url,
+                          published_at='2026-01-01T00:00:00Z', status='discovered')
+    feed = 'https://example.com/resolved.xml'
+    refs = [{'feedUrl': feed, 'itemGuid': 'item-guid-1'}, {'feedUrl': feed, 'enclosureUrl': 'https://cdn.example.com/b.mp3'},
+            {'podcastGuid': guid, 'itemGuid': 'item-guid-1'}, {'podcastGuid': guid.upper(), 'enclosureUrl': 'https://cdn.example.com/b.mp3'},
+            {'feedUrl': feed, 'itemGuid': 'changed-guid', 'enclosureUrl': 'https://cdn.example.com/c.mp3'},
+            {'feedUrl': derived_guid(feed) and 'https://example.com/other.xml', 'itemGuid': 'item-guid-1'},
+            {'feedUrl': feed, 'itemGuid': 'no-such-item'}, {'feedUrl': feed}, {'itemGuid': 'x'}, 'junk', {}]
+    response = _resolve(client, device(), refs)
+    assert_response_conforms('post', '/client/resolve', response)
+    results = response.get_json()['results']
+    assert [r['found'] for r in results] == [True, True, True, True, True, False, False, False, False, False, False]
+    assert [results[i]['episode']['episodeId'] for i in range(5)] == [by_guid, by_enclosure, by_guid, by_enclosure, 'bbbbbbbbbbbb']
+    episode = results[0]['episode']
+    assert episode['showKey'] == guid and episode['slug'] == 'resolved' and episode['playback']['state'] == 'not_requested'
+    assert web.fetched == []
+
+
+def test_resolve_finds_a_feed_without_a_declared_guid_by_its_derived_key(client, db, device):
+    seed_feed(db, 'derived', url='https://example.com/derived.xml')
+    eid = rss_parser.RSSParser().generate_episode_id('https://cdn.example.com/d.mp3', 'g-d')
+    db.upsert_episode('derived', eid, title='D', original_url='https://cdn.example.com/d.mp3',
+                      published_at='2026-01-01T00:00:00Z', status='discovered')
+    results = _resolve(client, device(), [{'podcastGuid': derived_guid('https://example.com/derived.xml'), 'itemGuid': 'g-d'},
+                                          {'feedUrl': 'https://example.com/derived.xml', 'itemGuid': 'g-d'}]).get_json()['results']
+    assert [r['found'] for r in results] == [True, True]
+
+
+def test_resolve_reports_the_playback_state_of_a_direct_feed(client, db, device):
+    seed_feed(db, 'resolved-direct', direct=True, url='https://example.com/rd.xml')
+    eid = rss_parser.RSSParser().generate_episode_id('https://cdn.example.com/rd.mp3', 'g-rd')
+    db.upsert_episode('resolved-direct', eid, title='RD', original_url='https://cdn.example.com/rd.mp3',
+                      published_at='2026-01-01T00:00:00Z', status='discovered')
+    [result] = _resolve(client, device(), [{'feedUrl': 'https://example.com/rd.xml', 'itemGuid': 'g-rd'}]).get_json()['results']
+    assert result['episode']['playback']['state'] == 'direct'
+
+
+def test_resolve_limits_and_query_count(client, db, device):
+    headers = device()
+    assert _resolve(client, headers, []).get_json() == {'results': []}
+    assert _resolve(client, headers, [{}] * 501).status_code == 400
+    assert client.post(f'{BASE}/resolve', json={'references': 'x'}, headers=headers).status_code == 400
+    owner_feeds = []
+    for n in range(12):
+        slug = f'rq-{n}'
+        seed_feed(db, slug, url=f'https://example.com/{slug}.xml')
+        eid = rss_parser.RSSParser().generate_episode_id(f'https://cdn.example.com/{slug}.mp3', f'g-{n}')
+        db.upsert_episode(slug, eid, title=slug, original_url=f'https://cdn.example.com/{slug}.mp3',
+                          published_at='2026-01-01T00:00:00Z', status='discovered')
+        owner_feeds.append({'feedUrl': f'https://example.com/{slug}.xml', 'itemGuid': f'g-{n}'})
+    _resolve(client, headers, owner_feeds[:1])
+    few = count_selects(db, lambda: _resolve(client, headers, owner_feeds[:2]))
+    many = count_selects(db, lambda: _resolve(client, headers, owner_feeds))
+    assert many == few
+    assert all(r['found'] for r in _resolve(client, headers, owner_feeds).get_json()['results'])
