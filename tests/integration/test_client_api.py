@@ -464,6 +464,8 @@ def test_pairing_from_a_device_records_who_paired_and_with_paired_removes_the_ch
     without = anon.delete(f'{BASE}/me/devices/phone-1', headers=_bearer(b))
     assert without.status_code == 200 and without.get_json()['removed'] == 1
     assert [d['deviceId'] for d in without.get_json()['pairedDevices']] == ['watch-1']
+    assert without.get_json()['pairedDevices'][0]['pairedBy'] == {
+        'source': 'device', 'deviceId': 'phone-1', 'deviceName': 'Name phone-1'}
     code = anon.post(f'{BASE}/me/pairing', headers=_bearer(b)).get_json()
     relay = anon.post(f'{BASE}/pair/claim', json={
         'qrToken': code['qrPayload']['qrToken'], 'deviceId': 'relay-1', 'deviceName': 'Relay', 'appId': 'app.example'}).get_json()['deviceToken']

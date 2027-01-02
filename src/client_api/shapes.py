@@ -57,7 +57,8 @@ def with_paired_flag(args) -> bool | None:
 def removal_json(result: dict, current_device_id: str | None = None) -> dict:
     """The answer to a device removal."""
     return {'removed': result['removed'],
-            'pairedDevices': [device_json(d, current_device_id) for d in result['paired_devices']]}
+            'pairedDevices': [device_json(d, current_device_id, d['paired_by_device_name'])
+                              for d in result['paired_devices']]}
 
 
 def no_store(response):

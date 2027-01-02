@@ -157,6 +157,8 @@ def test_remove_one_device_with_and_without_its_paired_devices(session, db, owne
     assert_response_conforms('delete', '/profiles/{profileId}/devices/{deviceId}', alone)
     assert alone.get_json()['removed'] == 1
     assert [d['deviceId'] for d in alone.get_json()['pairedDevices']] == ['watch-1']
+    assert alone.get_json()['pairedDevices'][0]['pairedBy'] == {
+        'source': 'device', 'deviceId': 'phone-1', 'deviceName': 'Name phone-1'}
     assert app.test_client().get(f'{API}/client/me', headers={'Authorization': f'Bearer {watch}'}).status_code == 200
     assert session.delete(f'{base}/phone-1', headers=session.csrf).status_code == 404
 
