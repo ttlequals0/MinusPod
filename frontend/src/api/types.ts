@@ -219,6 +219,8 @@ export interface Feed {
   streamJitOverride?: boolean | null;
   // Per-feed full run after a stream: null inherits the global switch.
   streamFollowupOverride?: boolean | null;
+  // Per-feed media address for episode file links: null inherits, false keeps them on the feed address.
+  mediaAddressOverride?: boolean | null;
   // Per-feed episode title blacklist: fnmatch glob patterns matched against
   // episode titles. A match is never queued or JIT-processed.
   titleSkipPatterns?: string[];

@@ -202,6 +202,18 @@ describe('FeedSettingsPanel streaming override', () => {
     await waitFor(() => expect(mockUpdateFeed).toHaveBeenCalledWith('test-feed', { streamJitOverride: null }));
   });
 
+  it('saves the media address override as on, off and inherit', async () => {
+    const user = userEvent.setup();
+    renderPanel(makeFeed({ mediaAddressOverride: null }));
+    const select = await screen.findByLabelText('Media address');
+    await user.selectOptions(select, 'off');
+    await waitFor(() => expect(mockUpdateFeed).toHaveBeenCalledWith('test-feed', { mediaAddressOverride: false }));
+    await user.selectOptions(select, 'on');
+    await waitFor(() => expect(mockUpdateFeed).toHaveBeenCalledWith('test-feed', { mediaAddressOverride: true }));
+    await user.selectOptions(select, '');
+    await waitFor(() => expect(mockUpdateFeed).toHaveBeenCalledWith('test-feed', { mediaAddressOverride: null }));
+  });
+
   it('shows the global follow-up value, defaulting on, and saves on, off and inherit', async () => {
     const user = userEvent.setup();
     renderPanel(makeFeed({ streamFollowupOverride: null }));

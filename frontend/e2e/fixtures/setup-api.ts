@@ -32,6 +32,8 @@ export interface SetupApiOptions {
   omitSetupComplete?: boolean;
   // Body of GET /settings/culvert; the default is Culvert off with secret encryption ready.
   culvert?: Record<string, unknown>;
+  // GET/PUT /settings/media-address state, and the answer of the test action.
+  media?: { value: string | null; source: 'env' | 'saved' | 'none'; sendFeedKeys: boolean; test?: Record<string, unknown> };
 }
 
 export const culvertOff = {
@@ -45,6 +47,8 @@ export async function mockSetupApi(page: Page, opts: SetupApiOptions = {}) {
   const state = opts.state ?? baseState();
   const calls: Call[] = [];
   let passwordSet = !opts.firstRun;
+  const media = opts.media ?? { value: null, source: 'none' as const, sendFeedKeys: false };
+  const mediaState = () => ({ mediaAddress: { value: media.value, source: media.source }, sendFeedKeys: media.sendFeedKeys });
   await page.route('**/api/v1/**', async (route) => {
     const p = apiPath(route);
     const method = route.request().method();
@@ -71,6 +75,17 @@ export async function mockSetupApi(page: Page, opts: SetupApiOptions = {}) {
       state.baseUrl = { value: route.request().postDataJSON().baseUrl, source: 'saved' };
       return fulfillJson(route, 200, { baseUrl: state.baseUrl });
     }
+    if (p === '/settings/media-address' && method === 'GET') return fulfillJson(route, 200, mediaState());
+    if (p === '/settings/media-address' && method === 'PUT') {
+      const body = route.request().postDataJSON();
+      if ('mediaAddress' in body) {
+        media.value = body.mediaAddress || null;
+        media.source = media.value ? 'saved' : 'none';
+      }
+      if ('sendFeedKeys' in body) media.sendFeedKeys = body.sendFeedKeys;
+      return fulfillJson(route, 200, mediaState());
+    }
+    if (p === '/settings/media-address/test') return fulfillJson(route, 200, media.test ?? { result: 'ok', differs: [] });
     if (p === '/setup/encryption-key') {
       await opts.keyGate;
       if (opts.keyHealth?.failing) return fulfillJson(route, 500, { error: 'Could not read the key' });

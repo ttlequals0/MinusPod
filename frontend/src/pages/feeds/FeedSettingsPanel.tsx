@@ -1583,6 +1583,16 @@ function FeedSettingsPanel({ feed, slug }: Props) {
                   Off keeps the streamed audio and skips the full run. A failed stream still gets one.
                 </GlobalOverrideRow>
               )}
+              <GlobalOverrideRow
+                label="Media address"
+                ariaLabel="Media address"
+                value={feed.mediaAddressOverride == null ? null : feed.mediaAddressOverride ? 'on' : 'off'}
+                globalOn={undefined}
+                disabled={updateMutation.isPending}
+                onChange={(value) => updateMutation.mutate({ mediaAddressOverride: value === null ? null : value === 'on' })}
+              >
+                Use the media address for this feed&apos;s episode files if one is set. Off keeps them on the feed address.
+              </GlobalOverrideRow>
               {/* Hide unprocessed episodes from the served feed. Local feeds list every episode and ignore it. */}
               {!isLocal && (
               <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 text-sm">

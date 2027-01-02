@@ -1,17 +1,20 @@
 import { test, expect, type Page } from '@playwright/test';
 import { expectNoHorizontalScroll } from './fixtures/no-scroll';
-import { KEY, baseState, mockSetupApi, type SetupState } from './fixtures/setup-api';
+import { shoot } from './fixtures/shots';
+import { KEY, baseState, mockSetupApi, type SetupApiOptions, type SetupState } from './fixtures/setup-api';
 
 interface Opts {
   baseUrl?: SetupState['baseUrl'];
   keySource?: SetupState['encryptionKey']['source'];
   backupAcknowledged?: boolean;
   saveError?: string;
+  media?: SetupApiOptions['media'];
 }
 
 // A finished install with a password set.
 const mockApi = (page: Page, opts: Opts = {}) => mockSetupApi(page, {
   saveError: opts.saveError,
+  media: opts.media,
   state: baseState({
     complete: true,
     ...(opts.baseUrl && { baseUrl: opts.baseUrl }),
@@ -69,6 +72,66 @@ test.describe('Settings > feed address', () => {
     await expect(input).not.toBeEditable();
     await expect(page.getByText('BASE_URL', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Save feed address' })).toHaveCount(0);
+  });
+});
+
+test.describe('Settings > media address', () => {
+  const PLACEHOLDER = 'https://media.example.com';
+
+  async function expectTargets(page: Page) {
+    const coarse = await page.evaluate(() => window.matchMedia('(pointer: coarse)').matches);
+    if (!coarse) return;
+    const block = page.locator('#authenticated-feeds');
+    const small: string[] = [];
+    for (const name of ['Media address', 'Send feed keys to the media address', 'Test media address']) {
+      const el = block.getByRole(name.startsWith('Send') ? 'switch' : name.startsWith('Test') ? 'button' : 'textbox', { name });
+      const box = await el.boundingBox();
+      if (!box || box.height < 44) small.push(`${name}: ${box?.height}px`);
+    }
+    expect(small).toEqual([]);
+  }
+
+  test('edit, save, test and send keys after a warning', async ({ page }) => {
+    const calls = await mockApi(page);
+    await openFeeds(page);
+    const input = page.getByRole('textbox', { name: 'Media address' });
+    const save = page.getByRole('button', { name: 'Save media address' });
+    await expect(save).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Test media address' })).toBeDisabled();
+    await input.fill(PLACEHOLDER);
+    await save.click();
+    await expect(page.getByText('Media address saved.')).toBeVisible();
+    expect(calls.find((c) => c.path === '/settings/media-address' && c.method === 'PUT')?.body).toEqual({ mediaAddress: PLACEHOLDER });
+    await page.getByRole('button', { name: 'Test media address' }).click();
+    await expect(page.getByText('Both addresses return the same status, type, and length.')).toBeVisible();
+    await page.getByText('Media address', { exact: true }).first().scrollIntoViewIfNeeded();
+    await page.getByRole('heading', { name: 'Media address' }).evaluate((el) => window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 90, behavior: 'instant' }));
+    await expectNoHorizontalScroll(page);
+    await expectTargets(page);
+    await shoot(page, `media-address-${page.viewportSize()!.width}`);
+    await page.getByRole('switch', { name: 'Send feed keys to the media address' }).click();
+    await expect(page.getByText(/receives every feed key in the links it serves/)).toBeVisible();
+    await page.getByRole('button', { name: 'Send keys' }).click();
+    await expect(page.getByRole('switch', { name: 'Send feed keys to the media address' })).toHaveAttribute('aria-checked', 'true');
+    expect(calls.filter((c) => c.path === '/settings/media-address' && c.method === 'PUT').pop()?.body).toEqual({ sendFeedKeys: true });
+    await expectNoHorizontalScroll(page);
+  });
+
+  test('a mismatch names what differs', async ({ page }) => {
+    await mockApi(page, { media: { value: PLACEHOLDER, source: 'saved', sendFeedKeys: false, test: { result: 'mismatch', differs: ['status', 'length'] } } });
+    await openFeeds(page);
+    await page.getByRole('button', { name: 'Test media address' }).click();
+    await expect(page.getByText('The addresses answer differently: status, length.')).toBeVisible();
+  });
+
+  test('an address from the environment is read-only with a note', async ({ page }) => {
+    await mockApi(page, { media: { value: PLACEHOLDER, source: 'env', sendFeedKeys: false } });
+    await openFeeds(page);
+    const input = page.getByRole('textbox', { name: 'Media address' });
+    await expect(input).not.toBeEditable();
+    await expect(page.getByText('MEDIA_BASE_URL', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Save media address' })).toHaveCount(0);
+    await expectNoHorizontalScroll(page);
   });
 });
 
