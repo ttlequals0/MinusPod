@@ -117,12 +117,22 @@ The server includes a web-based management UI at `/ui/` (under the prefix when `
 - Database backups (Settings > Data and security): encrypted downloads and scheduled plain SQLite snapshots with a Back up now button. See [Configuration > Scheduled Database Backups](configuration.md#scheduled-database-backups).
 - <a id="culvert"></a>Culvert (feed relay) (Settings > Data and security; Beta; Default: off): the **Use Culvert** switch, the connection state, the relay server, and **Reset address** and **Rotate secret**. When it is enabled, each feed's copy button offers local and remote addresses. See [Culvert](culvert.md).
 - Device Management (Settings > Device Management; collapsed by default): profiles, paired devices, pairing, the server name, the address list, and limits. See [API and Webhooks > Client API](api-and-webhooks.md#client-api).
-  - Each profile row shows the requests it made today, for example "12 of 50 requests today". The row's actions menu has **Reset today's requests**. It asks for confirmation, sets the count to 0, and the profile can request processing again at once. The action is disabled when the count is 0.
-  - The **Limits** form has ten fields: Profiles per server, Devices per profile, Pairing code lifetime (minutes), Incorrect PINs before a code is void, Sync items per profile, Stored item size per profile (bytes), Statistics rows per profile, Change history retention (days), Requests per profile per day, and Latest episodes per request.
+  - Each profile row shows the requests it made today, for example "12 of 50 requests today". The row's actions menu has **Reset today's requests**. It asks for confirmation, sets the count to 0, and the profile can request processing again immediately. The action is disabled when the count is 0.
+  - The **Limits** form has ten fields:
+    - Profiles per server
+    - Devices per profile
+    - Pairing code lifetime (minutes)
+    - Incorrect PINs before a code is void
+    - Sync items per profile
+    - Stored item size per profile (bytes)
+    - Statistics rows per profile
+    - Change history retention (days)
+    - Requests per profile per day
+    - Latest episodes per request
   - **Save limits** saves them together. Lowering a limit does not remove existing profiles or devices.
   - **Requests per profile per day** (1 to 1000, Default: 50) is the daily request limit. The day resets at midnight in the server's time zone. **Latest episodes per request** (1 to 50, Default: 10) caps `latest` in a prepare request.
 - <a id="media-address"></a>Media address (Settings > Authenticated feeds, below the feed address): a second address for episode files, for a proxy or CDN in front of this server. Leave it empty to keep files on the feed address. **Save media address** saves it, and **Test media address** fetches one public file through both addresses and compares status, type, and length. The field is read-only when `MEDIA_BASE_URL` is set.
-  - **Send feed keys to the media address** (Default: off) lets links that hold a feed key use the media address. Turning it on asks for confirmation, because the media host then receives every feed key in the links it serves. Saving a different host with keys on asks again, and **Save with keys off** saves the address without them. Changing the host turns the switch off.
+  - **Send feed keys to the media address** (Default: off) lets links that hold a feed key use the media address. Turning it on asks for confirmation because the media host then receives every feed key in the links it serves. Saving a different host with keys on asks again, and **Save with keys off** saves the address without them. Changing the host turns the switch off.
   - A feed's **Media address** row (Feed Settings, with the choices Use global, On, and Off) overrides the address for that feed's episode files. Off keeps them on the feed address.
 - <a id="database-stats"></a>Database stats (Settings > Data and security): SQLite journal mode, busy timeout, database and WAL sizes, free pages, slow statements, long transactions, and longest commit. The section also has a **Run passive checkpoint** button. Counters cover the responding worker process and reset when it restarts. See [Deployment > SQLite diagnostics](DEPLOYMENT.md#sqlite-diagnostics).
 - <a id="reset-all-episodes"></a>Reset all episodes (Settings > Data and security > Data management): the deleted files cannot be recovered. It applies to every processed, failed, or permanently failed episode that has a processed file. It deletes the processed audio, the retained pre-cut original, waveform data, chapter images, and the saved transcript, ad markers, and chapters. The episode returns to discovered with its ad counts zeroed. Episode rows, feeds, processing history, patterns, sponsors, and settings are kept, and a podcast app request (where just-in-time processing is allowed) or Reprocess processes the episode again. Retention windows are ignored. Local feeds and feeds set to Archive are skipped. Limited to once per hour. The per-feed retention help calls it Clear all processed audio. API: `POST /api/v1/system/cleanup`.

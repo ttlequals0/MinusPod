@@ -278,9 +278,9 @@ To serve episode files through a proxy or CDN and keep feeds on the server addre
 1. Configure the proxy or CDN to forward every request to the feed routes of this server. Point it at the feed-only port (`MINUSPOD_FEED_PORT`) when you use one. It must pass range requests and the query string.
 2. In Settings > Authenticated feeds, enter the address in **Media address**, for example `https://media.example.com`, and select **Save media address**. Alternatively, set `MEDIA_BASE_URL`, which locks the field.
 3. Select **Test media address**. It fetches one public file through both addresses and reports a mismatch in status, type, or length, or an address that does not answer.
-4. If Authenticated feeds is enabled, file links hold a feed key, and keys stay on the feed address by default. Those links do not move yet.
-5. Confirm that you control the media host before the next step, because it receives every feed key in the links it serves. Then enable **Send feed keys to the media address**. Changing the address to another host turns the switch off again.
-6. Keep the previous host working for a time after a change. A podcast app keeps the links it has until it fetches the feed again.
+4. If Authenticated feeds is enabled, file links hold a feed key, and keys remain on the feed address by default. Those links do not move yet.
+5. Confirm that you control the media host. It receives every feed key in the links it serves. Then enable **Send feed keys to the media address**. Changing the address to another host turns the switch off again.
+6. Keep the previous host working for a time after a change. A podcast app retains the links it has until it fetches the feed again.
 
 See [Security and storage > Media address and feed keys](security-and-storage.md#media-address-and-feed-keys).
 

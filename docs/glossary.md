@@ -240,7 +240,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Mark action** - A segment action that leaves the audio intact and publishes a skippable chapter when chapters are enabled. Keep leaves the audio intact without an ad chapter. [Podcasting 2.0 > Ad chapters](podcasting-2.0.md#ad-chapters)
 
-**Media address** - A second base URL for the episode file links in feeds, for a proxy or CDN in front of this server. Feed keys stay on the feed address unless the operator allows them to move. [Security > Media address and feed keys](security-and-storage.md#media-address-and-feed-keys)
+**Media address** - A second base URL for the episode file links in feeds, for a proxy or CDN in front of this server. Feed keys remain on the feed address unless the operator allows them to move. [Security > Media address and feed keys](security-and-storage.md#media-address-and-feed-keys)
 
 **Media version** - The number that names one cut of an episode's audio, returned as `mediaVersion` and in the `X-MinusPod-Media-Version` header. A new number means a new cut. [API & Webhooks > Media versions](api-and-webhooks.md#media-versions-and-the-media-address)
 

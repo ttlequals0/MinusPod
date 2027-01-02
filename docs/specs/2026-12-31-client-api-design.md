@@ -443,7 +443,7 @@ third type is added: a device key.
 - It has the same two-part form as a subscriber key, an ID and a secret. The
   feed routes look the key up in this order: the global key, a subscriber key,
   then a device key.
-- The server stores the secret encrypted, beside a SHA-256 hash that the
+- The server stores the secret encrypted, alongside a SHA-256 hash that the
   checks use. The encrypted copy lets the server build keyed links in the
   playback answer.
 - A failed device key is not counted toward the lockout, as for every feed
@@ -1019,7 +1019,7 @@ It does not consider profiles, so it can remove an episode that a listener is
 halfway through.
 
 - Retention skips an episode in any of three cases. It is in any profile's Up
-  Next. Any profile has partly played it within the last 30 days. Or a profile
+  Next. Any profile has partly played it within the last 30 days. A profile
   requested it, and it is still queued or running.
 - One switch alongside the retention setting, enabled by default, controls
   this. The 30 days are adjustable.

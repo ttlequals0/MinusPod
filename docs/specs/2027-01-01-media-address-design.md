@@ -94,11 +94,11 @@ With feed authentication enabled, every link includes a feed key.
   a host that you control."
 - The consent is bound to the origin (scheme, host, and port) that it was
   given for. Changing the address to another origin, or clearing it, turns the
-  switch off. A path-only change keeps it. A `MEDIA_BASE_URL` that changes
+  switch off. A path-only change retains it. A `MEDIA_BASE_URL` that changes
   origin turns the switch off at the next read, and the settings page asks
   before keys follow a new origin.
 - The decision is made for each link from the content served. A link that
-  holds a key, as `key=` in the query or as the token in the cover path, stays
+  holds a key, as `key=` in the query or as the token in the cover path, remains
   on the server address when the switch is disabled. A link without a key
   moves.
 - When the switch is disabled and a key would still reach the media address,

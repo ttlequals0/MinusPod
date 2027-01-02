@@ -1001,21 +1001,21 @@ A paired app fetches feeds, audio, transcripts, chapters, and covers via the fee
 
 - `latest` is a whole number from 1 to the `latestPerRequest` limit, 10 by default. The limit ranges from 1 to 50, and a larger value returns 400.
 - An unknown show returns 404 with `unknown_show`, and an unknown episode returns 404 with `unknown_episode`.
-- An episode that is ready, queued, or running is returned as it is and does not count. A failed episode is queued again with its retry count kept.
+- An episode that is ready, queued, or running is returned as it is and does not count. A failed episode is queued again with its retry count retained.
 - The response has status 202, the playback object of each episode, and `requestsRemainingToday`.
 
-The daily request limit caps how many requests one profile makes each day, across all its devices. It is the `requestsPerDay` limit in `GET/PUT /api/v1/settings/client`: one number for the server, 50 by default, from 1 to 1000. It is the cost control per profile beside the provider spend cap, which remains the limit on spend.
+The daily request limit caps how many requests one profile makes each day, across all its devices. It is the `requestsPerDay` limit in `GET/PUT /api/v1/settings/client`: one number for the server, 50 by default, from 1 to 1000. It is the cost control per profile alongside the provider spend cap, which remains the limit on spend.
 
 - Each episode that a request would start counts as one request. An `audio_removed` episode counts like any other.
 - A request is all or nothing. When it would take the profile past the limit, the server queues nothing and returns 429 with `code` `daily_request_limit`, `resetAt` (milliseconds), `Retry-After`, and `pollAfter`.
 - The day starts and ends at midnight in the server's time zone, the one that the processing schedule uses, or UTC when none is set.
 - A request for audio with a device feed key that would start processing counts in the same way. At the limit it returns 429 with the same body, and nothing starts. A feed that serves its own audio returns the stored file instead of 429.
 - A global or subscriber key behaves as before and is never counted.
-- An administrator resets a profile's count with `POST /api/v1/profiles/{profileId}/requests/reset`. The profile can then request again at once.
+- An administrator resets a profile's count with `POST /api/v1/profiles/{profileId}/requests/reset`. The profile can then request again immediately.
 
 #### The original audio
 
-`GET /api/v1/client/feeds/{slug}/episodes/{episode_id}/original.mp3` serves the original that the server retains, with range requests. The file is always the server's stored copy, never the publisher's, because the publisher can serve different ads to each request.
+`GET /api/v1/client/feeds/{slug}/episodes/{episode_id}/original.mp3` serves the original that the server retains, with range requests. The file is always the server's stored copy, never the publisher's because the publisher can serve different ads to each request.
 
 - The route accepts a device token header. It also accepts the device feed key as `?key=`, so that an audio player that cannot send a header can stream it. `originalUrl` in the playback object includes that key.
 - A wrong key returns 401 and does not count toward the lockout.
@@ -1034,9 +1034,9 @@ Positions survive a recut. A sync request can send `originalPositionSeconds` (th
 
 `GET /api/v1/client/events?since=<cursor>` returns the events that the profile may read, oldest first. It never holds a request open.
 
-- Without `since`, the response has no events and a `cursor` for the present. With a cursor it returns up to 100 events, a new `cursor`, `more`, and `pollAfter`. When `more` is true, request again at once.
+- Without `since`, the response has no events and a `cursor` for the present. With a cursor it returns up to 100 events, a new `cursor`, `more`, and `pollAfter`. When `more` is true, request again immediately.
 - The cursor is opaque. A client stores it and sends it back. A cursor that the server did not return receives 400.
-- Events are kept for `eventRetentionDays`, 30 by default. A cursor older than that, or ahead of the newest event, returns `resync: true` with no events, and the client refreshes its state in full.
+- Events are retained for `eventRetentionDays`, 30 by default. A cursor older than that, or ahead of the newest event, returns `resync: true` with no events, and the client refreshes its state in full.
 - An event about an episode includes the episode with its current `playback` object. A `version_changed` event also has `previousVersion` and `currentVersion`.
 - `pollAfter` is the shortest value among the profile's open requests, or 300.
 
@@ -1048,7 +1048,7 @@ Positions survive a recut. A sync request can send `originalPositionSeconds` (th
 | `awaiting_approval` | A finished cut is held until the operator approves it. |
 | `processing_failed` | A run ends in a failure that is not retried. A failure that will be retried sends no event. |
 | `audio_removed` | Retention, or an administrator's delete, removed the processed audio. |
-| `library_changed` | A show is added to or removed from the profile's library. Not sent yet, because the library does not exist. |
+| `library_changed` | A show is added to or removed from the profile's library. Not sent yet because the library does not exist. |
 | `wrap_ready` | A yearly summary is ready. Not sent yet. |
 
 A client ignores an event type that it does not know.
@@ -1065,7 +1065,7 @@ The media address is a second base URL for episode files. See [Security and stor
 - It moves the audio, transcript, chapters, chapter image, and channel cover links in a feed, and the file URLs in a playback answer. Feed URLs, GUIDs, and episode IDs do not change.
 - `MEDIA_BASE_URL` takes precedence over the saved address. `PUT /api/v1/settings/media-address` then returns 409 with `media_address_from_env` when it tries to change the address.
 - A feed overrides it with `mediaAddressOverride` (`true`, `false`, or `null` to inherit) on `POST` and `PATCH /api/v1/feeds/{slug}`. In an aggregating feed, each link follows the override of the feed it belongs to.
-- A feed served via Culvert keeps its relay links, and the media address does not apply there.
+- A feed served via Culvert retains its relay links, and the media address does not apply there.
 
 #### Rate limits of the client path
 
