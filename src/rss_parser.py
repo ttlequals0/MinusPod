@@ -12,6 +12,7 @@ from typing import NamedTuple
 from audio_processor import get_replacement_duration
 from chapter_notes import compose_item_description
 from review_links import append_review_links
+from server_links import is_server_link
 from datetime import datetime, timezone
 from email.utils import format_datetime, parsedate_to_datetime
 import requests
@@ -308,7 +309,7 @@ def _best_upstream_transcript_tag(tags):
     return best
 
 
-RSS_RENDER_VERSION = 9
+RSS_RENDER_VERSION = 10
 
 _EPISODE_TYPES = frozenset({'full', 'bonus', 'trailer'})
 
@@ -368,7 +369,11 @@ def content_encoded_line(raw, *, slug, episode_id, cuts, notes, replacement_dura
         processing_summary=processing_summary)
     return f'  <content:encoded><![CDATA[{RSSParser._escape_cdata(html)}]]></content:encoded>'
 _RENDER_VERSION_RE = re.compile(r'<!-- minuspod-rss-render-version:(\d+) -->')
-_RENDER_MARKER_RE = re.compile(r'<!-- minuspod-rss-render: base=(\S+) key=(none|[0-9a-f]{16}) -->')
+# Only the server-written prologue is trusted: XML declaration, version comment, then the marker.
+_LEGACY_PROLOGUE = r'\A<\?xml[^>]*\?>\s*<!-- minuspod-rss-render-version:\d+ -->\s*'
+_LEGACY_PROLOGUE_RE = re.compile(_LEGACY_PROLOGUE)
+_PROLOGUE_RE = re.compile(
+    _LEGACY_PROLOGUE + r'(?P<marker><!-- minuspod-rss-render: base=(?P<base>\S+) key=(?P<key>none|[0-9a-f]{16}) -->)\s*')
 
 
 def feed_key_id(key: str | None) -> str:
@@ -383,17 +388,28 @@ def render_marker(base_url: str, feed_auth_key: str | None) -> str:
 
 
 def extract_cached_base_url(cached_rss: str) -> str | None:
-    """The base address a cached feed was rendered with, from its marker only; None without one.
+    """The base address a cached feed was rendered with, from its prologue marker only; None without one.
 
-    serve_rss compares it to the current base (issue #193). Publisher URLs inside the feed never count.
+    serve_rss compares it to the current base (issue #193). Anything else in the feed never counts.
     """
-    m = _RENDER_MARKER_RE.search(cached_rss)
-    return unquote(m.group(1)) if m else None
+    m = _PROLOGUE_RE.match(cached_rss)
+    return unquote(m.group('base')) if m else None
+
+
+def with_render_marker(rss: str, base_url: str, feed_auth_key: str | None) -> str | None:
+    """The feed with its prologue marker set to this base and key state, added if absent; None without a server prologue."""
+    marker = render_marker(base_url, feed_auth_key)
+    found = _PROLOGUE_RE.match(rss)
+    if found:
+        return rss[:found.start('marker')] + marker + rss[found.end('marker'):]
+    legacy = _LEGACY_PROLOGUE_RE.match(rss)
+    return rss[:legacy.end()] + marker + '\n' + rss[legacy.end():] if legacy else None
 
 
 def strip_render_marker(rss: str) -> str:
     """The feed without its marker, for a copy that must not name the local address."""
-    return _RENDER_MARKER_RE.sub('', rss, count=1)
+    m = _PROLOGUE_RE.match(rss)
+    return rss[:m.start('marker')] + rss[m.end():] if m else rss
 
 
 def extract_cached_render_version(cached_rss: str) -> int | None:
@@ -403,12 +419,12 @@ def extract_cached_render_version(cached_rss: str) -> int | None:
 
 
 def extract_cached_feed_key_id(cached_rss: str) -> str | None:
-    """The key fingerprint a cached feed was rendered with ('none' for no key), from its marker only.
+    """The key fingerprint a cached feed was rendered with ('none' for no key), from its prologue marker only.
 
     serve_rss compares it to feed_key_id(active key) so enabling, disabling or rotating the key re-renders the feed.
     """
-    m = _RENDER_MARKER_RE.search(cached_rss)
-    return m.group(2) if m else None
+    m = _PROLOGUE_RE.match(cached_rss)
+    return m.group('key') if m else None
 
 
 def effective_channel_text(override, source, *, sanitize=False):
@@ -476,6 +492,13 @@ class RSSParser:
         if getattr(self, '_explicit_base_url', None) is not None:
             return self._explicit_base_url
         return get_base_url()
+
+    def _is_own_url(self, url, slug: str) -> bool:
+        """True for a publisher value that is exactly a link the renderer writes for this feed; the renderer drops it, so every such link in a feed is its own.
+
+        Any other URL under this server's address, such as images it hosts elsewhere on the domain, is kept.
+        """
+        return isinstance(url, str) and is_server_link(url, self._resolved_base_url().rstrip('/') + '/', slug)
 
     @staticmethod
     def _skip_for_capacity(url, exc, breaker, probe_token, meta=None):
@@ -1304,7 +1327,7 @@ class RSSParser:
         # Channel artwork comes from raw XML (feedparser's feed.image.href is corrupted by
         # per-episode overrides); emit both the <image> block and the preferred <itunes:image>.
         artwork_candidates = self.extract_podcast_artwork_url(feed_content, channel=channel_elem)
-        artwork_url = artwork_candidates[0] if artwork_candidates else None
+        artwork_url = next((url for url in artwork_candidates if not self._is_own_url(url, slug)), None)
         # With the watermark on and the cover cached, point the channel image at the badged
         # variant (issue #420) via the podcast-level path; a stable /episodes/ alias still
         # serves apps that cached the old URL. Falls back to upstream when the cover is not cached.
@@ -1488,7 +1511,7 @@ class RSSParser:
                 artwork_url = entry.image.href
             elif 'itunes_image' in entry:
                 artwork_url = entry.itunes_image.get('href')
-            if artwork_url:
+            if artwork_url and not self._is_own_url(artwork_url, slug):
                 lines.append(f'  <itunes:image href="{self._escape_xml(artwork_url)}" />')
 
             # Podcasting 2.0 tags (transcript and chapters). Emits a
@@ -1655,7 +1678,7 @@ class RSSParser:
         explicit = explicit_line(ep.get('itunes_explicit'))
         if explicit:
             lines.append(explicit)
-        if ep.get('artwork_url'):
+        if ep.get('artwork_url') and not self._is_own_url(ep['artwork_url'], slug):
             lines.append(f'  <itunes:image href="{self._escape_xml(ep["artwork_url"])}" />')
         self._append_podcasting2_tags(lines, slug, ep_id, storage, feed_auth_key,
                                       **self._flags_for(podcasting2_flags, ep_id))

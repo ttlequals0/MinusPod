@@ -21,6 +21,9 @@ import secrets_crypto  # noqa: E402
 from culvert_identity import IDENTITY_KEYS  # noqa: E402
 from main_app import app, db, storage  # noqa: E402
 from main_app.routes import FEED_LISTENER_ENDPOINTS  # noqa: E402
+from base_url import get_base_url  # noqa: E402
+from main_app.feed_auth import active_feed_key  # noqa: E402
+from rss_parser import RSS_RENDER_VERSION, render_marker  # noqa: E402
 from utils.feed_listener import is_culvert_request, is_feed_listener_request  # noqa: E402
 
 SLUG_KEY = 'ab' * 32
@@ -76,7 +79,9 @@ def world(tmp_path):
     path.write_bytes(AUDIO)
 
     def refresh(slug, url, force=False, lock_timeout=None):
-        storage.save_rss(slug, RSS)
+        prologue = (f'\n<!-- minuspod-rss-render-version:{RSS_RENDER_VERSION} -->\n'
+                    f'{render_marker(get_base_url(), active_feed_key(db))}\n')
+        storage.save_rss(slug, RSS.replace('<rss', prologue + '<rss', 1))
 
     with patch('main_app.routes.get_feed_map', side_effect=feed_map), \
          patch('main_app.feeds.refresh_rss_feed', side_effect=refresh), \

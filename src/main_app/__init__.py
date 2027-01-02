@@ -164,6 +164,7 @@ from audio_analysis import AudioAnalyzer
 from sponsor_service import SponsorService
 from status_service import StatusService
 from pattern_service import PatternService
+from feed_key_state import stamp_cached_feeds
 from secrets_crypto import ensure_generated_key, migrate_plaintext_secrets
 from utils.subprocess_registry import terminate_all
 
@@ -836,6 +837,23 @@ def _start_culvert(is_leader: bool):
     return thread
 
 
+def _start_feed_marker_stamp():
+    """Mark feeds cached before the render marker existed, off the startup path; not under tests."""
+    if not _background_threads_enabled():
+        return None
+
+    def run():
+        try:
+            stamped, settled = stamp_cached_feeds(db, storage, should_stop=shutdown_event.is_set)
+            logger.info("Cached feed markers: %d added%s", stamped, '' if settled else ', the rest on the next start')
+        except Exception as exc:
+            logger.warning("Cached feed markers not added: %s", type(exc).__name__)
+
+    thread = threading.Thread(target=run, name='feed-marker-stamp', daemon=True)
+    thread.start()
+    return thread
+
+
 # Startup initialization (runs when module is imported by gunicorn)
 def _startup():
     """Initialize the application on startup.
@@ -859,6 +877,7 @@ def _startup():
         reset_stuck_processing_episodes()
         reconcile_startup_state(db)
         media_address.reset_stale_keys_consent(db)
+        _start_feed_marker_stamp()
         community_outbox.release_stranded(db)
         announce_generated_setup_token(db)
     else:

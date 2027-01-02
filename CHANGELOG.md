@@ -61,6 +61,11 @@ release notes.
 - Audio, transcript, and chapters responses have the header `X-MinusPod-Media-Version`, and episode responses have `mediaVersion`, so a client can tell whether it holds the current cut.
 - History > Downloads shows the device and profile of a download that a device feed key made, in the Subscriber column.
 
+### Fixed
+
+- A feed key could be added to a third-party link inside a feed when the publisher's text contained this server's address. Only the links that MinusPod writes itself now receive a key, and a cached feed records its own address and key state in a comment at the top.
+- A cached feed that could not be repaired was fetched from the publisher on every request. A repair now waits for the refresh hold and for at least 60 seconds after the last attempt. Turning feed authentication on or off, or changing the key, now updates a cached feed's links in place without a fetch. Feeds cached by an earlier version are marked at startup and rebuilt at their next refresh.
+
 ## [2.107.7] - 2027-01-01
 
 ### Added

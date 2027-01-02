@@ -407,13 +407,13 @@ def test_the_upstream_feed_renderer_output_moves_with_the_same_rewrite():
         '<item><title>E</title><enclosure url="https://example.com/e.mp3" type="audio/mpeg"/><guid>g1</guid>'
         '<itunes:image href="https://example.com/e.jpg"/></item></channel></rss>',
         SLUG, storage=storage, watermark_artwork=True, feed_auth_key=None, extra_episodes=[])
-    moved = media_address.move_file_links(xml, BASE, media_address.MediaLinks(MEDIA, False), {})
+    moved = media_address.move_file_links(xml, BASE, media_address.MediaLinks(MEDIA, False), {}, SLUG)
     assert f'{MEDIA}/episodes/{SLUG}/' in moved and f'{MEDIA}/{SLUG}/cover-minuspod' in moved
     assert 'https://example.com/e.jpg' in moved  # the publisher's artwork is untouched
     assert f'{BASE}/episodes/' not in moved and f'{BASE}/{SLUG}/cover-minuspod' not in moved
 
 
-# ---- stale cached bytes: the decision is made on the links served, not on the current settings ----
+# ---- stale cached bytes: a cache keyed before authentication changed is corrected locally before anything moves ----
 
 def _stale_keyed_cache():
     """Authentication was on when the feed was cached and is off now; the refresh that would heal the cache does not run."""
@@ -429,50 +429,53 @@ def _no_key_on_media(xml):
 
 
 @pytest.mark.parametrize('who', ['none', 'subscriber', 'device'])
-def test_a_cached_feed_holding_a_key_never_moves_it_with_the_switch_off(who):
+def test_a_stale_keyed_cache_is_unkeyed_locally_and_no_key_reaches_the_media_address(who):
     cached = _stale_keyed_cache()
     set_media(send_keys=False)
     key = {'none': None, 'subscriber': db.create_feed_subscriber_key(SLUG, 'Phone')['token'],
            'device': device_of(db)[1]}[who]
-    with patch('main_app.feeds.refresh_rss_feed'):
+    with patch('main_app.feeds.refresh_rss_feed') as refresh:
         xml = served(key=key)
     _no_key_on_media(xml)
-    assert len(file_links(xml)) == 6 and not on(MEDIA, file_links(xml))  # every link carries a key, so none moves
-    assert storage.get_rss(SLUG) == cached
+    assert KEY not in xml and (key is None or key not in xml)  # the stale global key is gone and nothing replaces it
+    assert len(on(MEDIA, file_links(xml))) == 6  # unkeyed links move
+    assert KEY not in storage.get_rss(SLUG) and storage.get_rss(SLUG) != cached
+    refresh.assert_not_called()
 
 
-def test_a_cached_feed_holding_a_key_moves_with_it_only_when_the_switch_is_on():
-    _stale_keyed_cache()
-    set_media(send_keys=True)
+@pytest.mark.parametrize('send_keys', [True, False])
+def test_a_keyed_cache_moves_keyed_links_only_when_the_switch_is_on(send_keys):
+    set_auth(True)
+    set_media(send_keys=send_keys)
     with patch('main_app.feeds.refresh_rss_feed'):
-        xml = served()
-    assert len(on(MEDIA, file_links(xml))) == 6
-    set_media(send_keys=False)
-    with patch('main_app.feeds.refresh_rss_feed'):
-        xml = served()
-    assert not on(MEDIA, links(xml))
+        xml = served(key=KEY)
+    keyed = [u for u in file_links(xml) if media_address.has_feed_key(u)]
+    assert len(file_links(xml)) == 6 and len(keyed) == 6
+    assert (len(on(MEDIA, file_links(xml))) == 6) is send_keys
+    if not send_keys:
+        _no_key_on_media(xml)
 
 
 def test_a_serve_that_would_put_a_key_on_the_media_address_is_refused():
-    _stale_keyed_cache()
+    set_auth(True)
     set_media(send_keys=False)
     with patch('main_app.feeds.refresh_rss_feed'), \
          patch.object(media_address.MediaLinks, 'base', lambda self, feed_override, has_key: self.address):
-        resp = app.test_client().get(f'/{SLUG}')
+        resp = app.test_client().get(f'/{SLUG}?key={KEY}')
     assert resp.status_code == 503 and KEY not in resp.get_data(as_text=True)
 
 
 def test_a_relayed_feed_from_a_stale_keyed_cache_holds_no_media_link():
     db.set_setting('culvert_enabled', 'true', is_default=False)
     try:
-        cached = _stale_keyed_cache()
+        _stale_keyed_cache()
         identity = reset_identity(db).identity
         set_media(send_keys=True)
         with patch('main_app.feeds.refresh_rss_feed'):
             resp = cd.dispatch(app, db, identity.slug_key, 'GET', f'/{culvert_slug.slug_hash(identity.slug_key, SLUG)}',
                                f'key={KEY}', {}, IP)
             xml = b''.join(resp).decode()
-        assert resp.status == 200 and MEDIA not in xml and storage.get_rss(SLUG) == cached
+        assert resp.status == 200 and MEDIA not in xml and KEY not in xml
     finally:
         db.set_setting('culvert_enabled', 'false', is_default=False)
 
@@ -544,14 +547,21 @@ def test_overrides_are_read_in_one_query_for_any_number_of_links():
     assert len(calls) == 1
 
 
-# ---- one pass: the move and the key guard agree with the two-pass rule they replace ----
+# ---- one pass: the move and the key guard agree with the two-pass rule they replace, on real link slots ----
+
+_FILE = r'/(?:episodes/([A-Za-z0-9_-]+)/|([A-Za-z0-9_-]+)/cover-minuspod)[^"\'<> ]*'
+
+
+def _keys_on(rss, media):
+    return any(media_address.has_feed_key(u) for u in re.findall(re.escape(media.rstrip('/')) + r'/[^"\'<> ]*', rss))
+
 
 def _two_pass(rss, server, links, overrides):
     """The rule before the guard joined the move: move each link, then refuse any keyed link on the media address."""
     media = links.address
     server = server.rstrip('/')
     if media and server != media:
-        pattern = re.compile(re.escape(server) + media_address._FILE_LINK)
+        pattern = re.compile(re.escape(server) + _FILE)
 
         def move(match):
             url = match.group(0)
@@ -559,29 +569,32 @@ def _two_pass(rss, server, links, overrides):
             return url if target is None else target.rstrip('/') + url[len(server):]
 
         rss = pattern.sub(move, rss)
-    if media and not media_address._same_address(server, media) and not links.send_keys and media_address.keys_on_media(rss, media):
+    if media and not media_address._same_address(server, media) and not links.send_keys and _keys_on(rss, media):
         return None
     return rss
 
 
 def _single_pass(rss, server, links, overrides):
     try:
-        return media_address.move_file_links(rss, server, links, overrides)
+        return media_address.move_file_links(rss, server, links, overrides, SLUG)
     except media_address.KeyWouldReachMedia:
         return None
+
+
+def _slot(url):
+    return f'<enclosure url="{url}" type="audio/mpeg"/>'
 
 
 def _sample(server, media):
     plain, keyed = f'{server}/episodes/{SLUG}/{EP}.mp3', f'{server}/episodes/{SLUG}/{EP}.vtt?key={KEY}'
     return {
-        'plain server links': f'<a href="{plain}"/><b url="{server}/{SLUG}/cover-minuspod-abcd.jpg"/>',
-        'keyed server link': f'<a href="{plain}"/><a href="{keyed}"/>',
-        'plain media link': f'<a href="{media}/episodes/{SLUG}/{EP}.mp3"/>',
-        'keyed media link': f'<a href="{media}/episodes/{SLUG}/{EP}.vtt?key={KEY}"/>',
-        'keyed media link in amp form': f'<a href="{media}/x.mp3?a=1&amp;key={KEY}"/>',
-        'keyed cover on media': f'<a href="{media}/{SLUG}/cover-minuspod-abcd-{KEY}.jpg"/>',
-        'other hosts': f'<a href="https://example.com/e.mp3?key={KEY}"/><a href="{plain}"/>',
-        'override off': f'<a href="{plain}"/>',
+        'plain server links': _slot(plain) + f'<itunes:image href="{server}/{SLUG}/cover-minuspod-abcd1234.jpg"/>',
+        'keyed server link': _slot(plain) + _slot(keyed),
+        'plain media link': _slot(f'{media}/episodes/{SLUG}/{EP}.mp3'),
+        'keyed media link': _slot(f'{media}/episodes/{SLUG}/{EP}.vtt?key={KEY}'),
+        'keyed cover on media': _slot(f'{media}/{SLUG}/cover-minuspod-abcd1234-{KEY}.jpg'),
+        'other hosts': _slot(f'https://example.com/e.mp3?key={KEY}') + _slot(plain),
+        'override off': _slot(plain),
     }
 
 
@@ -596,31 +609,31 @@ def test_the_single_pass_matches_the_two_pass_rule_it_replaces(server, media, se
 
 
 def test_a_link_already_on_the_media_address_with_a_key_is_refused_while_the_switch_is_off():
-    xml = f'<a href="{MEDIA}/episodes/{SLUG}/{EP}.vtt?key={KEY}"/>'
+    xml = _slot(f'{MEDIA}/episodes/{SLUG}/{EP}.vtt?key={KEY}')
     with pytest.raises(media_address.KeyWouldReachMedia):
-        media_address.move_file_links(xml, BASE, media_address.MediaLinks(MEDIA, False), {})
-    assert media_address.move_file_links(xml, BASE, media_address.MediaLinks(MEDIA, True), {}) == xml
+        media_address.move_file_links(xml, BASE, media_address.MediaLinks(MEDIA, False), {}, SLUG)
+    assert media_address.move_file_links(xml, BASE, media_address.MediaLinks(MEDIA, True), {}, SLUG) == xml
 
 
 @pytest.mark.parametrize('same', [BASE, BASE + '/', 'HTTPS://PODS.EXAMPLE.COM', 'https://pods.example.com:443'])
 def test_a_media_address_equal_to_the_server_moves_nothing_and_is_not_refused(same):
-    xml = (f'<a href="{BASE}/episodes/{SLUG}/{EP}.mp3?key={KEY}"/><a href="{BASE}/{SLUG}/cover-minuspod"/>'
-           f'<a href="{same.rstrip("/")}/episodes/{SLUG}/{EP}.vtt?key={KEY}"/>')
+    xml = (_slot(f'{BASE}/episodes/{SLUG}/{EP}.mp3?key={KEY}') + _slot(f'{BASE}/{SLUG}/cover-minuspod')
+           + _slot(f'{same.rstrip("/")}/episodes/{SLUG}/{EP}.vtt?key={KEY}'))
     for send in (False, True):
-        assert media_address.move_file_links(xml, BASE, media_address.MediaLinks(same, send), {SLUG: 1}) == xml
+        assert media_address.move_file_links(xml, BASE, media_address.MediaLinks(same, send), {SLUG: 1}, SLUG) == xml
 
 
 def test_a_different_origin_still_refuses_a_stale_keyed_link():
-    xml = f'<a href="{MEDIA}/episodes/{SLUG}/{EP}.vtt?key={KEY}"/>'
+    xml = _slot(f'{MEDIA}/episodes/{SLUG}/{EP}.vtt?key={KEY}')
     with pytest.raises(media_address.KeyWouldReachMedia):
-        media_address.move_file_links(xml, BASE, media_address.MediaLinks(MEDIA, False), {})
+        media_address.move_file_links(xml, BASE, media_address.MediaLinks(MEDIA, False), {}, SLUG)
 
 
 def test_a_keyed_link_on_the_server_address_stays_there_and_is_not_refused():
-    xml = f'<a href="{BASE}/episodes/{SLUG}/{EP}.vtt?key={KEY}"/>'
-    assert media_address.move_file_links(xml, BASE, media_address.MediaLinks(MEDIA, False), {}) == xml
+    xml = _slot(f'{BASE}/episodes/{SLUG}/{EP}.vtt?key={KEY}')
+    assert media_address.move_file_links(xml, BASE, media_address.MediaLinks(MEDIA, False), {}, SLUG) == xml
 
 
 def test_no_media_address_returns_the_feed_untouched():
-    xml = f'<a href="{BASE}/episodes/{SLUG}/{EP}.mp3?key={KEY}"/>'
-    assert media_address.move_file_links(xml, BASE, media_address.MediaLinks(None, False), {}) is xml
+    xml = _slot(f'{BASE}/episodes/{SLUG}/{EP}.mp3?key={KEY}')
+    assert media_address.move_file_links(xml, BASE, media_address.MediaLinks(None, False), {}, SLUG) is xml

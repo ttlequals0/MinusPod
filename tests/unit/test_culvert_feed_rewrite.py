@@ -252,7 +252,8 @@ def test_etags_differ_between_local_and_remote_and_remote_gets_304(world):
 
 def test_a_feed_with_nothing_to_rewrite_still_has_its_own_etag(world):
     # With no link to change the bytes match, so only the salt keeps the validators apart.
-    plain = f'<?xml version="1.0"?><rss><channel><title>x</title><!-- minuspod-rss-render-version:{RSS_RENDER_VERSION} -->{render_marker(BASE, KEY)}</channel></rss>'
+    plain = (f'<?xml version="1.0"?>\n<!-- minuspod-rss-render-version:{RSS_RENDER_VERSION} -->\n{render_marker(BASE, KEY)}\n'
+             '<rss><channel><title>x</title></channel></rss>')
     storage.save_rss(PREFIXED, plain)
     local = local_get(f'/{PREFIXED}')
     remote = remote_get(f'/{h(PREFIXED)}')

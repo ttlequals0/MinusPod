@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 import config
+from culvert_urls import IMAGE_URL_LINK, map_feed_links
+from server_links import is_server_link
 from utils.address import normalize_address
 from utils.sources import SOURCE_ENV, SOURCE_NONE, SOURCE_SAVED
 
@@ -56,12 +58,6 @@ def media_address_state(db) -> dict:
 
 
 _KEYED = re.compile(r'[?&;](?:amp;)?key=|[0-9a-f]{64}', re.IGNORECASE)
-_FILE_LINK = r'/(?:episodes/([A-Za-z0-9_-]+)/|([A-Za-z0-9_-]+)/cover-minuspod)[^"\'<> ]*'
-
-
-# A link of ours starts an attribute value or an element's text; a URL nested inside another URL never does.
-URL_START = r'''(?:(?<=["'>])|(?<=<!\[CDATA\[))'''
-
 
 def has_feed_key(url: str) -> bool:
     """True if a link holds a feed key: `key=` in the query or a 64-hex token in the cover path."""
@@ -129,28 +125,33 @@ class KeyWouldReachMedia(Exception):
     """A link holding a feed key would be served from the media address while the key switch is off."""
 
 
-def move_file_links(rss: str, server: str, links: MediaLinks, overrides: dict) -> str:
-    """Move file links on `server` to the media address by each feed's override; raise KeyWouldReachMedia if a forbidden key would land there."""
+def _link_slug(path: str) -> str:
+    """The feed a server link belongs to, from its path after the base address."""
+    parts = path.split('/')
+    return parts[1] if parts[0] == 'episodes' else parts[0]
+
+
+def move_file_links(rss: str, server: str, links: MediaLinks, overrides: dict, slug: str, direct: bool = False) -> str:
+    """Move this feed's own file links on `server` to the media address by each feed's override; raise KeyWouldReachMedia if a forbidden key would land there.
+
+    Only links that are exactly what the renderer writes for the feed move or are checked; a direct feed's enclosures never are.
+    """
     media = links.address
     if not media or _same_address(server, media):
         return rss
-    server, media_root = server.rstrip('/'), media.rstrip('/')
-    media_link = re.escape(media_root) + r'/[^"\'<> ]*'
-    pattern = re.compile(media_link if server == media else f'{URL_START}{re.escape(server)}{_FILE_LINK}|{media_link}')
+    server_prefix, media_prefix = server.rstrip('/') + '/', media.rstrip('/') + '/'
 
-    def move(match):
-        url = match.group(0)
-        slug = next((g for g in match.groups() if g), None)
-        target = None if slug is None else links.base(overrides.get(slug), has_feed_key(url))
-        if target is not None:
-            url = target.rstrip('/') + url[len(server):]
-        if not links.send_keys and has_feed_key(url) and keys_on_media(url, media):
+    def move(url):
+        ours = is_server_link(url, server_prefix, slug)
+        if ours:
+            rest = url[len(server_prefix):]
+            target = links.base(overrides.get(_link_slug(rest)), has_feed_key(url))
+            if target is not None:
+                url = target.rstrip('/') + '/' + rest
+        # Checked against both bases: a keyed link of ours on the media address, or on a server address nested under it.
+        if (not links.send_keys and has_feed_key(url) and url.startswith(media_prefix)
+                and (ours or is_server_link(url, media_prefix, slug))):
             raise KeyWouldReachMedia
         return url
 
-    return pattern.sub(move, rss)
-
-
-def keys_on_media(rss: str, media: str) -> bool:
-    """True if any link on the media address holds a feed key."""
-    return any(has_feed_key(u) for u in re.findall(re.escape(media.rstrip('/')) + r'/[^"\'<> ]*', rss))
+    return map_feed_links(rss, move, IMAGE_URL_LINK, direct=direct)

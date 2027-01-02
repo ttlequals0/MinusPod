@@ -204,6 +204,8 @@ def test_scoped_subscriber_rewrites_cover_on_episode_less_feed(
         db.create_podcast(slug, f'https://example.com/{slug}.xml', slug)
     routes_mod.storage.save_rss(
         slug,
+        f'<?xml version="1.0" encoding="UTF-8"?>\n<!-- minuspod-rss-render-version:{RSS_RENDER_VERSION} -->\n'
+        f'{render_marker(BASE, KEY)}\n'
         f'<rss><channel><image><url>{BASE}/{slug}/{cover_prefix}-{KEY}.jpg'
         f'</url></image></channel></rss>',
     )
@@ -405,21 +407,17 @@ def test_admin_and_infra_paths_unaffected(client, db):
 
 # --- serve_rss self-heal ------------------------------------------------------
 
-def test_serve_rss_self_heals_keyless_cache(client, db):
+def test_serve_rss_re_keys_keyless_cache_locally(client, db):
     _set_auth(db, True)
     slug = 'heal-feed'
     _seed_feed(db, slug, key=None)  # stale keyless cache
 
-    def fake_refresh(s, url, force=False, lock_timeout=None):
-        routes_mod.storage.save_rss(s, _cached_rss(s, KEY))
-        return True
-
-    with patch.object(feeds_mod, 'refresh_rss_feed',
-                      side_effect=fake_refresh) as spy:
+    with patch.object(feeds_mod, 'refresh_rss_feed') as spy:
         resp = client.get(f'/{slug}?key={KEY}')
     assert resp.status_code == 200
-    assert spy.called and spy.call_args.kwargs.get('force') is True
+    spy.assert_not_called()
     assert f'?key={KEY}' in resp.get_data(as_text=True)
+    assert f'?key={KEY}' in routes_mod.storage.get_rss(slug)
 
 
 def test_serve_rss_no_refresh_when_key_matches(client, db):

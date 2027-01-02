@@ -22,7 +22,14 @@ _INERT_MARKS = (('<![CDATA[', ']]>'), ('<!--', '-->'))
 # The only places a feed carries a link to this instance.
 _ATTRIBUTE_LINK = re.compile(
     r'(<(?:enclosure|podcast:transcript|podcast:chapters) url="|<itunes:image href=")([^"]*)(")')
+# A direct feed's enclosure is the publisher's own URL, never one of ours.
+_DIRECT_ATTRIBUTE_LINK = re.compile(
+    r'(<(?:podcast:transcript|podcast:chapters) url="|<itunes:image href=")([^"]*)(")')
 _ELEMENT_LINK = re.compile(r'(<(?:url|link)>)([^<]*)(</(?:url|link)>)')
+# The channel image link the renderer writes, the only element link that carries a feed key.
+IMAGE_URL_LINK = re.compile(r'(<image>\s*<url>)([^<]*)(</url>)')
+# A channel or image <link>, the only element that holds the feed's own address without a key.
+LINK_ELEMENT = re.compile(r'(<link>)([^<]*)(</link>)')
 
 
 class RemoteAddress(NamedTuple):
@@ -158,14 +165,24 @@ def _split_inert(rss: str) -> list[str]:
     return parts
 
 
-def rewrite_feed_links(rss: str, local_base: str, address: RemoteAddress, url_map=None) -> str:
-    """Point a served feed's links to this instance at the remote address; the cached copy is never touched."""
-    adapter = functools.cache(lambda: (url_map or current_app.url_map).bind(_HOST))  # bound once, and only if a link needs it
+def map_feed_links(rss: str, change, element_link=_ELEMENT_LINK, attribute_link=_ATTRIBUTE_LINK, direct=False) -> str:
+    """Apply change(url) to each link the renderer writes, outside CDATA sections and comments; nothing else is touched.
 
+    direct: a direct feed's enclosures are publisher data and are skipped.
+    """
+    if direct and attribute_link is _ATTRIBUTE_LINK:
+        attribute_link = _DIRECT_ATTRIBUTE_LINK
     def link(match):
-        return match.group(1) + to_remote(match.group(2), local_base, address, adapter()) + match.group(3)
+        return match.group(1) + change(match.group(2)) + match.group(3)
 
     parts = _split_inert(rss)
     for index in range(0, len(parts), 2):  # odd entries are the inert sections
-        parts[index] = _ELEMENT_LINK.sub(link, _ATTRIBUTE_LINK.sub(link, parts[index]))
+        text = attribute_link.sub(link, parts[index]) if attribute_link else parts[index]
+        parts[index] = element_link.sub(link, text)
     return ''.join(parts)
+
+
+def rewrite_feed_links(rss: str, local_base: str, address: RemoteAddress, url_map=None) -> str:
+    """Point a served feed's links to this instance at the remote address; the cached copy is never touched."""
+    adapter = functools.cache(lambda: (url_map or current_app.url_map).bind(_HOST))  # bound once, and only if a link needs it
+    return map_feed_links(rss, lambda url: to_remote(url, local_base, address, adapter()))

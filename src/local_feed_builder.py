@@ -409,6 +409,7 @@ def rebuild_local_feed(slug: str, podcast: dict | None = None) -> bool:
             episodes = _fetch_local_feed_episodes(db, podcast['id'], feed_cap)
             xml = build_local_feed_xml(podcast, episodes, storage=storage, db=db)
             storage.save_rss(slug, xml)
+            db.clear_unmarked_repair(slug)
         db.update_podcast(slug, last_checked_at=utc_now_iso())
         invalidate_episode_lookup_cache(slug)
         return True

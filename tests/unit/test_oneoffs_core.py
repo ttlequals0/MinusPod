@@ -230,7 +230,7 @@ def test_no_author_no_prefix():
 
 CHANNEL_XML = (
     '<?xml version="1.0" encoding="UTF-8"?>\n'
-    '<!-- minuspod-rss-render-version:9 -->\n'
+    '<!-- minuspod-rss-render-version:10 -->\n'
     '<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:podcast="https://podcastindex.org/namespace/1.0">\n'
     '<channel>\n'
     '<title>Example Channel</title>\n'

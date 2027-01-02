@@ -21,8 +21,8 @@ from werkzeug.utils import safe_join
 
 import config
 from base_url import get_base_url, local_name_base_url, served_base_url
-from culvert_urls import remote_address, rewrite_feed_links, to_remote
-from media_address import URL_START, KeyWouldReachMedia, load_media_links, move_file_links
+from culvert_urls import IMAGE_URL_LINK, map_feed_links, remote_address, remote_slug, rewrite_feed_links, to_remote
+from media_address import KeyWouldReachMedia, load_media_links, move_file_links
 from api import apply_url_prefix, daily_limit_response, image_response, limiter, public_path
 from api.app_pairing import PRIVATE_HEADERS, TOKEN_RE, live_token_expiry
 import pairing_tokens
@@ -45,12 +45,18 @@ from database.client_settings import client_limit
 from database.downloads import capture_request
 from database.podcasts import has_upstream_audio, is_youtube_feed
 from database.queue import compute_queue_priority
+from server_links import is_server_link
+from feed_key_state import (
+    holds_key_shaped_link, rekey_cached_feed, repoint_feed_links, stamp_former_base_feed, stamp_legacy_feed,
+    subscriber_keys_in_links,
+)
+from storage import RssBuildLockTimeout
 from rss_parser import (
     RSS_RENDER_VERSION,
     extract_cached_base_url,
     extract_cached_feed_key_id,
-    feed_key_id,
     extract_cached_render_version,
+    feed_key_id,
     strip_render_marker,
 )
 from user_agent import download_user_agent
@@ -180,14 +186,14 @@ def _awaiting_approval_response(slug, episode_id):
                     headers={'Retry-After': str(AWAITING_APPROVAL_RETRY_SECONDS)})
 
 
-def _on_served_address(rss: str, cached_base: str | None) -> str:
-    """Re-point cached feed links from the canonical address to the one this request used."""
+def _on_served_address(rss: str, cached_base: str | None, slug: str, direct: bool) -> str:
+    """Re-point the feed's own links from the canonical address to the one this request used."""
     served = served_base_url()
-    # A feed with no enclosures has no cached prefix; its cover link is on the canonical address.
+    # A feed with no links of its own has no cached base; the canonical address is the current one.
     cached_base = cached_base or get_base_url()
     if served == cached_base:
         return rss
-    return re.sub(f'{URL_START}{re.escape(cached_base)}/', lambda _: served + '/', rss)
+    return repoint_feed_links(rss, slug, cached_base, served, direct)
 
 
 def _media_base_for(slug: str, has_key: bool) -> str | None:
@@ -196,13 +202,13 @@ def _media_base_for(slug: str, has_key: bool) -> str | None:
     return load_media_links(db).base((podcast or {}).get('media_address_override'), has_key)
 
 
-def _on_media_address(rss: str) -> str:
-    """Move file links to the media address link by link, each by its own feed's override and key; 503 if a key would reach it."""
+def _on_media_address(rss: str, slug: str, direct: bool) -> str:
+    """Move this feed's own file links to the media address link by link, each by its own feed's override and key; 503 if a key would reach it."""
     links = load_media_links(db)
     if not links.address:
         return rss
     try:
-        return move_file_links(rss, served_base_url(), links, db.get_media_address_overrides())
+        return move_file_links(rss, served_base_url(), links, db.get_media_address_overrides(), slug, direct)
     except KeyWouldReachMedia:
         abort(503, description='cannot safely serve links on the media address')
 
@@ -224,47 +230,131 @@ def _on_remote_address(rss: str, cached_base: str | None) -> str:
 REPAIR_MIN_GAP_SECONDS = 60
 
 
-def _repair_allowed(slug: str, last_attempt: str | None) -> bool:
-    """False while the feed's refresh hold is active or its last refresh attempt is newer than the minimum gap."""
-    if db.get_refresh_hold_until(slug):
-        return False
-    attempted = parse_iso_utc(last_attempt)
-    return attempted is None or (datetime.now(timezone.utc) - attempted).total_seconds() >= REPAIR_MIN_GAP_SECONDS
+def _repair_allowed(slug: str, last_attempt: str | None, unmarked: bool = False) -> bool:
+    """False while the feed's refresh hold is active or its last refresh attempt is newer than the minimum gap.
+
+    A cache that cannot be served without its marker gets one attempt past this server's own backoff, shared by
+    all workers and cleared by a render. A host's Retry-After is always honored.
+    """
+    if not db.get_refresh_hold_until(slug):
+        attempted = parse_iso_utc(last_attempt)
+        if attempted is None or (datetime.now(timezone.utc) - attempted).total_seconds() >= REPAIR_MIN_GAP_SECONDS:
+            return db.claim_unmarked_repair(slug, honor_host_hold=False) if unmarked else True
+    return unmarked and db.claim_unmarked_repair(slug)
 
 
-def _personalize_rss_for_key(cached_rss: str) -> str:
-    """Re-key the cached feed's MinusPod links with the request's subscriber or device key; 503 if the global key would remain."""
+def _own_bases() -> set[str]:
+    return {get_base_url().rstrip('/'), served_base_url().rstrip('/')}
+
+
+def _serves_a_foreign_key(served: str, slug: str, cached_base: str | None, direct: bool = False) -> bool:
+    """True when the feed would reach a request with the stored global key or a subscriber or device key it did not present.
+
+    The global key is searched for in the whole body on purpose: it is the last defense for a stored key sitting
+    in publisher text, and a publisher can trigger it only by already knowing the key. Subscriber keys are
+    looked for only on links the server itself writes, so publisher links cannot make a feed unservable.
+    """
+    supplied = request.args.get('key') or ''
+    stored = db.get_setting('feed_auth_key')
+    if stored and supplied != stored and stored in served:
+        return True
+    bases = _own_bases() | {cached_base}
+    tokens = subscriber_keys_in_links(served, slug, bases, direct)
+    if is_culvert_request():
+        address = remote_address(db)
+        if address is not None:  # a relayed body's links are under the relay base with a hashed slug
+            tokens |= subscriber_keys_in_links(served, remote_slug(address.slug_key, slug), {address.base}, direct)
+    return any(token != supplied for token in tokens)
+
+
+def _at_current_key_state(slug: str, cached_rss: str, direct: bool) -> str | None:
+    """The cached feed moved to the current base address and set to the current feed key state; None when it cannot be trusted.
+
+    The marker is written by the renderer alone, so an older base in it is a past setting, not a threat: the links
+    are re-pointed locally, with no upstream fetch.
+    """
+    active = active_feed_key(db)
+    current = get_base_url().rstrip('/')
+    base = extract_cached_base_url(cached_rss)
+    if base is None:
+        # Not a marked rendering: safe only when no key is in force and no stored key or key-shaped link is in it, under any base.
+        stored = db.get_setting('feed_auth_key')
+        clean = not active and not (stored and stored in cached_rss) and not holds_key_shaped_link(cached_rss, slug, direct)
+        return cached_rss if clean else None
+    if base.rstrip('/') == current and extract_cached_feed_key_id(cached_rss) == feed_key_id(active):
+        return cached_rss
+    return rekey_cached_feed(cached_rss, active, slug, new_base=current, direct=direct)
+
+
+def _trusted_cache(slug: str, cached_rss: str, direct: bool) -> str | None:
+    """The cached feed at the current base and key state, saved as the cache; None when it cannot be trusted."""
+    return _update_cache(slug, cached_rss, lambda text: _at_current_key_state(slug, _stamped(slug, text, direct), direct))
+
+
+def _stamped(slug: str, cached_rss: str, direct: bool) -> str:
+    """A cache from before the marker with its marker added when its own links make that safe; otherwise unchanged."""
+    if extract_cached_base_url(cached_rss) is not None:
+        return cached_rss
+    return (stamp_legacy_feed(slug, cached_rss, get_base_url(), direct)
+            or stamp_former_base_feed(slug, cached_rss, db.get_setting('feed_auth_key'), direct)
+            or cached_rss)
+
+
+def _update_cache(slug: str, cached_rss: str, update) -> str | None:
+    """update(cached feed) saved as the new cache when the build lock is free, and returned; served unsaved when it is not."""
+    fixed = update(cached_rss)
+    if fixed is None or fixed == cached_rss:
+        return fixed
+    try:
+        with storage.rss_build_lock(slug, timeout=2):
+            latest = storage.get_rss(slug) or cached_rss
+            fixed = update(latest)
+            if fixed is not None and fixed != latest:
+                storage.save_rss(slug, fixed)
+    except RssBuildLockTimeout:
+        pass  # served as computed, saved by a later request
+    return fixed
+
+
+def _personalize_rss_for_key(cached_rss: str, direct: bool = False) -> str:
+    """Re-key the cached feed's own links with the request's subscriber or device key; 503 if the global key would remain."""
     supplied = request.args.get('key') or ''
     if not SUBSCRIBER_KEY_RE.fullmatch(supplied):
         return cached_rss
     slug = request.view_args.get('slug', '') if request.view_args else ''
-    base_url = (extract_cached_base_url(cached_rss)
-                or rss_parser._resolved_base_url()).rstrip('/')
-    if not slug or not base_url:
+    if extract_cached_base_url(cached_rss) is None:
+        return cached_rss  # an unmarked cache reaches here only once judged clean: it holds no key to replace
+    base_url = extract_cached_base_url(cached_rss).rstrip('/')
+    if not slug or base_url not in _own_bases():
         abort(503, description='cannot safely personalize scoped RSS')
     if slug == 'recents':
         asset_path = (r'(?:episodes/[^/"\'<> ]+/[^"\'<> ]*|'
                       r'recents/cover-minuspod(?:-[0-9a-f]{8})?\.jpg)')
     else:
         asset_path = rf'(?:episodes/{re.escape(slug)}/[^"\'<> ]*|{re.escape(slug)}/cover-minuspod(?:-[0-9a-f]{{8}})?\.jpg)'
-    key_query = re.compile(
-        rf'{URL_START}({re.escape(base_url)}/{asset_path}[?&](?:amp;)?key=)[0-9a-f]{{64}}'
-    )
-    rss = key_query.sub(rf'\g<1>{supplied}', cached_rss)
-    def replace_cover(match):
-        version = f'-{match.group(1)}' if match.group(1) else ''
-        return f'{base_url}/{slug}/cover-minuspod{version}.jpg?key={supplied}'
+    prefix = base_url + '/'
+    key_query = re.compile(rf'({re.escape(base_url)}/{asset_path}[?&](?:amp;)?key=)[0-9a-f]{{64}}')
+    cover_token = re.compile(
+        rf'{re.escape(base_url)}/{re.escape(slug)}/cover-minuspod-(?:([0-9a-f]{{8}})-)?[0-9a-f]{{64}}\.jpg')
 
-    rss = re.sub(
-        rf'{URL_START}{re.escape(base_url)}/{re.escape(slug)}/'
-        r'cover-minuspod-(?:([0-9a-f]{8})-)?[0-9a-f]{64}\.jpg',
-        replace_cover,
-        rss,
-    )
+    def rekey(url):
+        if not is_server_link(url, prefix, slug):
+            return url
+        if key_query.fullmatch(url):
+            return key_query.sub(rf'\g<1>{supplied}', url)
+        token = cover_token.fullmatch(url)
+        if token:
+            version = f'-{token.group(1)}' if token.group(1) else ''
+            return f'{base_url}/{slug}/cover-minuspod{version}.jpg?key={supplied}'
+        return url
+
+    # Only the links the renderer writes are re-keyed; publisher text, CDATA, comments and a direct feed's enclosures never are.
+    rss = map_feed_links(cached_rss, rekey, IMAGE_URL_LINK, direct=direct)
     global_key = active_feed_key(db)
     if global_key and global_key in rss:
         abort(503, description='cannot safely personalize scoped RSS')
     return rss
+
 
 # Endpoints served to podcast apps and other unauthenticated clients. None can
 # use a CSRF token, and minting one writes the session, adding a cookie and
@@ -944,13 +1034,16 @@ def register_routes(app):
             abort(404)
 
         _note_feed_request(slug)
+        direct = db.is_direct_feed_slug(slug)
 
         # Check if RSS cache exists or is stale
         cached_rss = storage.get_rss(slug)
         cached_base = None
+        trusted = None
         last_checked, last_attempt = db.get_podcast_rss_freshness(slug)
 
         should_refresh = False
+        refreshed = False
         force_refresh = False  # Force full fetch bypasses 304 for cache repairs
         if not cached_rss:
             should_refresh = True
@@ -959,19 +1052,17 @@ def register_routes(app):
         else:
             # Repairs re-render from the upstream feed, so each one waits out the refresh hold and a
             # minimum gap after the last attempt: a mismatch a refresh cannot fix never fetches per request.
-            repair = None
+            cached_rss = _update_cache(slug, cached_rss, lambda text: _stamped(slug, text, direct))
+            trusted = _trusted_cache(slug, cached_rss, direct)
+            if trusted is not None:
+                cached_rss = trusted
             cached_base = extract_cached_base_url(cached_rss)
+            repair = None
             if extract_cached_render_version(cached_rss) != RSS_RENDER_VERSION:
                 repair = "renderer version mismatch"
-            elif cached_base is None:
-                repair = "no render marker"
-            elif cached_base != get_base_url():
-                # Issue #193: a BASE_URL change since the cache was written.
-                repair = f"BASE_URL mismatch ({cached_base} != {get_base_url()})"
-            elif extract_cached_feed_key_id(cached_rss) != feed_key_id(active_feed_key(db)):
-                # An enable, disable or rotation of the feed auth key.
-                repair = "feed-auth key state mismatch"
-            if repair and _repair_allowed(slug, last_attempt):
+            elif trusted is None:
+                repair = "cache cannot be trusted"
+            if repair and _repair_allowed(slug, last_attempt, unmarked=trusted is None):
                 should_refresh = True
                 force_refresh = True
                 feed_logger.info(f"[{slug}] cached RSS {repair}, forcing refresh")
@@ -1003,6 +1094,7 @@ def register_routes(app):
                 # mismatch): the client must wait for the synchronous refresh.
                 refresh_rss_feed(slug, feed_map[slug]['in'], force=force_refresh,
                                  lock_timeout=RSS_BUILD_LOCK_WAIT_S)
+                refreshed = True
                 cached_rss = storage.get_rss(slug)
                 cached_base = extract_cached_base_url(cached_rss) if cached_rss else None
             else:
@@ -1013,11 +1105,26 @@ def register_routes(app):
                     f"[{slug}] Serving cached RSS, refresh kicked to background")
                 _kick_background_refresh(slug, feed_map[slug]['in'])
 
+        if refreshed:
+            trusted = _trusted_cache(slug, cached_rss, direct) if cached_rss else None
+            cached_base = extract_cached_base_url(trusted) if trusted else None
+        if cached_rss:
+            cached_rss = trusted
+            if cached_rss is None:
+                feed_logger.warning(f"[{slug}] cached RSS cannot be trusted, not served until it is re-rendered")
+                busy = Response('', status=503)
+                busy.headers['Retry-After'] = str(RSS_BUSY_RETRY_AFTER_S)
+                return busy
         if cached_rss:
             feed_logger.info(f"[{slug}] Serving RSS feed")
-            personalized = _personalize_rss_for_key(cached_rss)
+            personalized = _personalize_rss_for_key(cached_rss, direct)
             served = (_on_remote_address(personalized, cached_base) if is_culvert_request()
-                      else _on_media_address(_on_served_address(personalized, cached_base)))
+                      else _on_media_address(_on_served_address(personalized, cached_base, slug, direct), slug, direct))
+            if _serves_a_foreign_key(served, slug, cached_base, direct):
+                feed_logger.warning(f"[{slug}] feed held back: it holds a key the request did not present")
+                busy = Response('', status=503)
+                busy.headers['Retry-After'] = str(RSS_BUSY_RETRY_AFTER_S)
+                return busy
             return _conditional_feed_response(served, 'application/rss+xml')
         else:
             feed_logger.error(f"[{slug}] RSS feed not available")
