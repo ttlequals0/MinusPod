@@ -304,11 +304,30 @@ def test_a_consent_does_not_follow_an_environment_address_that_changes(app_clien
     monkeypatch.setenv('MEDIA_BASE_URL', B)
     assert _state(app_client)['sendFeedKeys'] is False
     assert media_address.load_media_links(db).send_keys is False
-    assert db.get_setting('media_send_feed_keys') == 'false'  # reset, not only hidden
+    assert db.get_setting('media_send_feed_keys') == 'true'  # a read does not reset it
+    media_address.reset_stale_keys_consent(db)  # the next start
+    assert db.get_setting('media_send_feed_keys') == 'false'
     monkeypatch.delenv('MEDIA_BASE_URL')
     assert _state(app_client)['sendFeedKeys'] is False  # returning to the old host does not bring it back
     monkeypatch.setenv('MEDIA_BASE_URL', A)
     assert _state(app_client)['sendFeedKeys'] is False
+
+
+def test_reads_with_a_mismatched_origin_write_nothing(app_client, db, monkeypatch):
+    _consented(app_client)
+    monkeypatch.setenv('MEDIA_BASE_URL', B)
+    conn = db.get_connection()
+    before = (conn.total_changes, db.get_setting('media_send_feed_keys'), db.get_setting('media_keys_origin'))
+    assert _state(app_client)['sendFeedKeys'] is False
+    assert media_address.load_media_links(db).send_keys is False
+    assert (conn.total_changes, db.get_setting('media_send_feed_keys'), db.get_setting('media_keys_origin')) == before
+
+
+def test_a_put_records_the_reset_of_a_mismatched_consent(app_client, db, monkeypatch):
+    _consented(app_client)
+    monkeypatch.setenv('MEDIA_BASE_URL', B)
+    assert _put(app_client, {'sendFeedKeys': False}).get_json()['sendFeedKeys'] is False
+    assert db.get_setting('media_send_feed_keys') == 'false'
 
 
 def test_an_environment_address_with_a_matching_consent_keeps_keys_on(app_client, db, monkeypatch):

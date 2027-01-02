@@ -99,14 +99,16 @@ def record_keys_consent(db, send: bool, address: str | None) -> None:
 
 
 def send_keys_enabled(db, address: str | None) -> bool:
-    """The switch, valid only for the origin it was given for; a stored consent for another origin is reset."""
-    if not db.get_setting_bool(MEDIA_SEND_KEYS_SETTING, False):
-        return False
-    if address and (db.get_setting(MEDIA_KEYS_ORIGIN_SETTING) or '') == origin_of(address):
-        return True
-    record_keys_consent(db, False, None)
-    logger.info("Feed keys are no longer sent to the media address: it is not the host the switch was enabled for")
-    return False
+    """The switch, valid only for the origin it was given for; a read, never a write."""
+    return (db.get_setting_bool(MEDIA_SEND_KEYS_SETTING, False) and bool(address)
+            and (db.get_setting(MEDIA_KEYS_ORIGIN_SETTING) or '') == origin_of(address))
+
+
+def reset_stale_keys_consent(db) -> None:
+    """Turn a stored consent off when it was given for another origin than the current address, so it cannot come back."""
+    if db.get_setting_bool(MEDIA_SEND_KEYS_SETTING, False) and not send_keys_enabled(db, media_address_state(db)['value']):
+        record_keys_consent(db, False, None)
+        logger.info("Feed keys are no longer sent to the media address: it is not the host the switch was enabled for")
 
 
 def load_media_links(db) -> MediaLinks:

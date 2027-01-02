@@ -41,6 +41,7 @@ from flask import Flask, Response, abort, g, request
 from flask_compress import Compress
 
 import config
+import media_address
 from llm_client import llm_disabled
 
 # Configure structured logging
@@ -857,6 +858,7 @@ def _startup():
         processing_queue.reconcile_dead_owners()
         reset_stuck_processing_episodes()
         reconcile_startup_state(db)
+        media_address.reset_stale_keys_consent(db)
         community_outbox.release_stranded(db)
         announce_generated_setup_token(db)
     else:
