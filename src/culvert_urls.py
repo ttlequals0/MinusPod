@@ -25,6 +25,8 @@ _ATTRIBUTE_LINK = re.compile(
 _ELEMENT_LINK = re.compile(r'(<(?:url|link)>)([^<]*)(</(?:url|link)>)')
 # The channel image link the renderer writes, the only element link that carries a feed key.
 IMAGE_URL_LINK = re.compile(r'(<image>\s*<url>)([^<]*)(</url>)')
+# A channel or image <link>, the only element that holds the feed's own address without a key.
+LINK_ELEMENT = re.compile(r'(<link>)([^<]*)(</link>)')
 
 
 class RemoteAddress(NamedTuple):
@@ -160,14 +162,15 @@ def _split_inert(rss: str) -> list[str]:
     return parts
 
 
-def map_feed_links(rss: str, change, element_link=_ELEMENT_LINK) -> str:
+def map_feed_links(rss: str, change, element_link=_ELEMENT_LINK, attribute_link=_ATTRIBUTE_LINK) -> str:
     """Apply change(url) to each link the renderer writes, outside CDATA sections and comments; nothing else is touched."""
     def link(match):
         return match.group(1) + change(match.group(2)) + match.group(3)
 
     parts = _split_inert(rss)
     for index in range(0, len(parts), 2):  # odd entries are the inert sections
-        parts[index] = element_link.sub(link, _ATTRIBUTE_LINK.sub(link, parts[index]))
+        text = attribute_link.sub(link, parts[index]) if attribute_link else parts[index]
+        parts[index] = element_link.sub(link, text)
     return ''.join(parts)
 
 

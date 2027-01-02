@@ -168,6 +168,10 @@ _ALL_PODCASTS_SQL = f"""
 """  # noqa: S608 (_STATUS_COUNT_SELECT is a fixed enum-derived string, not user input)
 
 
+# An untrusted cache that a failed attempt left unrepaired may try again this long after it.
+MARKER_REPAIR_RETRY_SECONDS = 3600
+
+
 class PodcastMixin:
     """Podcast management methods."""
 
@@ -373,7 +377,7 @@ class PodcastMixin:
         return [row['published_at'] for row in rows]
 
     def claim_unmarked_repair(self, slug: str, honor_host_hold: bool = True) -> bool:
-        """True for the one early repair attempt a feed gets until it is rendered again; shared by every worker.
+        """True for the one repair attempt an untrusted cache gets until it is rendered, or for an hour; shared by every worker.
 
         A host-imposed Retry-After is never overridden when honor_host_hold is set.
         """
@@ -383,9 +387,11 @@ class PodcastMixin:
             until = parse_iso_utc(row['retry_after_until']) if row else None
             if until and until > datetime.now(timezone.utc):
                 return False
+        cutoff = (datetime.now(timezone.utc) - timedelta(seconds=MARKER_REPAIR_RETRY_SECONDS)).strftime(ISO_FORMAT)
         cursor = conn.execute(
-            "UPDATE podcasts SET marker_repair_tried_at = ? WHERE slug = ? AND marker_repair_tried_at IS NULL",
-            (utc_now_iso(), slug))
+            "UPDATE podcasts SET marker_repair_tried_at = ? WHERE slug = ? "
+            "AND (marker_repair_tried_at IS NULL OR marker_repair_tried_at < ?)",
+            (utc_now_iso(), slug, cutoff))
         conn.commit()
         return cursor.rowcount == 1
 

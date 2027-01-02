@@ -185,13 +185,6 @@ def test_a_feed_in_step_with_its_marker_never_fetches(db):
     refresh.assert_not_called()
 
 
-def test_a_real_base_change_still_heals_on_the_first_request(db):
-    _stale_base_cache(db)
-    with app.test_client() as client, patch('main_app.feeds.refresh_rss_feed') as refresh:
-        client.get(f'/{SLUG}?key={GLOBAL_KEY}')
-    assert refresh.call_count == 1 and refresh.call_args.kwargs['force'] is True
-
-
 def test_a_failing_refresh_under_a_hold_is_not_retried(db):
     _stale_base_cache(db)
     db.update_podcast(SLUG, retry_after_until=(utc_now() + timedelta(hours=1)).strftime('%Y-%m-%dT%H:%M:%SZ'))
@@ -220,16 +213,6 @@ def test_a_marker_outside_the_prologue_is_not_read(db):
     planted = f'<?xml version="1.0"?><rss><channel>{render_marker(BASE, None)}</channel></rss>'
     assert extract_cached_base_url(planted) is None
     assert extract_cached_base_url(f'<!-- x -->\n{render_marker(BASE, None)}') is None
-
-
-def test_a_marker_naming_a_foreign_base_is_never_used_to_re_key(db):
-    cached = _render(db, _rss('https://cdn.example.com/a.mp3'))
-    forged = cached.replace(f'base={BASE.replace("-", "%2D")}', 'base=https://evil.example.net')
-    routes_mod.storage.save_rss(SLUG, forged)
-    sub = db.create_feed_subscriber_key(SLUG, 'Phone')['token']
-    with app.test_client() as client, patch('main_app.feeds.refresh_rss_feed'):
-        body = client.get(f'/{SLUG}?key={sub}')
-    assert sub not in body.get_data(as_text=True)
 
 
 # --- only the links the renderer writes are re-keyed ------------------------------------------
@@ -689,3 +672,139 @@ def test_the_early_attempt_is_shared_across_workers_and_cleared_by_a_render(db):
     assert results == [False]
     _render(db, _rss('https://cdn.example.com/a.mp3'))
     assert db.claim_unmarked_repair(SLUG) is True
+
+
+def test_a_marker_naming_a_foreign_base_never_puts_a_key_on_a_link_outside_the_server(db):
+    cached = _render(db, _rss('https://cdn.example.com/a.mp3'))
+    routes_mod.storage.save_rss(SLUG, cached.replace(f'base={BASE.replace("-", "%2D")} key=', 'base=https://evil.example.net key=', 1))
+    sub = db.create_feed_subscriber_key(SLUG, 'Phone')['token']
+    with app.test_client() as client, patch('main_app.feeds.refresh_rss_feed'):
+        text = client.get(f'/{SLUG}?key={sub}').get_data(as_text=True)
+    assert all(u.startswith(BASE + '/') for u in URL.findall(text.replace('&amp;', '&')) if sub in u)
+
+
+# --- a base address change is re-pointed locally, with no upstream fetch ---------------------------
+
+OLD = 'https://old-server.example.org:8000'
+
+
+def _rendered_at(db, base, body=None):
+    db.set_setting('base_url', base, is_default=False)
+    try:
+        return _render(db, body or _rss('https://cdn.example.com/a.mp3'))
+    finally:
+        db.set_setting('base_url', BASE, is_default=False)
+        feeds_mod.invalidate_feed_cache()
+
+
+def _links_under(text, base):
+    return [u for u in URL.findall(text.replace('&amp;', '&')) if u.startswith(base + '/')]
+
+
+@pytest.mark.parametrize('auth', ['off', 'global', 'subscriber'])
+def test_a_base_change_serves_the_cache_on_the_new_base_with_no_fetch(db, auth):
+    _rendered_at(db, OLD)
+    if auth == 'off':
+        db.set_setting('feed_auth_enabled', 'false', is_default=False)
+    _hold(db)
+    path = f'/{SLUG}'
+    key = GLOBAL_KEY if auth == 'global' else db.create_feed_subscriber_key(SLUG, 'P')['token'] if auth == 'subscriber' else None
+    with app.test_client() as client:
+        response = _served(client, path + (f'?key={key}' if key else ''))
+    text = response.get_data(as_text=True)
+    assert response.status_code == 200
+    assert OLD not in text.replace(BASE, '')
+    enclosures = re.findall(r'<enclosure url="([^"]+)"', text)
+    assert enclosures and all(u.startswith(BASE + '/') for u in enclosures)
+    assert all(u.endswith(f'?key={key}') for u in enclosures) if key else all('key=' not in u for u in enclosures)
+    from rss_parser import extract_cached_base_url
+    assert extract_cached_base_url(routes_mod.storage.get_rss(SLUG)) == BASE
+
+
+def test_a_base_change_together_with_a_regenerated_key_serves_only_the_new_key(db):
+    _rendered_at(db, OLD)
+    db.set_setting('feed_auth_key', 'd' * 64, is_default=False)
+    _hold(db)
+    with app.test_client() as client:
+        text = _served(client, f'/{SLUG}?key={"d" * 64}').get_data(as_text=True)
+    assert GLOBAL_KEY not in text and OLD not in text
+    assert f'{BASE}/episodes/{SLUG}/' in text and f'?key={"d" * 64}' in text
+
+
+def test_publisher_urls_under_the_old_base_stay_untouched_when_the_base_changes(db):
+    old_ep = f'{OLD}/episodes/{SLUG}/{EP}.mp3'
+    cached = _marked(
+        f'<link>{OLD}/{SLUG}</link><image>\n  <url>{OLD}/{SLUG}/cover-minuspod-{GLOBAL_KEY}.jpg</url>\n  <link>{OLD}/{SLUG}</link>\n</image>'
+        f'<item><link>{old_ep}?key={FAKE_KEY}</link><enclosure url="{old_ep}?key={GLOBAL_KEY}" type="audio/mpeg"/>'
+        f'<description><![CDATA[<a href="{old_ep}?key={FAKE_KEY}">x</a> {OLD}/{SLUG}]]></description>'
+        f'<itunes:image href="{OLD}/episodes/{SLUG}/x.jpg?v=1"/></item>')
+    routes_mod.storage.save_rss(SLUG, cached.replace(render_marker_base(), render_marker_base(OLD)))
+    _hold(db)
+    with app.test_client() as client:
+        text = _served(client, f'/{SLUG}?key={GLOBAL_KEY}').get_data(as_text=True)
+    assert f'<link>{BASE}/{SLUG}</link>' in text and f'{BASE}/{SLUG}/cover-minuspod-{GLOBAL_KEY}.jpg' in text
+    assert f'<enclosure url="{BASE}/episodes/{SLUG}/{EP}.mp3?key={GLOBAL_KEY}"' in text
+    assert f'<link>{old_ep}?key={FAKE_KEY}</link>' in text
+    assert f'<a href="{old_ep}?key={FAKE_KEY}">x</a> {OLD}/{SLUG}' in text
+    assert f'<itunes:image href="{OLD}/episodes/{SLUG}/x.jpg?v=1"/>' in text
+
+
+def render_marker_base(base=BASE):
+    from rss_parser import render_marker
+    return render_marker(base, GLOBAL_KEY)
+
+
+# --- a request on a second address re-points every server-written slot ------------------------------
+
+def test_a_second_address_re_points_each_slot_the_server_writes_and_nothing_else(db):
+    second = 'https://alias.example.net:9000'
+    own = f'{BASE}/episodes/{SLUG}/{EP}'
+    cached = _marked(
+        f'<link>{BASE}/{SLUG}</link><image>\n  <url>{BASE}/{SLUG}/cover-minuspod-abcd1234-{GLOBAL_KEY}.jpg</url>\n  <link>{BASE}/{SLUG}</link>\n</image>'
+        f'<itunes:image href="{BASE}/{SLUG}/cover-minuspod-abcd1234-{GLOBAL_KEY}.jpg"/>'
+        f'<item><enclosure url="{own}.mp3?key={GLOBAL_KEY}" type="audio/mpeg"/>'
+        f'<podcast:transcript url="{own}.vtt?key={GLOBAL_KEY}"/><podcast:chapters url="{own}/chapters.json?key={GLOBAL_KEY}"/>'
+        f'<itunes:image href="{own}/artwork?key={GLOBAL_KEY}"/>'
+        f'<description><![CDATA[<a href="{BASE}/ui/feeds/{SLUG}/episodes/{EP}">Review</a>]]></description>'
+        f'<itunes:image href="{BASE}/episodes/{SLUG}/x.jpg"/></item>').replace('<rss ', '<rss xmlns:podcast="p" ', 1)
+    routes_mod.storage.save_rss(SLUG, cached)
+    sub = db.create_feed_subscriber_key(SLUG, 'P')['token']
+    with app.test_client() as client, patch('main_app.routes.served_base_url', return_value=second):
+        text = _served(client, f'/{SLUG}?key={sub}').get_data(as_text=True)
+    for moved in (f'<link>{second}/{SLUG}</link>', f'<url>{second}/{SLUG}/cover-minuspod-abcd1234.jpg?key={sub}</url>',
+                  f'<enclosure url="{second}/episodes/{SLUG}/{EP}.mp3?key={sub}"', f'{EP}.vtt?key={sub}', f'{EP}/chapters.json?key={sub}',
+                  f'href="{second}/episodes/{SLUG}/{EP}/artwork?key={sub}"'):
+        assert moved in text, moved
+    assert f'{BASE}/ui/feeds/{SLUG}/episodes/{EP}' in text  # text the server appends inside CDATA stays on the canonical base
+    assert f'<itunes:image href="{BASE}/episodes/{SLUG}/x.jpg"/>' in text
+
+
+# --- the repair claim, the dormant-feed stamp --------------------------------------------------------
+
+def test_two_workers_racing_for_the_repair_claim_get_one_winner(db):
+    import threading
+    _mixed_cache(db)
+    results = []
+
+    def claim():
+        results.append(app_db.claim_unmarked_repair(SLUG, honor_host_hold=False))
+
+    threads = [threading.Thread(target=claim) for _ in range(2)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert sorted(results) == [False, True]
+
+
+def test_an_open_repair_window_still_spends_the_claim(db):
+    _mixed_cache(db)
+    assert [routes_mod._repair_allowed(SLUG, None, unmarked=True) for _ in range(2)] == [True, False]
+
+
+def test_a_refused_feed_still_records_the_request_for_dormancy(db):
+    _mixed_cache(db)
+    _hold(db)
+    db.update_podcast(SLUG, last_feed_request_at=None)
+    routes_mod._feed_request_stamped_at.pop(SLUG, None)
+    with app.test_client() as client, patch('main_app.feeds.refresh_rss_feed'):
+        assert client.get(f'/{SLUG}?key={GLOBAL_KEY}').status_code == 503
+    assert db.get_podcast_row(SLUG)['last_feed_request_at'] is not None

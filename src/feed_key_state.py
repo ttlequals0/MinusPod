@@ -5,7 +5,7 @@ import re
 import time
 
 from base_url import get_base_url
-from culvert_urls import IMAGE_URL_LINK, map_feed_links
+from culvert_urls import IMAGE_URL_LINK, LINK_ELEMENT, map_feed_links
 from database.podcasts import RECENTS_SLUG
 from rss_parser import (
     _LEGACY_PROLOGUE_RE, _PROLOGUE_RE, extract_cached_base_url, with_render_marker,
@@ -18,7 +18,7 @@ _COVER = re.compile(r'(?P<head>.*/cover-minuspod)(?:-(?P<ver>[0-9a-f]{8}))?(?:-(
 _QUERY_KEY = re.compile(r'(?:^|&|&amp;)key=([0-9a-f]{64})(?=&|$)')
 # Any run the server can serve as a slug or id (legacy slugs hold dots, capitals, unicode); never a URL delimiter.
 _ID = r'[^/?#"\'<>&\s]+'
-_KEY_QUERY = r'(?:\?key=[0-9a-f]{64})?'
+_KEY_QUERY = r'(?:\?key=(?:[0-9a-f]{16}\.)?[0-9a-f]{64})?'
 
 
 @functools.cache
@@ -33,7 +33,7 @@ def _server_link_re(slug: str) -> re.Pattern:
         rf'|episodes/{own}/{_ID}\.vtt{_KEY_QUERY}'
         rf'|episodes/{own}/{_ID}/chapters\.json{_KEY_QUERY}'
         rf'|episodes/{own}/{_ID}/artwork{_KEY_QUERY}'
-        rf'|{re.escape(slug)}/cover-minuspod(?:-[0-9a-f]{{8}})?(?:-[0-9a-f]{{64}})?\.jpg')
+        rf'|{re.escape(slug)}/cover-minuspod(?:-[0-9a-f]{{8}})?(?:-[0-9a-f]{{64}})?\.jpg{_KEY_QUERY}')
 
 
 def _is_server_link(url: str, prefix: str, slug: str) -> bool:
@@ -61,7 +61,7 @@ def _carries_other_key(url: str, key: str | None) -> bool:
     return any(value != key for value in found)
 
 
-def _keys_match(rss: str, base: str, key: str | None) -> bool:
+def keys_match(rss: str, base: str, key: str | None) -> bool:
     """True when no link under this base, in any slot, carries a key other than the requested key state."""
     prefix = base.rstrip('/') + '/'
     found = []
@@ -83,20 +83,45 @@ def _with_key(url: str, key: str | None) -> str:
     return path + ('?' + '&amp;'.join(others) if others else '')
 
 
-def rekey_cached_feed(cached_rss: str, key: str | None, slug: str) -> str | None:
-    """The cached feed with every link the renderer writes for this feed set to this key state, and its marker updated.
+def _move_links(rss: str, slug: str, old_prefix: str, new_prefix: str, key) -> str:
+    """Move every link the renderer writes for this feed from one base to another, setting its key state when key is not False.
 
-    None unless the cached feed has a prologue marker. Publisher text, CDATA, comments and any link that is not
-    exactly a shape the renderer writes are never touched.
+    The keyed shapes are moved in their attribute and image slots; the feed's own unkeyed address only as a <link>.
+    """
+    def change(url):
+        if not _is_server_link(url, old_prefix, slug):
+            return url
+        moved = new_prefix + url[len(old_prefix):]
+        return moved if key is False else _with_key(moved, key)
+
+    changed = map_feed_links(rss, change, IMAGE_URL_LINK)
+    if new_prefix != old_prefix:
+        own = old_prefix + slug
+        changed = map_feed_links(
+            changed, lambda url: new_prefix + slug if url == own else url, LINK_ELEMENT, attribute_link=None)
+    return changed
+
+
+def rekey_cached_feed(cached_rss: str, key: str | None, slug: str, new_base: str | None = None) -> str | None:
+    """The cached feed moved to new_base (when given) and set to this key state in one pass, with its marker updated.
+
+    Every link the renderer writes for this feed is changed; publisher text, CDATA, comments and any link that is
+    not exactly one of those shapes never are. None unless the cached feed has a prologue marker, or when a link
+    under the old or the new base still holds another key, so a feed is never marked with a state it does not have.
     """
     base = extract_cached_base_url(cached_rss)
     if base is None:
         return None
-    prefix = base.rstrip('/') + '/'
-    changed = map_feed_links(
-        cached_rss, lambda url: _with_key(url, key) if _is_server_link(url, prefix, slug) else url, IMAGE_URL_LINK)
-    # A link the shapes did not recognize still holds another key: never mark the feed with a state it does not have.
-    return with_render_marker(changed, base, key) if _keys_match(changed, base, key) else None
+    target = (new_base or base).rstrip('/')
+    changed = _move_links(cached_rss, slug, base.rstrip('/') + '/', target + '/', key)
+    if not (keys_match(changed, base, key) and keys_match(changed, target, key)):
+        return None
+    return with_render_marker(changed, target, key)
+
+
+def repoint_feed_links(rss: str, slug: str, old_base: str, new_base: str) -> str:
+    """The feed with its own links moved to the address a request arrived on; keys and every other link stay."""
+    return _move_links(rss, slug, old_base.rstrip('/') + '/', new_base.rstrip('/') + '/', False)
 
 
 def stamp_legacy_feed(slug: str, cached_rss: str, base: str) -> str | None:
@@ -117,7 +142,7 @@ def stamp_legacy_feed(slug: str, cached_rss: str, base: str) -> str | None:
     if not keys and any('/episodes/' in url or '/cover-minuspod' in url for url in found):
         return None
     key = keys.pop() if keys else None
-    return with_render_marker(cached_rss, base, key) if _keys_match(cached_rss, base, key) else None
+    return with_render_marker(cached_rss, base, key) if keys_match(cached_rss, base, key) else None
 
 
 def stamp_cached_feeds(db, storage, should_stop=lambda: False, budget_seconds: float = 120.0) -> tuple[int, bool]:
