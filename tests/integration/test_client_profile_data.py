@@ -1,6 +1,8 @@
 """The export and erase routes of a profile's data."""
+import codecs
 import json
 import shutil
+import threading
 import time
 from pathlib import Path
 
@@ -17,6 +19,7 @@ bootstrap('client_profile_data_', secret_key='client-profile-data-secret', passp
 import database  # noqa: E402
 import listening_rollup  # noqa: E402
 from api import limiter  # noqa: E402
+from client_api import profile_data  # noqa: E402
 from client_api.playback import show_key  # noqa: E402
 from database.listening import LISTENING_TABLES  # noqa: E402
 from listening_rollup import archive_dir, export_session  # noqa: E402
@@ -496,3 +499,88 @@ def test_a_sync_after_an_erase_returns_no_sessions(client, db, device, seeded):
     for cursor in (0, before['sessions']['cursor']):
         after = sync(client, headers, since=before['cursor'], sessions={'cursor': cursor})
         assert after['sessions']['sessions'] == []
+
+
+STREAM_START = 1_797_000_000_000
+
+
+def add_many_sessions(db, profile_id, count):
+    """Sessions in groups of three that share a start time, so the keyset has ties to break."""
+    key = show_key_of(db, PUBLIC[0])
+    rows = [session_of(db, profile_id, n, PUBLIC[0], key, STREAM_START + (n // 3) * 1000, wall=60)
+            for n in range(100, 100 + count)]
+    with db.transaction(immediate=True) as conn:
+        db.listening_add_sessions(conn, rows, profile_id=profile_id, device_id='phone')
+
+
+def test_a_stream_holds_one_page_of_sessions_and_equals_the_in_memory_export(db, device, monkeypatch):
+    seed_shows(db)
+    seed_sessions(db, db.first_profile_id())
+    add_many_sessions(db, db.first_profile_id(), 2500)
+    profile = db.get_profile(db.first_profile_id())
+    fetched, seen, pages = [], [0], []
+    real = db.listening_export_sessions_page
+
+    def counted(conn, **kwargs):
+        assert seen[0] == sum(fetched), 'a page was read before the previous one was written'
+        rows = real(conn, **kwargs)
+        fetched.append(len(rows))
+        pages.append(len(rows))
+        return rows
+
+    monkeypatch.setattr(db, 'listening_export_sessions_page', counted)
+    chunks = []
+    for chunk in profile_data.stream_export(db, profile, NOW, page_size=100):
+        chunks.append(chunk)
+        seen[0] += chunk.count(b'"startedAt"')
+    monkeypatch.undo()
+    assert max(pages) == 100 and len(pages) == 26
+    streamed = b''.join(chunks)
+    text = codecs.getincrementaldecoder('utf-8')()
+    small = ''.join(text.decode(streamed[i:i + 7]) for i in range(0, len(streamed), 7))
+    body = json.loads(small)
+    assert body == profile_data.build_export(db, profile, NOW)
+    assert len(body['sessions']) == 2502 and list(Draft202012Validator(SCHEMA).iter_errors(body)) == []
+    expected = [r['session_id'] for r in db.get_connection().execute(
+        'SELECT session_id FROM listening_sessions WHERE profile_id = ? ORDER BY started_at, session_id',
+        (profile['id'],))]
+    assert [x['sourceId'] for x in body['sessions']] == expected
+    assert REMOVED_KEY in {s['sourceId'] for s in body['shows']}
+
+
+def test_the_export_route_streams_a_valid_document(client, db, device, seeded):
+    response = client.get(EXPORT, headers=device())
+    assert response.is_streamed and response.mimetype == 'application/json'
+    assert json.loads(response.get_data())['profile'] == {'username': 'owner'}
+
+
+def test_closing_the_stream_midway_releases_the_snapshot(db, device):
+    seed_shows(db)
+    add_many_sessions(db, db.first_profile_id(), 50)
+    profile = db.get_profile(db.first_profile_id())
+    stream = profile_data.stream_export(db, profile, NOW, page_size=10)
+    next(stream)
+    next(stream)
+    conn = db.get_connection()
+    assert conn.in_transaction
+    stream.close()
+    assert not conn.in_transaction
+
+
+def test_a_sync_during_the_export_does_not_change_the_file(db, device):
+    seed_shows(db)
+    owner = db.first_profile_id()
+    add_many_sessions(db, owner, 30)
+    stream = profile_data.stream_export(db, db.get_profile(owner), NOW, page_size=10)
+    chunks = [next(stream)]
+
+    def write():
+        add_many_sessions(db, owner, 40)
+
+    writer = threading.Thread(target=write)
+    writer.start()
+    writer.join(timeout=30)
+    assert not writer.is_alive()
+    chunks.extend(stream)
+    assert len(json.loads(b''.join(chunks))['sessions']) == 30
+    assert db.listening_session_count(db.get_connection(), profile_id=owner) == 40

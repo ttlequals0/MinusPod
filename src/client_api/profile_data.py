@@ -1,9 +1,10 @@
 """Client routes for a profile's export in the MinusPod import format and for the erase of its data."""
+import json
 import logging
 
-from flask import g, request
+from flask import Response, g, request
 
-from api import get_database, json_response
+from api import get_database
 from client_api import client
 from client_api.auth import client_error
 from client_api.limits import library_limit
@@ -20,6 +21,7 @@ logger = logging.getLogger('podcast.client')
 
 FORMAT = 'minuspod-import'
 FORMAT_VERSION = 1
+EXPORT_PAGE = 1000  # sessions read and written at a time
 
 
 def _source_id(podcast: dict) -> str:
@@ -104,8 +106,8 @@ def _rollup_rows(db, profile_id: int) -> tuple[list[dict], dict[str, str]]:
     return out, titles
 
 
-def build_export(db, profile: dict, exported_at: int) -> dict:
-    """Everything stored for the profile in the import format, held in memory; reports are not stored."""
+def _export_head(db, profile: dict, exported_at: int) -> dict:
+    """The export without its sessions; reports are not stored."""
     profile_id = profile['id']
     data = db.listening_export(statistics=False, profile_id=profile_id)
     follows = db.list_profile_follows(profile_id)
@@ -135,16 +137,11 @@ def build_export(db, profile: dict, exported_at: int) -> dict:
         episode = _episode(None, stored.get((podcast['id'], ref['episodeId'])), _source_id(podcast),
                            ref['episodeId'], public[ref['slug']])
         episodes.setdefault(episode['sourceId'], episode)
-    sessions, session_titles = [], {}
-    for row in db.listening_export_sessions(db.get_connection(), profile_id=profile_id):
-        sessions.append(export_session(row))
-        if row['show_title']:
-            session_titles[row['show_key']] = row['show_title']
+    session_titles = db.listening_session_show_titles(db.get_connection(), profile_id=profile_id)
     rollups, titles = _rollup_rows(db, profile_id)
     listed = {s['sourceId'] for s in shows}
     # A show that has history but no feed any more still needs its entry.
-    for key in dict.fromkeys([*(r['showSourceId'] for r in rollups if r['showSourceId']),
-                              *(s['showSourceId'] for s in sessions)]):
+    for key in dict.fromkeys([*(r['showSourceId'] for r in rollups if r['showSourceId']), *session_titles]):
         if key not in listed:
             shows.append({'sourceId': key, 'title': session_titles.get(key) or titles.get(key) or key,
                           'subscribed': False})
@@ -152,17 +149,59 @@ def build_export(db, profile: dict, exported_at: int) -> dict:
     out = {'format': FORMAT, 'version': FORMAT_VERSION,
            'source': {'app': 'minuspod', 'appVersion': APP_VERSION, 'exportedAt': exported_at},
            'profile': {'username': profile['username']},
-           'shows': shows, 'episodes': list(episodes.values()), 'sessions': sessions, 'rollups': rollups,
+           'shows': shows, 'episodes': list(episodes.values()), 'rollups': rollups,
            'upNext': [{'episodeSourceId': f'{_source_id(by_slug[r["slug"]])}/{r["episodeId"]}'} for r in up_next],
            'items': [{'kind': i['kind'], 'id': i['id'], 'value': i['value'], 'changedAt': i['changedAt']}
                      for i in data['items'] if i['value'] is not None]}
     return out
 
 
+def _session_pages(db, conn, profile_id: int, page_size: int):
+    """Pages of export sessions in start order, read by keyset so only one page is held."""
+    after = None
+    while True:
+        rows = db.listening_export_sessions_page(conn, profile_id=profile_id, after=after, limit=page_size)
+        if not rows:
+            return
+        yield [export_session(r) for r in rows]
+        after = (rows[-1]['started_at'], rows[-1]['session_id'])
+        if len(rows) < page_size:
+            return
+
+
+def build_export(db, profile: dict, exported_at: int, page_size: int = EXPORT_PAGE) -> dict:
+    """Everything stored for the profile in the import format, held in memory."""
+    head = _export_head(db, profile, exported_at)
+    head['sessions'] = [s for page in _session_pages(db, db.get_connection(), profile['id'], page_size) for s in page]
+    return head
+
+
+def _dump(value) -> str:
+    return json.dumps(value, separators=(',', ':'))
+
+
+def stream_export(db, profile: dict, exported_at: int, page_size: int = EXPORT_PAGE):
+    """The export as JSON bytes in pieces, read inside one snapshot; closing the generator ends the snapshot."""
+    conn = db.get_connection()
+    if conn.in_transaction:
+        conn.rollback()
+    conn.execute('BEGIN')
+    try:
+        head = _dump(_export_head(db, profile, exported_at))
+        yield (head[:-1] + ',"sessions":[').encode()
+        first = True
+        for page in _session_pages(db, conn, profile['id'], page_size):
+            yield (('' if first else ',') + ','.join(_dump(s) for s in page)).encode()
+            first = False
+        yield b']}'
+    finally:
+        conn.rollback()
+
+
 @client.route('/me/export', methods=['GET'])
 @library_limit
 def export_my_data():
-    return json_response(build_export(get_database(), g.client_profile, now_ms()))
+    return Response(stream_export(get_database(), g.client_profile, now_ms()), mimetype='application/json')
 
 
 @client.route('/me/data', methods=['DELETE'])

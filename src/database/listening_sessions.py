@@ -82,10 +82,24 @@ class ListeningSessionMixin:
             logger.warning('Session archive files of profile %s were left behind after %s', profile_id, action)
 
     @staticmethod
-    def listening_export_sessions(conn, *, profile_id: int):
-        """The profile's stored sessions, oldest first, as a cursor that reads one row at a time."""
-        return conn.execute("SELECT * FROM listening_sessions WHERE profile_id = ? ORDER BY started_at, session_id",
-                            (profile_id,))
+    def listening_export_sessions_page(conn, *, profile_id: int, after: tuple[int, str] | None, limit: int):
+        """The next `limit` stored sessions in (started_at, session_id) order, past `after`."""
+        if after is None:
+            return conn.execute("SELECT * FROM listening_sessions WHERE profile_id = ? "
+                                "ORDER BY started_at, session_id LIMIT ?", (profile_id, limit)).fetchall()
+        return conn.execute("SELECT * FROM listening_sessions WHERE profile_id = ? AND (started_at, session_id) > (?, ?) "
+                            "ORDER BY started_at, session_id LIMIT ?", (profile_id, *after, limit)).fetchall()
+
+    @staticmethod
+    def listening_session_show_titles(conn, *, profile_id: int) -> dict[str, str | None]:
+        """Each show key of the profile's sessions with its newest non-empty title, read without the sessions."""
+        rows = conn.execute(
+            "SELECT s.show_key, (SELECT t.show_title FROM listening_sessions t WHERE t.profile_id = s.profile_id "
+            "AND t.show_key = s.show_key AND t.show_title IS NOT NULL AND t.show_title != '' "
+            "ORDER BY t.started_at DESC, t.session_id DESC LIMIT 1) AS title "
+            "FROM (SELECT DISTINCT profile_id, show_key FROM listening_sessions WHERE profile_id = ?) s "
+            "ORDER BY s.show_key", (profile_id,))
+        return {r['show_key']: r['title'] for r in rows}
 
     @staticmethod
     def listening_export_rollups(conn, *, profile_id: int) -> list[sqlite3.Row]:
