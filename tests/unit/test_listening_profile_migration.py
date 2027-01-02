@@ -143,7 +143,9 @@ def _rows(conn, table, *, skip_profile=False):
 
 
 def _carried(before, table):
-    """The old rows of a table as the new shape keeps them: the fixed id column is gone."""
+    """The old rows of a table as the new shape keeps them: the fixed id column is gone, new columns are NULL."""
+    if table == 'listening_progress':
+        return [(*row, None, None, None) for row in before[table]]
     return [row[1:] for row in before[table]] if table == 'listening_up_next_state' else before[table]
 
 

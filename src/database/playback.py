@@ -104,7 +104,8 @@ class PlaybackMixin:
         for chunk in chunked(list(keys), _PAIR_CHUNK):
             flat = [value for key in chunk for value in key]
             rows = self.get_connection().execute(
-                "SELECT podcast_id, episode_id, position_seconds, played, processed_version, changed_at "  # noqa: S608
+                "SELECT podcast_id, episode_id, position_seconds, played, processed_version, changed_at, "  # noqa: S608
+                "original_position_seconds, audio, chapter_original_start "
                 "FROM listening_progress WHERE profile_id = ? AND deleted = 0 "
                 f"AND (podcast_id, episode_id) IN (VALUES {_pairs(len(chunk))})", [profile_id, *flat])
             progress.update({(r['podcast_id'], r['episode_id']): dict(r) for r in rows})

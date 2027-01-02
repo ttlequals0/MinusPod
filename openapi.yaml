@@ -18783,6 +18783,9 @@ components:
         changedAt: { type: integer, minimum: 0, description: Server-corrected time of the change in milliseconds. }
         deviceId: { type: string }
         deleted: { type: boolean, description: True for a tombstone. }
+        converted: { type: boolean, description: 'Sync responses only. True when positionSeconds is valid on the current cut. False when it was saved on an earlier cut with no originalPositionSeconds, and is returned as stored.' }
+        approximate: { type: boolean, description: 'Sync responses only. True for a position saved on the publisher''s audio.' }
+        originalPositionSeconds: { type: number, minimum: 0, description: 'Sync responses only. The same point on the original audio, when the server knows it.' }
         title: { type: [string, 'null'], description: 'Episode title; null when the episode is gone. Present on sync responses only.' }
         podcastTitle: { type: [string, 'null'], description: 'Feed title. Present on sync responses only.' }
     ListeningUpNextItem:

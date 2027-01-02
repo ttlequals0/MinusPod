@@ -9,6 +9,7 @@ from client_api.shapes import ms
 from config import PROCESSING_MODE_PASSTHROUGH, resolve_processing_mode
 from database.podcasts import has_upstream_audio, is_youtube_feed
 from episode_gate import failed_retry_refusal
+from listening_position import convert_progress
 from feed_build_support import feed_auth_enabled
 from rate_limit_hold import (
     HOLD_REASON_ACCOUNT_CHANGED, HOLD_REASON_MANUAL, HOLD_REASON_PAUSED, HOLD_REASON_PROVIDER, HOLD_REASON_SCHEDULE,
@@ -255,21 +256,23 @@ def client_episodes(db, episodes: list[dict], *, profile_id: int, device: dict |
     podcasts = podcasts or db.get_podcast_rows_by_ids(sorted({e['podcast_id'] for e in episodes}))
     playbacks = compute_playback(db, episodes, profile_id=profile_id, device=device, podcasts=podcasts)
     progress = db.get_profile_progress_for(profile_id, [(e['podcast_id'], e['episode_id']) for e in episodes])
-    return [_client_episode(e, podcasts[e['podcast_id']], playback, progress.get((e['podcast_id'], e['episode_id'])))
+    contexts = db.listening_cut_context(db.get_connection(), list(progress))
+    return [_client_episode(e, podcasts[e['podcast_id']], playback, _progress_json(
+                progress.get((e['podcast_id'], e['episode_id'])), e, contexts.get((e['podcast_id'], e['episode_id']))))
             for e, playback in zip(episodes, playbacks, strict=True)]
 
 
-def _progress_json(row: dict | None, episode: dict) -> dict | None:
+def _progress_json(row: dict | None, episode: dict, context: tuple | None) -> dict | None:
+    """This profile's position on the current cut; converted and approximate say how far to trust it."""
     if row is None:
         return None
-    out = {'positionSeconds': row['position_seconds'], 'played': bool(row['played']), 'changedAt': row['changed_at']}
-    saved, current = row['processed_version'], media_version(episode)
-    if saved is not None and current is not None and saved != current:
-        out['converted'] = False
-    return out
+    done = convert_progress(row, media_version(episode), context)
+    return {'positionSeconds': done['positionSeconds'], 'played': bool(row['played']),
+            'approximate': done['approximate'], 'converted': done['converted'], 'changedAt': row['changed_at']}
 
 
 def _client_episode(episode: dict, podcast: dict, playback: dict, progress: dict | None) -> dict:
+    """progress is the converted progress object, or None."""
     artwork = episode.get('artwork_url') or ''
     return {
         'showKey': show_key(podcast),
@@ -281,5 +284,5 @@ def _client_episode(episode: dict, podcast: dict, playback: dict, progress: dict
         'artworkUrl': artwork if artwork.startswith(('https://', 'http://')) else None,
         'description': episode.get('description'),
         'playback': playback,
-        'progress': _progress_json(progress, episode),
+        'progress': progress,
     }

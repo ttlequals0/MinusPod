@@ -17,7 +17,7 @@ from database.stats import _PROCESSED_EPISODE_EXISTS_SQL
 from utils.constants import EpisodeStatus
 from utils.sql import chunked
 from utils.text import is_timezone_drift, normalize_title_for_match
-from utils.time import ISO_FORMAT, now_ms, parse_iso_utc, utc_now, utc_now_iso
+from utils.time import ISO_FORMAT, now_ms, parse_applied_cuts, parse_iso_utc, utc_now, utc_now_iso
 from utils.youtube_fields import MIDNIGHT_ONLY, PLACEHOLDER_TITLES
 
 logger = logging.getLogger(__name__)
@@ -38,14 +38,6 @@ _UPSERT_CONTENT_HEALS = ("excluded.content_encoded IS NULL AND "
 _ERROR_KEYS = frozenset({'error_message', 'chapters_regen_error', 'detection_degraded'})
 _DETAIL_ERROR_JSON = frozenset({'dai_differential_json', 'upstream_transcript_json'})
 
-
-def parse_applied_cuts(raw) -> list[dict] | None:
-    """Decode applied_cuts_json; None for NULL, invalid JSON or a non-list."""
-    try:
-        parsed = json.loads(raw) if raw else None
-    except (TypeError, ValueError):
-        return None
-    return parsed if isinstance(parsed, list) else None
 
 # True when any transcript form is stored; {a} is the episode_details alias.
 HAS_TRANSCRIPT_SQL = (
@@ -908,6 +900,8 @@ class EpisodeMixin:
                   else assets[key] for key in keys]
         present = [key in assets for key in keys]
         conn = self.get_connection()
+        if 'applied_cuts' in assets:
+            self.listening_backfill_original_positions(conn, [identifier])
         conn.execute(
             """INSERT INTO episode_details
                (episode_id, final_segments_json, chapters_json, applied_cuts_json,
@@ -966,6 +960,7 @@ class EpisodeMixin:
             return
 
         cuts_json = json.dumps([_serialize_applied_cut(c) for c in cuts])
+        self.listening_backfill_original_positions(conn, [db_episode_id])
         conn.execute(
             """INSERT INTO episode_details (episode_id, applied_cuts_json)
                VALUES (?, ?)
@@ -993,6 +988,7 @@ class EpisodeMixin:
             return
 
         cuts_json = json.dumps([_serialize_applied_cut(c) for c in cuts])
+        self.listening_backfill_original_positions(conn, [db_episode_id])
         conn.execute(
             """INSERT INTO episode_details (episode_id, chapters_json, applied_cuts_json)
                VALUES (?, ?, ?)
@@ -1205,6 +1201,7 @@ class EpisodeMixin:
         if not db_episode_id:
             return
 
+        self.listening_backfill_original_positions(conn, [db_episode_id])
         conn.execute(
             "DELETE FROM episode_details WHERE episode_id = ?",
             (db_episode_id,)
@@ -1232,6 +1229,7 @@ class EpisodeMixin:
         if not db_episode_id:
             return
 
+        self.listening_backfill_original_positions(conn, [db_episode_id])
         conn.execute(
             f"""UPDATE episode_details
                {AD_DATA_NULL_SET_SQL}
@@ -1691,6 +1689,7 @@ class EpisodeMixin:
         db_ids = [ep['id'] for ep in episodes]
         conn = self.get_connection()
         placeholders = ','.join('?' for _ in db_ids)
+        self.listening_backfill_original_positions(conn, db_ids)
         conn.execute(
             f"DELETE FROM episode_details WHERE episode_id IN ({placeholders})",  # noqa: S608
             db_ids
@@ -1714,6 +1713,7 @@ class EpisodeMixin:
         db_ids = [ep['id'] for ep in episodes]
         conn = self.get_connection()
         placeholders = ','.join('?' for _ in db_ids)
+        self.listening_backfill_original_positions(conn, db_ids)
         conn.execute(
             f"""UPDATE episode_details
                 {AD_DATA_NULL_SET_SQL}

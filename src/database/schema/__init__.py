@@ -3099,6 +3099,10 @@ class SchemaMixin(DeferredUpgradeMixin):
         self._run_first_profile(conn)
 
         self._run_listening_per_profile(conn)
+        progress_cols = self._get_table_columns(conn, 'listening_progress')
+        for name in ('original_position_seconds', 'chapter_original_start'):
+            self._add_column_if_missing(conn, 'listening_progress', name, 'REAL', progress_cols)
+        self._add_column_if_missing(conn, 'listening_progress', 'audio', 'TEXT', progress_cols)
 
         self._run_ad_patterns_platform_scope(conn)
 

@@ -106,6 +106,7 @@ def _persist_episode_state(slug, episode_id, pass1_cut_count, verification_count
         **mode_kwargs,
         **approval)
     streaming_jit.retire_stream(db, slug, episode_id, published=True)
+    db.listening_version_changed(slug, episode_id, processed_version or 0)
 
     # A completed run cuts from the markers it loaded, so only decisions
     # waiting when it started are now in the audio; a stamp from mid-run

@@ -1,5 +1,6 @@
 """Shared timestamp parsing, formatting, and cut-adjustment helpers."""
 
+import json
 from datetime import datetime, timedelta, timezone, tzinfo
 from functools import lru_cache
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
@@ -170,6 +171,15 @@ def format_vtt_timestamp(seconds: float) -> str:
     return f"{hours:02d}:{minutes:02d}:{secs:06.3f}"
 
 
+def parse_applied_cuts(raw) -> list[dict] | None:
+    """Decode applied_cuts_json; None for NULL, invalid JSON or a non-list."""
+    try:
+        parsed = json.loads(raw) if raw else None
+    except (TypeError, ValueError):
+        return None
+    return parsed if isinstance(parsed, list) else None
+
+
 def merge_cut_spans(cuts: list[dict], default_replacement: float = 0.0) -> list[list[float]]:
     """Merge overlapping/touching cut spans into [start, end, n_spans,
     total_replacement] groups.
@@ -244,6 +254,28 @@ def shift_for_merged_cuts(original_time: float, merged: list[list[float]]) -> fl
             break
 
     return max(0.0, original_time - adjustment)
+
+
+def unadjust_timestamp(processed_time, cuts, replacement_duration=0.0):
+    """Inverse of utils.time.adjust_timestamp: map a processed-timeline time to the original.
+
+    Values are seconds; cuts are in original-episode coordinates. A timestamp
+    inside a replacement beep has no original content and maps to the cut's
+    start. A span's own 'replacement_duration' (utils.time.merge_cut_spans) wins
+    over the `replacement_duration` argument, the fallback for legacy persisted
+    cuts without it."""
+    removed = 0.0
+    replaced = 0.0
+    for start, end, _n_spans, total_replacement in merge_cut_spans(
+            cuts, default_replacement=replacement_duration):
+        beep_block_start = start - removed + replaced
+        if processed_time < beep_block_start:
+            break
+        if processed_time < beep_block_start + total_replacement:
+            return start
+        removed += end - start
+        replaced += total_replacement
+    return processed_time + removed - replaced
 
 
 def parse_iso_datetime(value: str) -> datetime:

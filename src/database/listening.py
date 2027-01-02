@@ -1,7 +1,13 @@
 """Listening progress and the Up next list that playback clients sync through the API."""
 import json
+import logging
 import uuid
 from itertools import chain
+
+from listening_position import convert_progress, to_original
+from utils.time import parse_applied_cuts
+
+logger = logging.getLogger('podcast.database')
 
 SEQ_KEY = 'listening_seq'
 SERVER_DEVICE = 'server'
@@ -13,14 +19,16 @@ STAT_COLUMNS = (('listened', 'listened'), ('savedBySpeed', 'saved_by_speed'),
                 ('savedByAdCuts', 'saved_by_ad_cuts'))
 
 _ENTRY_SQL = (
-    "SELECT p.slug, lp.episode_id, lp.position_seconds, lp.duration_seconds, lp.played, "
+    "SELECT p.slug, lp.podcast_id, lp.episode_id, lp.position_seconds, lp.duration_seconds, lp.played, "
     "lp.processed_version, lp.changed_at, lp.device_id, lp.deleted, lp.seq, "
+    "lp.original_position_seconds, lp.audio, lp.chapter_original_start, "
     "e.processed_version AS current_version, e.title, p.title AS podcast_title "
     "FROM listening_progress lp JOIN podcasts p ON p.id = lp.podcast_id "
     "LEFT JOIN episodes e ON e.podcast_id = lp.podcast_id AND e.episode_id = lp.episode_id ")
 
 
-def _entry(row, titles: bool = False) -> dict:
+def _entry(row, titles: bool = False, originals: bool = False) -> dict:
+    """A sync entry; originals=True adds the original-timeline fields as saved (for export)."""
     current = row['current_version']
     stored = row['processed_version']
     entry = {
@@ -38,6 +46,26 @@ def _entry(row, titles: bool = False) -> dict:
     }
     if titles:
         entry.update(title=row['title'], podcastTitle=row['podcast_title'])
+    if originals:
+        for key, column in (('originalPositionSeconds', 'original_position_seconds'), ('audio', 'audio'),
+                            ('chapterOriginalStartSeconds', 'chapter_original_start')):
+            if row[column] is not None:
+                entry[key] = row[column]
+    return entry
+
+
+def _converted_entry(row, context) -> dict:
+    """A sync entry with the position converted to the current cut, and converted, approximate, originalPositionSeconds."""
+    entry = _entry(row, titles=True)
+    if row['deleted']:
+        return entry
+    done = convert_progress(dict(row), row['current_version'], context)
+    entry.update(positionSeconds=done['positionSeconds'], processedVersion=done['processedVersion'],
+                 converted=done['converted'], approximate=done['approximate'])
+    entry['stale'] = (entry['processedVersion'] is not None and entry['currentProcessedVersion'] is not None
+                      and entry['processedVersion'] != entry['currentProcessedVersion'])
+    if row['original_position_seconds'] is not None:
+        entry['originalPositionSeconds'] = row['original_position_seconds']
     return entry
 
 
@@ -320,15 +348,16 @@ class ListeningMixin:
         for chunk in _chunks(keys):
             found = conn.execute(
                 "SELECT lp.podcast_id, lp.episode_id, lp.changed_at, lp.device_id, "  # noqa: S608
-                "lp.position_seconds, lp.duration_seconds, lp.played, lp.processed_version, lp.deleted "
+                "lp.position_seconds, lp.duration_seconds, lp.played, lp.processed_version, lp.deleted, "
+                "lp.original_position_seconds, lp.audio, lp.chapter_original_start "
                 f"FROM (VALUES {_pairs_sql(len(chunk))}) AS k JOIN listening_progress lp "
                 "ON lp.podcast_id = k.column1 AND lp.episode_id = k.column2 AND lp.profile_id = ?",
                 [*chain.from_iterable(chunk), profile_id])
             stored.update({
                 (r['podcast_id'], r['episode_id']): (
                     (r['changed_at'], r['device_id']),
-                    (r['position_seconds'], r['duration_seconds'], r['played'],
-                     r['processed_version'], r['deleted']),
+                    (r['position_seconds'], r['duration_seconds'], r['played'], r['processed_version'],
+                     r['deleted'], r['original_position_seconds'], r['audio'], r['chapter_original_start']),
                 ) for r in found})
         winners = []
         for row in rows:
@@ -347,26 +376,91 @@ class ListeningMixin:
         base = self._listening_next_seq(conn, len(winners))
         conn.executemany(
             "INSERT INTO listening_progress (profile_id, podcast_id, episode_id, position_seconds, duration_seconds, "
-            "played, processed_version, changed_at, device_id, seq, deleted) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(profile_id, podcast_id, episode_id) DO UPDATE SET position_seconds = excluded.position_seconds, "
+            "played, processed_version, changed_at, device_id, seq, deleted, original_position_seconds, audio, "
+            "chapter_original_start) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(profile_id, podcast_id, episode_id) DO UPDATE SET position_seconds = excluded.position_seconds, "
             "duration_seconds = excluded.duration_seconds, played = excluded.played, "
             "processed_version = excluded.processed_version, changed_at = excluded.changed_at, "
-            "device_id = excluded.device_id, seq = excluded.seq, deleted = excluded.deleted",
+            "device_id = excluded.device_id, seq = excluded.seq, deleted = excluded.deleted, "
+            "original_position_seconds = excluded.original_position_seconds, audio = excluded.audio, "
+            "chapter_original_start = excluded.chapter_original_start",
             [self._listening_row_values(row, base + number, profile_id) for number, row in enumerate(winners, 1)])
         return len(winners)
 
     @staticmethod
     def _listening_row_state(row: dict) -> tuple:
         if row['deleted']:
-            return (0.0, None, 0, None, 1)
+            return (0.0, None, 0, None, 1, None, None, None)
+        original, chapter = row.get('original_position'), row.get('chapter_original_start')
         return (float(row['position']), None if row['duration'] is None else float(row['duration']),
-                int(row['played']), row['processed_version'], 0)
+                int(row['played']), row['processed_version'], 0,
+                None if original is None else float(original), row.get('audio'),
+                None if chapter is None else float(chapter))
 
     @classmethod
     def _listening_row_values(cls, row: dict, seq: int, profile_id: int) -> tuple:
-        pos, dur, played, version, deleted = cls._listening_row_state(row)
+        pos, dur, played, version, deleted, original, audio, chapter = cls._listening_row_state(row)
         return (profile_id, row['podcast_id'], row['episode_id'], pos, dur, played, version,
-                row['changed_at'], row['device_id'], seq, deleted)
+                row['changed_at'], row['device_id'], seq, deleted, original, audio, chapter)
+
+    @staticmethod
+    def listening_cut_context(conn, pairs: list[tuple[int, str]]) -> dict[tuple[int, str], tuple]:
+        """Map (podcast_id, episode_id) to (applied_cuts_json, chapters_json) of the current cut."""
+        found = {}
+        for chunk in _chunks(list(dict.fromkeys(pairs))):
+            rows = conn.execute(
+                "SELECT e.podcast_id, e.episode_id, ed.applied_cuts_json, ed.chapters_json "  # noqa: S608
+                "FROM episodes e JOIN episode_details ed ON ed.episode_id = e.id "
+                f"WHERE (e.podcast_id, e.episode_id) IN (VALUES {_pairs_sql(len(chunk))})",
+                list(chain.from_iterable(chunk))).fetchall()
+            found.update({(r['podcast_id'], r['episode_id']): (r['applied_cuts_json'], r['chapters_json']) for r in rows})
+        return found
+
+    def listening_backfill_original_positions(self, conn, episode_ids: list[int]) -> None:
+        """Store the original-audio position of every progress row saved on an episode's current cut, before its cut map goes.
+
+        Never raises: a failure is logged and the run goes on. Rows are not re-sequenced here, see
+        listening_version_changed.
+        """
+        try:
+            for chunk in _chunks(list(episode_ids)):
+                for episode in conn.execute(
+                        "SELECT e.podcast_id, e.episode_id, e.processed_version, ed.applied_cuts_json "  # noqa: S608
+                        "FROM episodes e JOIN episode_details ed ON ed.episode_id = e.id "
+                        f"WHERE e.id IN ({', '.join('?' * len(chunk))}) AND ed.applied_cuts_json IS NOT NULL "
+                        "AND e.processed_version IS NOT NULL", chunk).fetchall():
+                    cuts = parse_applied_cuts(episode['applied_cuts_json'])
+                    if cuts is None:
+                        continue
+                    rows = conn.execute(
+                        "SELECT profile_id, position_seconds FROM listening_progress WHERE podcast_id = ? "
+                        "AND episode_id = ? AND deleted = 0 AND original_position_seconds IS NULL "
+                        "AND audio IS NULL AND processed_version = ?",
+                        (episode['podcast_id'], episode['episode_id'], episode['processed_version'])).fetchall()
+                    conn.executemany(
+                        "UPDATE listening_progress SET original_position_seconds = ? "
+                        "WHERE profile_id = ? AND podcast_id = ? AND episode_id = ?",
+                        [(to_original(r['position_seconds'], cuts), r['profile_id'], episode['podcast_id'],
+                          episode['episode_id']) for r in rows])
+        except Exception as exc:
+            logger.warning("Could not store original positions before a cut map was discarded: %s", exc)
+
+    def listening_version_changed(self, slug: str, episode_id: str, version: int) -> None:
+        """Give every profile's progress row that a new cut makes stale a new seq, so each device reads it converted; never raises."""
+        try:
+            with self.transaction(immediate=True) as conn:
+                rows = conn.execute(
+                    "SELECT lp.profile_id, lp.podcast_id FROM listening_progress lp "
+                    "JOIN podcasts p ON p.id = lp.podcast_id WHERE p.slug = ? AND lp.episode_id = ? AND lp.deleted = 0 "
+                    "AND (lp.processed_version IS NOT ? OR lp.audio IS NOT NULL)", (slug, episode_id, version)).fetchall()
+                if not rows:
+                    return
+                base = self._listening_next_seq(conn, len(rows))
+                conn.executemany(
+                    "UPDATE listening_progress SET seq = ? WHERE profile_id = ? AND podcast_id = ? AND episode_id = ?",
+                    [(base + n, r['profile_id'], r['podcast_id'], episode_id) for n, r in enumerate(rows, 1)])
+        except Exception as exc:
+            logger.warning("Could not mark listening progress for a new cut of %s/%s: %s", slug, episode_id, exc)
 
     def listening_replace_up_next(self, conn, entries: list[tuple[int, str]], *, device_id: str,
                                   changed_at: int, profile_id: int) -> bool:
@@ -424,7 +518,10 @@ class ListeningMixin:
             (profile_id, since, device_id, own_floor, limit + 1)).fetchall()
         more = len(rows) > limit
         rows = rows[:limit]
-        return [_entry(row, titles=True) for row in rows], rows[-1]['seq'] if rows else None, more
+        contexts = ListeningMixin.listening_cut_context(conn, [
+            (r['podcast_id'], r['episode_id']) for r in rows if not r['deleted']])
+        return ([_converted_entry(row, contexts.get((row['podcast_id'], row['episode_id']))) for row in rows],
+                rows[-1]['seq'] if rows else None, more)
 
     @staticmethod
     def listening_up_next_items(conn, *, profile_id: int) -> list[dict]:
@@ -520,7 +617,7 @@ class ListeningMixin:
                                 (profile_id,)).fetchall()
             state = self.listening_up_next_state(conn, profile_id=profile_id)
             out = {
-                'progress': [{k: v for k, v in _entry(r).items() if k not in ('currentProcessedVersion', 'stale', 'deleted')}
+                'progress': [{k: v for k, v in _entry(r, originals=True).items() if k not in ('currentProcessedVersion', 'stale', 'deleted')}
                              for r in rows],
             }
             if state['seq'] > 0:

@@ -151,7 +151,7 @@ def test_progress_is_the_profiles_own(client, db, device):
     response = client.get(playback_url(EPISODES[0][0]), headers=device())
     assert_response_conforms('get', PLAYBACK_TEMPLATE, response)
     assert response.get_json()['progress'] == {
-        'positionSeconds': 321.5, 'played': False, 'changedAt': 1700000000000, 'converted': False}
+        'positionSeconds': 321.5, 'played': False, 'changedAt': 1700000000000, 'converted': False, 'approximate': False}
     second_id = db.create_profile('second-person', 'Second Person')['id']
     assert client.get(playback_url(EPISODES[0][0]), headers=device('tablet', second_id)).get_json()['progress'] is None
     rows = client.get(list_url(), headers=device('tablet', second_id)).get_json()['episodes']

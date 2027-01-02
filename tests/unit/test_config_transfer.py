@@ -1699,6 +1699,36 @@ def test_listening_progress_and_up_next_round_trip(temp_db, monkeypatch):
     assert temp_db.get_listening_up_next(profile_id=1)['items'][0]['episodeId'] == 'a1b2c3d4e5f6'
 
 
+def test_listening_original_position_fields_round_trip_and_an_older_export_imports(temp_db, monkeypatch):
+    monkeypatch.setattr(config_transfer, 'now_ms', lambda: 1_800_000_000_100)
+    ref = _listening_db(temp_db)
+    request = {'deviceId': 'phone', 'clientTime': 1_800_000_000_000, 'progress': [
+        {**ref, 'positionSeconds': 9.0, 'played': False, 'changedAt': 1_800_000_000_050, 'audio': 'publisher',
+         'originalPositionSeconds': 12.5, 'chapterOriginalStartSeconds': 4.0}]}
+    listening_sync.sync(temp_db, listening_sync.validate_request(request), 1_800_000_000_000, profile_id=1)
+    document = config_transfer.export_config(temp_db, '3.0.0')
+    exported = document['listening']['profiles']['owner']['progress'][0]
+    assert (exported['originalPositionSeconds'], exported['audio'], exported['chapterOriginalStartSeconds']) == (12.5, 'publisher', 4.0)
+    conn = temp_db.get_connection()
+    conn.execute('DELETE FROM listening_progress')
+    conn.commit()
+    monkeypatch.setattr(config_transfer, '_after_feed_commit', lambda *_args: [])
+    preview = config_transfer.build_preview(temp_db, document, 'everything')
+    config_transfer.apply_config(temp_db, document, 'everything', None, preview['previewToken'])
+    row = conn.execute('SELECT original_position_seconds, audio, chapter_original_start FROM listening_progress').fetchone()
+    assert tuple(row) == (12.5, 'publisher', 4.0)
+    older = config_transfer.export_config(temp_db, '2.107.0')
+    for entry in older['listening']['profiles']['owner']['progress']:
+        for key in ('originalPositionSeconds', 'audio', 'chapterOriginalStartSeconds'):
+            entry.pop(key, None)
+    conn.execute('DELETE FROM listening_progress')
+    conn.commit()
+    preview = config_transfer.build_preview(temp_db, older, 'everything')
+    config_transfer.apply_config(temp_db, older, 'everything', None, preview['previewToken'])
+    row = conn.execute('SELECT position_seconds, original_position_seconds, audio FROM listening_progress').fetchone()
+    assert tuple(row) == (9.0, None, None)
+
+
 def test_listening_import_clamps_future_stamps_so_clear_still_works(temp_db, monkeypatch):
     _listening_db(temp_db)
     document = _legacy_export(temp_db)

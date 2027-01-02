@@ -586,6 +586,9 @@ TABLE_DDL['listening_progress'] = """CREATE TABLE IF NOT EXISTS listening_progre
     device_id TEXT NOT NULL,
     seq INTEGER NOT NULL,
     deleted INTEGER NOT NULL DEFAULT 0,
+    original_position_seconds REAL,
+    audio TEXT,
+    chapter_original_start REAL,
     PRIMARY KEY (profile_id, podcast_id, episode_id)
 )"""
 

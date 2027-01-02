@@ -21,6 +21,7 @@ MAX_SQLITE_INT = (1 << 63) - 1
 RESYNC_BASE = 1 << 40  # added to a cursor that continues a resync, so the next page is not read as an old cursor
 STAT_COUNTERS = ('listened', 'savedBySpeed', 'savedByTrimming', 'skipped', 'savedByAdCuts')
 _DAY = re.compile(r'[0-9]{4}-[0-9]{2}-[0-9]{2}')
+PROGRESS_AUDIO = ('clean', 'publisher')
 _KIND = re.compile(r'[a-z0-9_-]{1,64}')
 
 
@@ -72,13 +73,23 @@ def _at(where: str, check, *args):
         raise ValueError(f'{where}: {exc}') from None
 
 
+def _optional_seconds(item: dict, name: str) -> float | None:
+    value = item.get(name)
+    if value is None:
+        return None
+    if not _is_number(value) or value < 0:
+        raise ValueError(f'{name} must be a number of at least 0')
+    return float(value)
+
+
 def validate_progress_item(item) -> dict:
     """Return the normalised entry with every field set; ValueError names the first bad one."""
     ref = _episode_ref(item)
     changed_at = _time(item.get('changedAt'), 'changedAt')
     if item.get('deleted') is True:
         return {**ref, 'changedAt': changed_at, 'deleted': True, 'positionSeconds': 0.0,
-                'durationSeconds': None, 'played': False, 'processedVersion': None}
+                'durationSeconds': None, 'played': False, 'processedVersion': None,
+                'originalPositionSeconds': None, 'audio': None, 'chapterOriginalStartSeconds': None}
     if 'deleted' in item and not isinstance(item['deleted'], bool):
         raise ValueError('deleted must be true or false')
     position = item.get('positionSeconds')
@@ -92,9 +103,15 @@ def validate_progress_item(item) -> dict:
     version = item.get('processedVersion')
     if version is not None and (not _is_int(version) or not 0 <= version <= MAX_SQLITE_INT):
         raise ValueError(f'processedVersion must be a whole number from 0 to {MAX_SQLITE_INT}')
+    audio = item.get('audio', 'clean')
+    if audio not in PROGRESS_AUDIO:
+        raise ValueError(f"audio must be one of {', '.join(PROGRESS_AUDIO)}")
     return {**ref, 'changedAt': changed_at, 'deleted': False, 'positionSeconds': float(position),
             'durationSeconds': None if duration is None else float(duration), 'played': item['played'],
-            'processedVersion': version}
+            'processedVersion': version,
+            'originalPositionSeconds': _optional_seconds(item, 'originalPositionSeconds'),
+            'audio': None if audio == 'clean' else audio,
+            'chapterOriginalStartSeconds': _optional_seconds(item, 'chapterOriginalStartSeconds')}
 
 
 UP_NEXT_ACTIONS = ('add', 'remove', 'move', 'clear')
@@ -286,7 +303,9 @@ def _mark(cursor: int, on: bool) -> int:
 def progress_row(item: dict, podcast_id: int, *, device_id: str, changed_at: int, processed_version) -> dict:
     return {'podcast_id': podcast_id, 'episode_id': item['episodeId'], 'device_id': device_id,
             'changed_at': changed_at, 'deleted': item['deleted'], 'position': item['positionSeconds'],
-            'duration': item['durationSeconds'], 'played': item['played'], 'processed_version': processed_version}
+            'duration': item['durationSeconds'], 'played': item['played'], 'processed_version': processed_version,
+            'original_position': item.get('originalPositionSeconds'), 'audio': item.get('audio'),
+            'chapter_original_start': item.get('chapterOriginalStartSeconds')}
 
 
 def correct_time(changed_at: int, offset: int, now_ms: int) -> int:

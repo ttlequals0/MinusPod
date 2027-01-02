@@ -14,7 +14,7 @@ from cancel import STOP_EXCEPTIONS
 
 from utils.audio import get_audio_duration
 from utils.time import (
-    adjust_timestamp, merge_cut_spans, span_inside_any_cut,
+    adjust_timestamp, span_inside_any_cut, unadjust_timestamp,
 )
 
 from description_chapters import TO_END, chapter_trim_spans
@@ -53,26 +53,7 @@ from main_app.pipeline.shared import (db, storage)
 audio_logger = logging.getLogger('podcast.audio')
 
 
-def _unadjust_timestamp(processed_time, cuts, replacement_duration=0.0):
-    """Inverse of utils.time.adjust_timestamp: map a processed-timeline time to the original.
-
-    Values are seconds; cuts are in original-episode coordinates. A timestamp
-    inside a replacement beep has no original content and maps to the cut's
-    start. A span's own 'replacement_duration' (utils.time.merge_cut_spans) wins
-    over the `replacement_duration` argument, the fallback for legacy persisted
-    cuts without it."""
-    removed = 0.0
-    replaced = 0.0
-    for start, end, _n_spans, total_replacement in merge_cut_spans(
-            cuts, default_replacement=replacement_duration):
-        beep_block_start = start - removed + replaced
-        if processed_time < beep_block_start:
-            break
-        if processed_time < beep_block_start + total_replacement:
-            return start
-        removed += end - start
-        replaced += total_replacement
-    return processed_time + removed - replaced
+_unadjust_timestamp = unadjust_timestamp
 
 
 def _remap_chapters_for_recut(chapters, previous_cuts, new_cuts,
