@@ -12,7 +12,7 @@ import database
 from main_app import app, db as app_db
 import main_app.feeds as feeds_mod
 import main_app.routes as routes_mod
-from rss_parser import RSS_RENDER_VERSION
+from rss_parser import RSS_RENDER_VERSION, render_marker
 from utils.time import ISO_FORMAT, utc_now
 
 BASE = 'http://localhost:8000'
@@ -21,6 +21,7 @@ BASE = 'http://localhost:8000'
 def _cached_rss(slug):
     return f"""<?xml version="1.0" encoding="UTF-8"?>
 <!-- minuspod-rss-render-version:{RSS_RENDER_VERSION} -->
+{render_marker(BASE, None)}
 <rss version="2.0"><channel><title>Cached Title</title>
 <item><enclosure url="{BASE}/episodes/{slug}/abcdefabcdef.mp3" type="audio/mpeg" /></item>
 </channel></rss>"""

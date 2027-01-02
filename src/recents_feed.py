@@ -36,7 +36,7 @@ def build_recents_feed_xml(podcast: dict, episodes: list[dict], *, storage, db) 
     channel_link = f"{base}/{RECENTS_SLUG}"
     replacement_duration = get_replacement_duration()
 
-    lines = local_feed_builder._channel_open(title, channel_link, podcast.get('description') or '',
+    lines = local_feed_builder._channel_open(title, channel_link, podcast.get('description') or '', base, feed_auth_key,
                           itunes_block=feed_itunes_block_enabled(db))
     local_feed_builder._append_channel_image(lines, local_feed_builder._channel_artwork_url(RECENTS_SLUG, base, feed_auth_key, storage),
                           title, channel_link)

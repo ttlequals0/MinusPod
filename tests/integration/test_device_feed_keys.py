@@ -24,7 +24,7 @@ from api import limiter
 from main_app import app, db as app_db
 import main_app.feeds as feeds_mod
 import main_app.routes as routes_mod
-from rss_parser import RSS_RENDER_VERSION
+from rss_parser import RSS_RENDER_VERSION, render_marker
 from utils.feed_listener import FeedListenerMiddleware
 
 GLOBAL_KEY = 'e' * 64
@@ -48,6 +48,7 @@ def _cached_rss(slug, episode_id):
     k = f'?key={GLOBAL_KEY}'
     return f"""<?xml version="1.0" encoding="UTF-8"?>
 <!-- minuspod-rss-render-version:{RSS_RENDER_VERSION} -->
+{render_marker(BASE, GLOBAL_KEY)}
 <rss version="2.0"><channel><title>T</title>
 <image><url>{BASE}/{slug}/cover-minuspod-deadbeef-{GLOBAL_KEY}.jpg</url></image>
 <item><enclosure url="{BASE}/episodes/{slug}/{episode_id}.mp3{k}" type="audio/mpeg" />

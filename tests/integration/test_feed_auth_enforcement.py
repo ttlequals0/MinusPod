@@ -18,7 +18,7 @@ from database.podcasts import RECENTS_SLUG
 from main_app import app, db as app_db, status_service
 import main_app.feeds as feeds_mod
 import main_app.routes as routes_mod
-from rss_parser import RSSParser, RSS_RENDER_VERSION
+from rss_parser import RSSParser, RSS_RENDER_VERSION, render_marker
 
 KEY = 'e' * 64
 OTHER_KEY = 'f' * 64
@@ -38,6 +38,7 @@ def _cached_rss(slug, key=None):
     suffix = f'?key={key}' if key else ''
     return f"""<?xml version="1.0" encoding="UTF-8"?>
 <!-- minuspod-rss-render-version:{RSS_RENDER_VERSION} -->
+{render_marker(BASE, key)}
 <rss version="2.0"><channel><title>T</title>
 <item><enclosure url="{BASE}/episodes/{slug}/abcdefabcdef.mp3{suffix}" type="audio/mpeg" /></item>
 </channel></rss>"""

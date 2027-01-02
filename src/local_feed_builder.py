@@ -23,7 +23,7 @@ from database.episodes import NOT_AWAITING_APPROVAL
 from database.settings import feed_itunes_block_enabled
 from feed_build_support import active_feed_key, db, rss_parser, storage
 from lookup_cache import invalidate_episode_lookup_cache
-from rss_parser import ITUNES_BLOCK_LINE, RSS_RENDER_VERSION, content_encoded_line, effective_channel_text, episode_type_line, item_body_html
+from rss_parser import ITUNES_BLOCK_LINE, RSS_RENDER_VERSION, content_encoded_line, effective_channel_text, episode_type_line, item_body_html, render_marker
 from utils.episode_paths import episode_public_url, published_episode_version
 from utils.feed_guid import compute_feed_guid
 from utils.json_fields import load_json_list
@@ -147,11 +147,12 @@ def _enclosure_audio_metadata(slug: str, ep: dict, storage_,
     return f' length="{size}"', ep.get('original_duration')
 
 
-def _channel_open(title: str, channel_link: str, description: str, language: str = 'en',
-                  itunes_block: bool = False) -> list[str]:
+def _channel_open(title: str, channel_link: str, description: str, base: str, feed_auth_key: str | None,
+                  language: str = 'en', itunes_block: bool = False) -> list[str]:
     """XML prologue through <generator>, shared by the local and recents renderers."""
     lines = ['<?xml version="1.0" encoding="UTF-8"?>',
             f'<!-- minuspod-rss-render-version:{RSS_RENDER_VERSION} -->',
+            render_marker(base, feed_auth_key),
             '<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" '
             'xmlns:content="http://purl.org/rss/1.0/modules/content/" '
             f'xmlns:podcast="{_PODCAST_NS}">',
@@ -286,7 +287,7 @@ def build_local_feed_xml(podcast: dict, episodes: list[dict], *, storage, db,
     if str(language).strip().lower() == 'auto':
         language = 'en'
 
-    lines = _channel_open(title, channel_link, description, language,
+    lines = _channel_open(title, channel_link, description, base, feed_auth_key, language,
                           itunes_block=feed_itunes_block_enabled(db))
 
     author = podcast.get('author')

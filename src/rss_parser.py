@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from email.utils import format_datetime, parsedate_to_datetime
 import requests
 
-from urllib.parse import urlparse
+from urllib.parse import quote, unquote, urlparse
 
 from config import (
     HTTP_MAX_REDIRECTS_FEED, MAX_RSS_BYTES_MIN,
@@ -308,8 +308,7 @@ def _best_upstream_transcript_tag(tags):
     return best
 
 
-_ENCLOSURE_PREFIX_RE = re.compile(r'<enclosure url="([^"]+)/episodes/')
-RSS_RENDER_VERSION = 8
+RSS_RENDER_VERSION = 9
 
 _EPISODE_TYPES = frozenset({'full', 'bonus', 'trailer'})
 
@@ -369,22 +368,32 @@ def content_encoded_line(raw, *, slug, episode_id, cuts, notes, replacement_dura
         processing_summary=processing_summary)
     return f'  <content:encoded><![CDATA[{RSSParser._escape_cdata(html)}]]></content:encoded>'
 _RENDER_VERSION_RE = re.compile(r'<!-- minuspod-rss-render-version:(\d+) -->')
-_ENCLOSURE_KEY_RE = re.compile(
-    r'<enclosure url="[^"]+/episodes/[^"]*\?key=([0-9a-f]{64})"')
-# Cover fallback so episode-less feeds (no enclosures) still self-heal: the
-# badged cover embeds the key in its path token.
-_COVER_KEY_RE = re.compile(
-    r'/cover-minuspod-(?:[0-9a-f]{8}-)?([0-9a-f]{64})\.jpg')
+_RENDER_MARKER_RE = re.compile(r'<!-- minuspod-rss-render: base=(\S+) key=(none|[0-9a-f]{16}) -->')
+
+
+def feed_key_id(key: str | None) -> str:
+    """A short fingerprint of the feed auth key, or 'none'; names the key state without holding the key."""
+    return hashlib.sha256(key.encode()).hexdigest()[:16] if key else 'none'
+
+
+def render_marker(base_url: str, feed_auth_key: str | None) -> str:
+    """The comment stating the base address and key state a feed was rendered with; the only thing read back for them."""
+    base = quote(base_url.rstrip('/'), safe=':/').replace('-', '%2D')
+    return f'<!-- minuspod-rss-render: base={base} key={feed_key_id(feed_auth_key)} -->'
 
 
 def extract_cached_base_url(cached_rss: str) -> str | None:
-    """Return the BASE_URL prefix used to render a cached RSS, or None.
+    """The base address a cached feed was rendered with, from its marker only; None without one.
 
-    serve_rss uses this to detect a BASE_URL change since the cache was written (issue #193).
-    Lives here so enclosure format changes stay next to the rendering code.
+    serve_rss compares it to the current base (issue #193). Publisher URLs inside the feed never count.
     """
-    m = _ENCLOSURE_PREFIX_RE.search(cached_rss)
-    return m.group(1) if m else None
+    m = _RENDER_MARKER_RE.search(cached_rss)
+    return unquote(m.group(1)) if m else None
+
+
+def strip_render_marker(rss: str) -> str:
+    """The feed without its marker, for a copy that must not name the local address."""
+    return _RENDER_MARKER_RE.sub('', rss, count=1)
 
 
 def extract_cached_render_version(cached_rss: str) -> int | None:
@@ -393,15 +402,13 @@ def extract_cached_render_version(cached_rss: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
-def extract_cached_feed_auth_key(cached_rss: str) -> str | None:
-    """Return the feed auth key embedded in a cached RSS, or None.
+def extract_cached_feed_key_id(cached_rss: str) -> str | None:
+    """The key fingerprint a cached feed was rendered with ('none' for no key), from its marker only.
 
-    serve_rss compares this to the active key so enabling, disabling or rotating it refreshes the
-    cached feed instead of serving stale keyed URLs. Checks enclosures, then the badged cover
-    token, so feeds with no episodes still report their key state.
+    serve_rss compares it to feed_key_id(active key) so enabling, disabling or rotating the key re-renders the feed.
     """
-    m = _ENCLOSURE_KEY_RE.search(cached_rss) or _COVER_KEY_RE.search(cached_rss)
-    return m.group(1) if m else None
+    m = _RENDER_MARKER_RE.search(cached_rss)
+    return m.group(2) if m else None
 
 
 def effective_channel_text(override, source, *, sanitize=False):
@@ -1262,6 +1269,7 @@ class RSSParser:
         lines = []
         lines.append('<?xml version="1.0" encoding="UTF-8"?>')
         lines.append(f'<!-- minuspod-rss-render-version:{RSS_RENDER_VERSION} -->')
+        lines.append(render_marker(self._resolved_base_url(), feed_auth_key))
         registry = fp.NamespaceRegistry(feed_content)
         root_index = len(lines)
         lines.append('')

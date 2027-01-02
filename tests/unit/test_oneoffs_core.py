@@ -230,7 +230,7 @@ def test_no_author_no_prefix():
 
 CHANNEL_XML = (
     '<?xml version="1.0" encoding="UTF-8"?>\n'
-    '<!-- minuspod-rss-render-version:8 -->\n'
+    '<!-- minuspod-rss-render-version:9 -->\n'
     '<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:podcast="https://podcastindex.org/namespace/1.0">\n'
     '<channel>\n'
     '<title>Example Channel</title>\n'
@@ -272,7 +272,7 @@ def _channel_xml():
     try:
         _seed_episode(slug, 'bbbbbbbbbbbb', 'First video')
         _seed_episode(slug, 'cccccccccccc', 'Second video', published_at='2026-01-06T00:00:00Z')
-        return re.sub(r'\?key=[0-9a-f]{64}', '', _render(slug))
+        return re.sub(r'<!-- minuspod-rss-render: [^>]*-->\n', '', re.sub(r'\?key=[0-9a-f]{64}', '', _render(slug)))
     finally:
         _drop(slug)
 

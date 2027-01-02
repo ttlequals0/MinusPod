@@ -59,6 +59,10 @@ _KEYED = re.compile(r'[?&;](?:amp;)?key=|[0-9a-f]{64}', re.IGNORECASE)
 _FILE_LINK = r'/(?:episodes/([A-Za-z0-9_-]+)/|([A-Za-z0-9_-]+)/cover-minuspod)[^"\'<> ]*'
 
 
+# A link of ours starts an attribute value or an element's text; a URL nested inside another URL never does.
+URL_START = r'''(?:(?<=["'>])|(?<=<!\[CDATA\[))'''
+
+
 def has_feed_key(url: str) -> bool:
     """True if a link holds a feed key: `key=` in the query or a 64-hex token in the cover path."""
     return _KEYED.search(url) is not None
@@ -132,7 +136,7 @@ def move_file_links(rss: str, server: str, links: MediaLinks, overrides: dict) -
         return rss
     server, media_root = server.rstrip('/'), media.rstrip('/')
     media_link = re.escape(media_root) + r'/[^"\'<> ]*'
-    pattern = re.compile(media_link if server == media else f'{re.escape(server)}{_FILE_LINK}|{media_link}')
+    pattern = re.compile(media_link if server == media else f'{URL_START}{re.escape(server)}{_FILE_LINK}|{media_link}')
 
     def move(match):
         url = match.group(0)
