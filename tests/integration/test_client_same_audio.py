@@ -1,4 +1,5 @@
 """A feed a device adds joins an existing feed when their recent episodes share audio links."""
+# ruff: noqa: F811
 from unittest.mock import patch
 
 import pytest
