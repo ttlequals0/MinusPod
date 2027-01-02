@@ -1354,3 +1354,25 @@ def test_the_background_stamper_marks_an_unmarked_cache_as_standard_and_leaves_a
     feed_key_state.stamp_cached_feeds(db, routes_mod.storage)
     assert ' mode=' not in routes_mod.storage.get_rss(SLUG).split('<rss>')[0]
     assert extract_cached_base_url(routes_mod.storage.get_rss(SLUG)) == BASE
+
+
+def test_the_relay_rewrite_leaves_a_direct_documents_publisher_enclosure_alone(db):
+    rss = (f'<rss><channel><item><enclosure url="{PUBLISHER_SERVER_SHAPED}" type="audio/mpeg" />'
+           f'<itunes:image href="{BASE}/episodes/{SLUG}/{EP}/artwork" /></item></channel></rss>')
+    address = culvert_urls.RemoteAddress('https://relay.example.org', 't' * 16, 'abcdef')
+    with app.app_context():
+        direct = culvert_urls.rewrite_feed_links(rss, BASE, address, direct=True)
+        standard = culvert_urls.rewrite_feed_links(rss, BASE, address)
+    assert f'<enclosure url="{PUBLISHER_SERVER_SHAPED}" type="audio/mpeg" />' in direct
+    assert f'href="{BASE}/episodes/' not in direct  # the artwork is a server link and is relayed
+    assert PUBLISHER_SERVER_SHAPED not in standard and 'https://relay.example.org' in standard
+
+
+def test_a_relayed_direct_feed_keeps_the_publisher_enclosure_and_a_relayed_standard_feed_does_not(db):
+    address = culvert_urls.RemoteAddress('https://relay.example.org', 't' * 16, 'abcdef')
+    for mode in ('direct', 'standard'):
+        _render(db, _rss(PUBLISHER_SERVER_SHAPED), mode=mode)
+        with app.test_client() as client, patch.object(routes_mod, 'is_culvert_request', return_value=True), \
+                patch.object(routes_mod, 'remote_address', return_value=address):
+            body = client.get(f'/{SLUG}?key={GLOBAL_KEY}').get_data(as_text=True)
+        assert (f'<enclosure url="{PUBLISHER_SERVER_SHAPED}"' in body) is (mode == 'direct'), mode

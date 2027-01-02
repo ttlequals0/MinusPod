@@ -222,10 +222,10 @@ def _remote_address_or_503():
     return address
 
 
-def _on_remote_address(rss: str, cached_base: str | None) -> str:
+def _on_remote_address(rss: str, cached_base: str | None, direct: bool = False) -> str:
     """Re-point the served feed's links to this instance at the Culvert address; the cache is not touched."""
     # The marker names the local address, which a relayed feed must not carry.
-    return rewrite_feed_links(strip_render_marker(rss), cached_base or get_base_url(), _remote_address_or_503())
+    return rewrite_feed_links(strip_render_marker(rss), cached_base or get_base_url(), _remote_address_or_503(), direct=direct)
 
 
 REPAIR_MIN_GAP_SECONDS = 60
@@ -1126,7 +1126,7 @@ def register_routes(app):
             feed_logger.info(f"[{slug}] Serving RSS feed")
             direct = extract_cached_direct(cached_rss)  # the document's mode, not the feed's current one
             personalized = _personalize_rss_for_key(cached_rss)
-            served = (_on_remote_address(personalized, cached_base) if is_culvert_request()
+            served = (_on_remote_address(personalized, cached_base, direct) if is_culvert_request()
                       else _on_media_address(_on_served_address(personalized, cached_base, slug, direct), slug, direct))
             if _serves_a_foreign_key(served, slug, cached_base, direct):
                 feed_logger.warning(f"[{slug}] feed held back: it holds a key the request did not present")

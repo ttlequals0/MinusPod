@@ -182,7 +182,7 @@ def map_feed_links(rss: str, change, element_link=_ELEMENT_LINK, attribute_link=
     return ''.join(parts)
 
 
-def rewrite_feed_links(rss: str, local_base: str, address: RemoteAddress, url_map=None) -> str:
+def rewrite_feed_links(rss: str, local_base: str, address: RemoteAddress, url_map=None, direct: bool = False) -> str:
     """Point a served feed's links to this instance at the remote address; the cached copy is never touched."""
     adapter = functools.cache(lambda: (url_map or current_app.url_map).bind(_HOST))  # bound once, and only if a link needs it
-    return map_feed_links(rss, lambda url: to_remote(url, local_base, address, adapter()))
+    return map_feed_links(rss, lambda url: to_remote(url, local_base, address, adapter()), direct=direct)
