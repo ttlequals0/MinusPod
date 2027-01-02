@@ -32,6 +32,11 @@ MAX_MATCH_SHOWS = 500
 _create_lock = threading.Lock()
 
 
+def listed_public_hosts(db) -> list:
+    """The host signatures of the ad platforms whose feed addresses are known to be public."""
+    return [sig for _, sigs in db.get_ad_scope_signatures('platforms') for sig in sigs]
+
+
 def _address_is_public(db, podcast: dict, public_hosts: list) -> bool:
     """Whether the publisher address may be shown: no status that says otherwise, and the current address passes the private check."""
     status = podcast.get('source_guid_status')
@@ -71,7 +76,7 @@ def show_json(db, podcast: dict, *, route: str, following: bool, base: str, key:
 def _shows(db, podcasts: list[dict], follows: dict[int, str], *, refused: frozenset = frozenset()) -> list[dict]:
     """LibraryShow objects for feeds; a feed in `follows` is followed with that route, any other gets its default."""
     base, key = served_base_url(db, allow_loopback=False), device_feed_key(db, g.client_device)
-    public_hosts = [sig for _, sigs in db.get_ad_scope_signatures('platforms') for sig in sigs]
+    public_hosts = listed_public_hosts(db)
     out = []
     for podcast in podcasts:
         followed = podcast['id'] in follows

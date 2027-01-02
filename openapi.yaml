@@ -18615,6 +18615,38 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ClientError' }
 
+  /client/feeds/{slug}/episodes/{episode_id}/share:
+    get:
+      tags: [Client]
+      operationId: clientShareLink
+      summary: The publisher's public link for an episode or a timestamp
+      description: >-
+        url is the page that the publisher's feed names for the episode, and showUrl is the publisher's page for the show.
+        Neither is ever an address of this server, a link with a key, or a link shaped like a private one, and both are null
+        when the feed's address is not positively judged public. The episode link is read from the feed at each refresh, so an
+        episode that no refresh has seen since the link was first stored has none. There is no standard for a timestamp on a
+        publisher's page, so t is checked and does not change the link. Counts toward the library allowance of the device.
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/slug' }
+        - { $ref: '#/components/parameters/episode_id' }
+        - { name: t, in: query, required: false, schema: { type: number, minimum: 0 }, description: 'A position on the original audio.' }
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url]
+                properties:
+                  url: { type: [string, 'null'], format: uri, description: 'Null when the feed is private or has no public link.' }
+                  showUrl: { type: [string, 'null'], format: uri }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+
   /client/episodes/prepare:
     post:
       tags: [Client]

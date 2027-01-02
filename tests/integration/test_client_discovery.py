@@ -881,3 +881,91 @@ def test_the_library_list_with_the_new_fields_makes_a_fixed_number_of_queries(cl
         return len(statements_of(db, lambda: client.get(f'{BASE}/library', headers=device())))
 
     assert library_statements('a', 2) == library_statements('b', 12)
+
+
+SHARE = '/client/feeds/{slug}/episodes/{episode_id}/share'
+
+
+def share_get(client, device, slug='share-show', episode_id='aaaaaaaaaa01', query=''):
+    return client.get(f'{BASE}/feeds/{slug}/episodes/{episode_id}/share{query}', headers=device())
+
+
+@pytest.fixture
+def shared(db):
+    pid = seed_feed(db, 'share-show', follow_for=db.first_profile_id())
+    db.update_podcast('share-show', website_url='https://example.com/the-show')
+    seed_episode(db, 'share-show', 'aaaaaaaaaa01', '2026-03-01T00:00:00Z', link='https://example.com/the-show/episode-one')
+    seed_episode(db, 'share-show', 'aaaaaaaaaa02', '2026-03-02T00:00:00Z')
+    return pid
+
+
+def test_a_share_link_is_the_publishers_episode_page_and_show_page(client, db, device, shared):
+    """GET /client/feeds/{slug}/episodes/{id}/share: the publisher's public link for the show, the episode, or a timestamp."""
+    response = share_get(client, device)
+    assert_response_conforms('get', SHARE, response)
+    assert response.get_json() == {'url': 'https://example.com/the-show/episode-one', 'showUrl': 'https://example.com/the-show'}
+    assert share_get(client, device, query='?t=754.5').get_json()['url'] == 'https://example.com/the-show/episode-one'
+
+
+def test_an_episode_without_a_stored_link_has_a_null_url_and_the_show_page(client, db, device, shared):
+    body = share_get(client, device, episode_id='aaaaaaaaaa02').get_json()
+    assert body == {'url': None, 'showUrl': 'https://example.com/the-show'}
+    assert_response_conforms('get', SHARE, share_get(client, device, episode_id='aaaaaaaaaa02'))
+
+
+def test_a_feed_whose_address_is_not_positively_public_has_no_share_link(client, db, device, shared):
+    db.update_podcast('share-show', source_guid_status='private')
+    assert share_get(client, device).get_json() == {'url': None, 'showUrl': None}
+    db.update_podcast('share-show', source_guid_status='derived', source_url='https://feeds.example.com:8443/member.xml')
+    assert share_get(client, device).get_json() == {'url': None, 'showUrl': None}
+
+
+@pytest.mark.parametrize('link', [
+    'http://localhost/ep', 'https://localhost:8000/api/v1/feeds/share-show/episodes/aaaaaaaaaa01.mp3',
+    'https://pods.example.net/feeds/share-show?key=abcd1234', 'https://pods.example.net/ep?x=' + 'a1' * 32,
+    'javascript:alert(1)', 'ftp://example.com/ep', 'https://example.com/' + 'p' * 2100, 'https://10.0.0.5/ep',
+    'https://example.com/ep?token=Zx81kqPp20LmNn93aBcD', 'file:///etc/passwd'])
+def test_a_link_of_this_server_or_with_a_key_or_not_http_is_never_passed_on(client, db, device, shared, link):
+    db.set_setting('base_url', 'https://pods.example.net', is_default=False)
+    db.get_connection().execute("UPDATE episodes SET item_link = ? WHERE episode_id = 'aaaaaaaaaa01'", (link,))
+    db.get_connection().commit()
+    db.update_podcast('share-show', website_url=link)
+    body = share_get(client, device).get_json()
+    assert body == {'url': None, 'showUrl': None}
+
+
+def test_the_server_address_and_the_media_address_are_not_returned_as_the_publishers_link(client, db, device, shared):
+    db.set_setting('base_url', 'https://pods.example.net', is_default=False)
+    db.set_setting('media_base_url', 'https://media.example.org', is_default=False)
+    for link in ('https://pods.example.net/show', 'https://PODS.example.net:8443/show', 'https://media.example.org/x'):
+        db.get_connection().execute("UPDATE episodes SET item_link = ? WHERE episode_id = 'aaaaaaaaaa01'", (link,))
+        db.get_connection().commit()
+        assert share_get(client, device).get_json()['url'] is None, link
+    db.set_setting('media_base_url', '', is_default=False)
+
+
+def test_a_share_response_never_carries_a_feed_key_or_a_device_token(client, db, device, shared):
+    db.set_setting('feed_auth_enabled', 'true', is_default=False)
+    headers = device()
+    response = client.get(f'{BASE}/feeds/share-show/episodes/aaaaaaaaaa01/share', headers=headers)
+    text = response.get_data(as_text=True)
+    assert headers['Authorization'].split()[1] not in text and 'key=' not in text and 'mpd_' not in text
+
+
+def test_a_share_route_needs_a_token_and_a_known_episode_and_a_sound_position(client, db, device, shared):
+    assert client.get(f'{BASE}/feeds/share-show/episodes/aaaaaaaaaa01/share').status_code == 401
+    missing_feed = share_get(client, device, slug='no-such-show')
+    assert missing_feed.status_code == 404 and missing_feed.get_json()['code'] == 'unknown_show'
+    missing_episode = share_get(client, device, episode_id='ffffffffffff')
+    assert missing_episode.status_code == 404 and missing_episode.get_json()['code'] == 'unknown_episode'
+    for query in ('?t=-1', '?t=abc', '?t=nan'):
+        assert share_get(client, device, query=query).status_code == 400, query
+
+
+def test_the_share_route_is_in_the_library_allowance(client, db, device, shared):
+    enable_limits()
+    environ = {'REMOTE_ADDR': '8.8.4.4'}
+    codes = [client.get(f'{BASE}/feeds/share-show/episodes/aaaaaaaaaa01/share', headers=device(), environ_base=environ).status_code
+             for _ in range(61)]
+    assert codes[:60] == [200] * 60 and codes[60] == 429
+    assert client.get(f'{BASE}/library', headers=device(), environ_base=environ).status_code == 429
