@@ -1,8 +1,4 @@
 """Client route for the change feed."""
-import base64
-import binascii
-import json
-
 from flask import g, request
 
 from api import get_database, json_response
@@ -11,20 +7,15 @@ from client_api.auth import client_error
 from client_api.limits import status_limit
 from client_api.playback import POLL_IDLE, client_episodes
 from database.client_events import PAGE_SIZE
+from utils.cursor import decode_cursor, encode_cursor
 
 OPEN_REQUEST_LIMIT = 50
 
 
-def encode_cursor(event_id: int) -> str:
-    return base64.urlsafe_b64encode(json.dumps([event_id]).encode()).decode().rstrip('=')
-
-
-def decode_cursor(raw: str) -> int | None:
-    try:
-        [event_id] = json.loads(base64.urlsafe_b64decode(raw + '=' * (-len(raw) % 4)))
-    except (ValueError, binascii.Error, UnicodeDecodeError):
-        return None
-    return event_id if type(event_id) is int and event_id >= 0 else None
+def _since(raw: str) -> int | None:
+    """The event id a `since` cursor names, or None when it is not one this server returned."""
+    parts = decode_cursor(raw, 1)
+    return parts[0] if parts and type(parts[0]) is int and parts[0] >= 0 else None
 
 
 def _event_json(row: dict, episodes: dict) -> dict | None:
@@ -47,7 +38,7 @@ def _page(db, profile_id: int, rows: list[dict], cursor: int, more: bool, *, res
     keys = list(dict.fromkeys((r['podcast_id'], r['episode_id']) for r in rows if r['episode_id'] is not None))
     requested = db.open_requested_episode_keys(profile_id, OPEN_REQUEST_LIMIT)
     found = db.get_client_episodes_by_keys(list(dict.fromkeys([*keys, *requested])))
-    rendered = client_episodes(db, list(found.values()), profile_id=profile_id, device=g.client_device)
+    rendered = client_episodes(db, list(found.values()), profile_id=profile_id, device=g.client_device) if found else []
     episodes = {key: out for key, out in zip(found, rendered, strict=True)}
     poll = min((episodes[key]['playback']['pollAfter'] for key in requested if key in episodes), default=POLL_IDLE)
     body = {'events': [event for event in (_event_json(r, episodes) for r in rows) if event is not None],
@@ -65,7 +56,7 @@ def get_events():
     raw = request.args.get('since')
     after = None
     if raw is not None:
-        after = decode_cursor(raw)
+        after = _since(raw)
         if after is None:
             return client_error('since is not a cursor this server returned', 400)
     head = db.client_events_head()

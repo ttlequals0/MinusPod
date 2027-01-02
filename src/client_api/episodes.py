@@ -1,8 +1,4 @@
 """Client routes for a show's episodes and the playback answer."""
-import base64
-import binascii
-import json
-
 from flask import g, request
 
 from api import get_database, json_response
@@ -11,6 +7,7 @@ from client_api.auth import client_error
 from client_api.limits import library_limit, status_limit
 from api.episodes.media import send_original
 from client_api.playback import client_episodes
+from utils.cursor import decode_cursor, encode_cursor
 
 DEFAULT_PAGE = 50
 MAX_PAGE = 200
@@ -27,16 +24,10 @@ def _page_limit(args) -> int | None:
     return int(raw) if raw.isdecimal() and 1 <= int(raw) <= MAX_PAGE else None
 
 
-def _encode_cursor(row: dict) -> str:
-    return base64.urlsafe_b64encode(json.dumps([row['sort_key'], row['id']]).encode()).decode().rstrip('=')
-
-
-def _decode_cursor(raw: str) -> tuple[str, int] | None:
-    try:
-        sort_key, row_id = json.loads(base64.urlsafe_b64decode(raw + '=' * (-len(raw) % 4)))
-    except (ValueError, binascii.Error, UnicodeDecodeError):
-        return None
-    return (sort_key, row_id) if isinstance(sort_key, str) and type(row_id) is int else None
+def _after(raw: str) -> tuple[str, int] | None:
+    """The (sort key, id) of the row a `cursor` follows, or None when it is not one this server returned."""
+    parts = decode_cursor(raw, 2)
+    return (parts[0], parts[1]) if parts and isinstance(parts[0], str) and type(parts[1]) is int else None
 
 
 @client.route('/feeds/<slug>/episodes', methods=['GET'])
@@ -51,14 +42,15 @@ def list_feed_episodes(slug):
         return client_error(f'limit must be a whole number from 1 to {MAX_PAGE}', 400)
     after = None
     if request.args.get('cursor') is not None:
-        after = _decode_cursor(request.args['cursor'])
+        after = _after(request.args['cursor'])
         if after is None:
             return client_error('cursor is not one this server returned', 400)
     rows = db.get_client_episode_page(podcast['id'], limit + 1, after)
     page = rows[:limit]
     episodes = client_episodes(db, page, profile_id=g.client_profile['id'], device=g.client_device,
                                podcasts={podcast['id']: podcast})
-    return json_response({'episodes': episodes, 'nextCursor': _encode_cursor(page[-1]) if len(rows) > limit else None})
+    cursor = encode_cursor(page[-1]['sort_key'], page[-1]['id']) if len(rows) > limit else None
+    return json_response({'episodes': episodes, 'nextCursor': cursor})
 
 
 @client.route('/feeds/<slug>/episodes/<episode_id>/playback', methods=['GET'])

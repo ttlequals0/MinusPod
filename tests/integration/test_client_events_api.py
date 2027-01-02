@@ -249,3 +249,24 @@ def test_the_number_of_queries_does_not_grow_with_the_page(client, db, device):
         db.record_client_event('episode_ready', slug=SLUG, episode_id=ident)
     large = count(cursor)
     assert large == small
+    assert large <= 16, statements
+
+
+def test_a_page_with_no_events_and_no_open_request_runs_no_playback_and_polls_at_the_idle_interval(client, db, device):
+    cursor = first_cursor(client, device)
+    conn = db.get_connection()
+    statements = []
+    conn.set_trace_callback(statements.append)
+    try:
+        response = get(client, device, cursor)
+    finally:
+        conn.set_trace_callback(None)
+    body = response.get_json()
+    assert body['events'] == [] and body['pollAfter'] == 300
+    touched = [s for s in statements if 'FROM episodes' in s or 'auto_process_queue' in s or 'listening_progress' in s]
+    assert touched == [], touched
+
+
+@pytest.mark.parametrize('raw', ['NQ', 'IjEi', 'e30', 'bnVsbA', 'WzEsMl0', 'W251bGxd', 'W1wieFwiXQ'])
+def test_a_cursor_that_is_not_a_list_of_one_event_id_is_400(client, db, device, raw):
+    assert get(client, device, raw).status_code == 400
