@@ -419,8 +419,6 @@ def test_a_publisher_enclosure_never_decides_a_legacy_feeds_marker(db):
     assert stamp_legacy_feed(SLUG, _legacy(mixed), BASE) is None
 
 
-
-
 def test_the_cover_token_is_re_keyed_the_way_the_renderer_writes_it():
     from feed_key_state import rekey_cached_feed
     from rss_parser import render_marker
@@ -456,10 +454,10 @@ def test_a_publisher_url_under_the_server_base_is_never_keyed_or_changed(db):
     from feed_key_state import rekey_cached_feed
     cached = _marked(f'<item><enclosure url="{BASE}/episodes/{SLUG}/{EP}.mp3" type="audio/mpeg"/>'
                      f'<itunes:image href="{PUBLISHER_ART}"/>'
-                     f'<enclosure url="{OTHER_FEED_EP}" type="audio/mpeg"/></item>', key=None)
+                     f'<enclosure url="{OTHER_FEED_EP.split("?")[0]}" type="audio/mpeg"/></item>', key=None)
     fixed = rekey_cached_feed(cached, 'd' * 64, SLUG)
     assert f'<itunes:image href="{PUBLISHER_ART}"/>' in fixed
-    assert f'<enclosure url="{OTHER_FEED_EP}"' in fixed
+    assert f'<enclosure url="{OTHER_FEED_EP.split("?")[0]}"' in fixed
     assert f'{BASE}/episodes/{SLUG}/{EP}.mp3?key={"d" * 64}"' in fixed
 
 
@@ -510,15 +508,6 @@ def test_a_legacy_feed_is_marked_when_served_without_a_refresh_even_under_a_hold
     assert extract_cached_feed_key_id(routes_mod.storage.get_rss(SLUG)) == feed_key_id(GLOBAL_KEY)
 
 
-def test_an_unstampable_cache_gets_one_early_repair_attempt_per_hold_then_503(db):
-    mixed = _legacy(_legacy_enclosure(SLUG, GLOBAL_KEY) + _legacy_enclosure(SLUG))
-    routes_mod.storage.save_rss(SLUG, mixed)
-    _hold(db)
-    with app.test_client() as client, patch('main_app.feeds.refresh_rss_feed') as refresh:
-        assert [client.get(f'/{SLUG}?key={GLOBAL_KEY}').status_code for _ in range(4)] == [503] * 4
-    assert refresh.call_count == 1
-
-
 def test_a_foreign_base_or_an_unparseable_cache_is_refused(db):
     with app.test_client() as client, patch('main_app.feeds.refresh_rss_feed'):
         routes_mod.storage.save_rss(SLUG, _legacy(_legacy_enclosure(SLUG).replace(BASE, 'https://old.example.org')))
@@ -534,20 +523,16 @@ def test_a_publisher_artwork_url_does_not_change_how_a_legacy_feed_is_read(db):
     art = f'<itunes:image href="{BASE}/{SLUG}/cover-minuspod-{FAKE_KEY}.jpg"/><itunes:image href="{PUBLISHER_ART}"/>'
     keyed = stamp_legacy_feed(SLUG, _legacy(_legacy_enclosure(SLUG, GLOBAL_KEY) + art.replace(FAKE_KEY, GLOBAL_KEY)), BASE)
     assert extract_cached_feed_key_id(keyed) == feed_key_id(GLOBAL_KEY)
-    plain = stamp_legacy_feed(SLUG, _legacy(_legacy_enclosure(SLUG) + f'<itunes:image href="{BASE}/episodes/{SLUG}/a-{FAKE_KEY}.jpg"/>'
-                                            f'<itunes:image href="{BASE}/episodes/{SLUG}/b.jpg?key={FAKE_KEY}"/>'), BASE)
+    plain = stamp_legacy_feed(SLUG, _legacy(_legacy_enclosure(SLUG) + f'<itunes:image href="{PUBLISHER_ART}"/>'), BASE)
     assert extract_cached_feed_key_id(plain) == 'none'
 
 
-def test_a_key_free_legacy_feed_with_lookalike_publisher_artwork_serves_while_authentication_is_off(db):
+def test_a_key_free_legacy_feed_with_unkeyed_publisher_artwork_serves_while_authentication_is_off(db):
     db.set_setting('feed_auth_enabled', 'false', is_default=False)
-    routes_mod.storage.save_rss(SLUG, _legacy(
-        _legacy_enclosure(SLUG) + f'<itunes:image href="{BASE}/episodes/{SLUG}/a-{FAKE_KEY}.jpg"/>'
-        f'<itunes:image href="{BASE}/{SLUG}/cover-minuspod-{FAKE_KEY}.jpg?key={FAKE_KEY}"/>'))
+    routes_mod.storage.save_rss(SLUG, _legacy(_legacy_enclosure(SLUG) + f'<itunes:image href="{PUBLISHER_ART}"/>'))
     _hold(db)
     with app.test_client() as client:
-        response = _served(client, f'/{SLUG}')
-    assert response.status_code == 200
+        assert _served(client, f'/{SLUG}').status_code == 200
 
 
 def test_the_startup_step_stamps_legacy_caches_and_a_second_run_changes_nothing(db):
@@ -609,3 +594,98 @@ def test_the_startup_step_stops_on_a_stop_request_or_an_exhausted_budget(db):
     assert stamp_cached_feeds(db, routes_mod.storage, should_stop=lambda: True) == (0, False)
     assert stamp_cached_feeds(db, routes_mod.storage, budget_seconds=-1) == (0, False)
     assert extract_cached_base_url(routes_mod.storage.get_rss(SLUG)) is None
+
+
+# --- fail closed: a link the shapes did not recognize never leaves a feed marked with a wrong key state ----------
+
+UNKNOWN_KEYED = f'<itunes:image href="{BASE}/odd/path/art.jpg?key={FAKE_KEY}"/>'
+
+
+def test_a_keyed_server_base_link_no_shape_recognizes_is_never_marked_or_re_keyed(db):
+    from feed_key_state import rekey_cached_feed, stamp_legacy_feed
+    marked = _marked(f'<item><enclosure url="{BASE}/episodes/{SLUG}/{EP}.mp3?key={GLOBAL_KEY}"/>{UNKNOWN_KEYED}</item>')
+    assert rekey_cached_feed(marked, 'd' * 64, SLUG) is None
+    assert stamp_legacy_feed(SLUG, _legacy(_legacy_enclosure(SLUG, GLOBAL_KEY) + UNKNOWN_KEYED), BASE) is None
+    assert stamp_legacy_feed(SLUG, _legacy(_legacy_enclosure(SLUG) + UNKNOWN_KEYED), BASE) is None
+
+
+def test_such_a_cache_is_refused_and_re_rendered_when_the_key_changes(db):
+    cached = _marked(f'<item><enclosure url="{BASE}/episodes/{SLUG}/{EP}.mp3?key={GLOBAL_KEY}"/>{UNKNOWN_KEYED}</item>')
+    routes_mod.storage.save_rss(SLUG, cached)
+    db.set_setting('feed_auth_key', 'd' * 64, is_default=False)
+    with app.test_client() as client, patch('main_app.feeds.refresh_rss_feed') as refresh:
+        response = client.get(f'/{SLUG}?key={"d" * 64}')
+    assert response.status_code == 503 and GLOBAL_KEY not in response.get_data(as_text=True)
+    refresh.assert_called_once()
+
+
+def test_the_recents_feed_re_keys_episodes_of_feeds_with_dotted_and_non_ascii_slugs():
+    from feed_key_state import rekey_cached_feed
+    body = (f'<image>\n  <url>{BASE}/recents/cover-minuspod-abcd1234-{GLOBAL_KEY}.jpg</url>\n</image>'
+            f'<item><enclosure url="{BASE}/episodes/my.show/{EP}.mp3?key={GLOBAL_KEY}" type="audio/mpeg"/></item>'
+            f'<item><enclosure url="{BASE}/episodes/\u00e9mission/{EP}-v2.mp3?key={GLOBAL_KEY}" type="audio/mpeg"/>'
+            f'<podcast:transcript url="{BASE}/episodes/My_Show.2/{EP}.vtt?key={GLOBAL_KEY}"/></item>')
+    cached = _marked(body)
+    for key in (None, 'd' * 64):
+        fixed = rekey_cached_feed(cached, key, 'recents')
+        assert fixed is not None and GLOBAL_KEY not in fixed
+        assert (f'key={key}' in fixed) == (key is not None)
+
+
+def test_a_single_feed_with_a_dotted_slug_is_re_keyed():
+    from feed_key_state import rekey_cached_feed
+    cached = _marked(f'<item><enclosure url="{BASE}/episodes/my.show/{EP}.mp3?key={GLOBAL_KEY}"/></item>')
+    assert GLOBAL_KEY not in rekey_cached_feed(cached, None, 'my.show')
+
+
+# --- the early repair attempt for an unmarked cache is made once, durably -------------------------
+
+def _failing_fetch():
+    calls = []
+
+    def failure(self, *args, meta=None, **kwargs):
+        calls.append(1)
+        if meta is not None:
+            meta.clear()
+            meta.update(kind='connection', detail='Feed fetch blocked in tests')
+        return None, None, None
+
+    return calls, failure
+
+
+def _mixed_cache(db):
+    routes_mod.storage.save_rss(SLUG, _legacy(_legacy_enclosure(SLUG, GLOBAL_KEY) + _legacy_enclosure(SLUG)))
+    db.update_podcast(SLUG, last_refresh_attempt_at=None, next_refresh_at=None, retry_after_until=None)
+
+
+def test_an_unmarked_feed_whose_upstream_keeps_failing_is_fetched_once(db):
+    from rss_parser import RSSParser
+    _mixed_cache(db)
+    calls, failure = _failing_fetch()
+    with app.test_client() as client, patch.object(RSSParser, 'fetch_feed_conditional', failure):
+        codes = [client.get(f'/{SLUG}?key={GLOBAL_KEY}').status_code for _ in range(10)]
+    assert codes == [503] * 10
+    assert len(calls) == 1
+
+
+def test_an_unmarked_feed_under_a_host_retry_after_is_never_fetched(db):
+    from rss_parser import RSSParser
+    _mixed_cache(db)
+    _hold(db)
+    calls, failure = _failing_fetch()
+    with app.test_client() as client, patch.object(RSSParser, 'fetch_feed_conditional', failure):
+        [client.get(f'/{SLUG}?key={GLOBAL_KEY}') for _ in range(5)]
+    assert calls == []
+
+
+def test_the_early_attempt_is_shared_across_workers_and_cleared_by_a_render(db):
+    import threading
+    _mixed_cache(db)
+    results = []
+    worker = threading.Thread(target=lambda: results.append(app_db.claim_unmarked_repair(SLUG)))  # its own connection
+    assert db.claim_unmarked_repair(SLUG) is True
+    worker.start()
+    worker.join()
+    assert results == [False]
+    _render(db, _rss('https://cdn.example.com/a.mp3'))
+    assert db.claim_unmarked_repair(SLUG) is True

@@ -858,6 +858,8 @@ class SchemaMixin(DeferredUpgradeMixin):
             ('refresh_interval_reason', 'TEXT'),
             ('last_refresh_ok_at', 'TEXT'),
             ('retry_after_until', 'TEXT'),
+            # One early repair attempt for a cache that cannot be served without its marker; cleared by a render
+            ('marker_repair_tried_at', 'TEXT'),
             ('http_hint_seconds', 'INTEGER'),
             ('update_hint_seconds', 'INTEGER'),
             ('feed_complete', 'INTEGER DEFAULT 0'),

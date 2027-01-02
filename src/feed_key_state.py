@@ -16,7 +16,8 @@ logger = logging.getLogger('podcast.refresh')
 STAMP_GATE = 'served_feed_render_marker_once'
 _COVER = re.compile(r'(?P<head>.*/cover-minuspod)(?:-(?P<ver>[0-9a-f]{8}))?(?:-(?P<key>[0-9a-f]{64}))?\.jpg')
 _QUERY_KEY = re.compile(r'(?:^|&|&amp;)key=([0-9a-f]{64})(?=&|$)')
-_ID = r'[0-9A-Za-z_-]+'
+# Any run the server can serve as a slug or id (legacy slugs hold dots, capitals, unicode); never a URL delimiter.
+_ID = r'[^/?#"\'<>&\s]+'
 _KEY_QUERY = r'(?:\?key=[0-9a-f]{64})?'
 
 
@@ -50,6 +51,24 @@ def _link_key(url: str) -> str | None:
     return found.group(1) if found else None
 
 
+def _carries_other_key(url: str, key: str | None) -> bool:
+    """True when a link has a key (query or cover token) other than the requested key state."""
+    path, _, query = url.partition('?')
+    found = re.findall(r'(?:^|&|&amp;)key=([^&#]*)', query)
+    token = re.search(r'-([0-9a-f]{64})\.jpg$', path)
+    if token:
+        found.append(token.group(1))
+    return any(value != key for value in found)
+
+
+def _keys_match(rss: str, base: str, key: str | None) -> bool:
+    """True when no link under this base, in any slot, carries a key other than the requested key state."""
+    prefix = base.rstrip('/') + '/'
+    found = []
+    map_feed_links(rss, lambda url: found.append(url) or url, IMAGE_URL_LINK)
+    return not any(_carries_other_key(url, key) for url in found if url.startswith(prefix))
+
+
 def _with_key(url: str, key: str | None) -> str:
     """The link set to a key state: the cover token as the renderer writes it, a ?key= query elsewhere; all else is kept."""
     path, sep, query = url.partition('?')
@@ -76,7 +95,8 @@ def rekey_cached_feed(cached_rss: str, key: str | None, slug: str) -> str | None
     prefix = base.rstrip('/') + '/'
     changed = map_feed_links(
         cached_rss, lambda url: _with_key(url, key) if _is_server_link(url, prefix, slug) else url, IMAGE_URL_LINK)
-    return with_render_marker(changed, base, key)
+    # A link the shapes did not recognize still holds another key: never mark the feed with a state it does not have.
+    return with_render_marker(changed, base, key) if _keys_match(changed, base, key) else None
 
 
 def stamp_legacy_feed(slug: str, cached_rss: str, base: str) -> str | None:
@@ -92,13 +112,12 @@ def stamp_legacy_feed(slug: str, cached_rss: str, base: str) -> str | None:
     found = []
     map_feed_links(cached_rss, lambda url: found.append(url) or url, IMAGE_URL_LINK)
     keys = {_link_key(url) for url in found if _is_server_link(url, prefix, slug)}
-    if not keys:
-        if any('/episodes/' in url or '/cover-minuspod' in url for url in found):
-            return None
-        return with_render_marker(cached_rss, base, None)
-    if len(keys) != 1:
+    if len(keys) > 1:
         return None
-    return with_render_marker(cached_rss, base, keys.pop())
+    if not keys and any('/episodes/' in url or '/cover-minuspod' in url for url in found):
+        return None
+    key = keys.pop() if keys else None
+    return with_render_marker(cached_rss, base, key) if _keys_match(cached_rss, base, key) else None
 
 
 def stamp_cached_feeds(db, storage, should_stop=lambda: False, budget_seconds: float = 120.0) -> tuple[int, bool]:

@@ -1130,6 +1130,7 @@ def _render_and_save_served_rss(slug, feed_content, parsed_feed, podcast):
     if modified_rss is feed_content:
         raise ValueError('feed could not be rendered; the stored copy is kept')
     storage.save_rss(slug, modified_rss)
+    db.clear_unmarked_repair(slug)
 
 
 ONEOFFS_COVER_GATE = 'oneoffs_cover_replaced'

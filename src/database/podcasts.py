@@ -372,6 +372,29 @@ class PodcastMixin:
         ).fetchall()
         return [row['published_at'] for row in rows]
 
+    def claim_unmarked_repair(self, slug: str, honor_host_hold: bool = True) -> bool:
+        """True for the one early repair attempt a feed gets until it is rendered again; shared by every worker.
+
+        A host-imposed Retry-After is never overridden when honor_host_hold is set.
+        """
+        conn = self.get_connection()
+        if honor_host_hold:
+            row = conn.execute("SELECT retry_after_until FROM podcasts WHERE slug = ?", (slug,)).fetchone()
+            until = parse_iso_utc(row['retry_after_until']) if row else None
+            if until and until > datetime.now(timezone.utc):
+                return False
+        cursor = conn.execute(
+            "UPDATE podcasts SET marker_repair_tried_at = ? WHERE slug = ? AND marker_repair_tried_at IS NULL",
+            (utc_now_iso(), slug))
+        conn.commit()
+        return cursor.rowcount == 1
+
+    def clear_unmarked_repair(self, slug: str) -> None:
+        """Forget the early repair attempt once the feed has been rendered with its marker."""
+        conn = self.get_connection()
+        conn.execute("UPDATE podcasts SET marker_repair_tried_at = NULL WHERE slug = ? AND marker_repair_tried_at IS NOT NULL", (slug,))
+        conn.commit()
+
     def get_refresh_hold_until(self, slug: str) -> datetime | None:
         """When a client poll may fetch a failing feed again, or None when nothing holds it.
 

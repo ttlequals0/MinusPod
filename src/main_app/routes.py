@@ -162,31 +162,19 @@ def _on_remote_address(rss: str, cached_base: str | None) -> str:
 REPAIR_MIN_GAP_SECONDS = 60
 
 
-_unmarked_repair_claims: dict[str, str] = {}
-_unmarked_repair_lock = threading.Lock()
-
-
-def _claim_unmarked_repair(slug: str, last_attempt: str | None) -> bool:
-    """True once for each refresh hold or attempt that blocks the repair, so an unmarked cache gets one early attempt."""
-    held = db.get_refresh_hold_until(slug)
-    blocker = held.isoformat() if held else f'attempt:{last_attempt}'
-    with _unmarked_repair_lock:
-        if _unmarked_repair_claims.get(slug) == blocker:
-            return False
-        _unmarked_repair_claims[slug] = blocker
-        return True
-
-
 def _repair_allowed(slug: str, last_attempt: str | None, unmarked: bool = False) -> bool:
     """False while the feed's refresh hold is active or its last refresh attempt is newer than the minimum gap.
 
-    A cache that cannot be served without its marker may still make one attempt for each blocker.
+    A cache that cannot be served without its marker gets one attempt past this server's own backoff, shared by
+    all workers and cleared by a render. A host's Retry-After is always honored.
     """
     if not db.get_refresh_hold_until(slug):
         attempted = parse_iso_utc(last_attempt)
         if attempted is None or (datetime.now(timezone.utc) - attempted).total_seconds() >= REPAIR_MIN_GAP_SECONDS:
+            if unmarked:
+                db.claim_unmarked_repair(slug, honor_host_hold=False)
             return True
-    return unmarked and _claim_unmarked_repair(slug, last_attempt)
+    return unmarked and db.claim_unmarked_repair(slug)
 
 
 def _own_bases() -> set[str]:
@@ -910,6 +898,7 @@ def register_routes(app):
         last_checked, last_attempt = db.get_podcast_rss_freshness(slug)
 
         should_refresh = False
+        refreshed = False
         force_refresh = False  # Force full fetch bypasses 304 for cache repairs
         if not cached_rss:
             should_refresh = True
@@ -960,6 +949,7 @@ def register_routes(app):
                 # mismatch): the client must wait for the synchronous refresh.
                 refresh_rss_feed(slug, feed_map[slug]['in'], force=force_refresh,
                                  lock_timeout=RSS_BUILD_LOCK_WAIT_S)
+                refreshed = True
                 cached_rss = storage.get_rss(slug)
                 cached_base = extract_cached_base_url(cached_rss) if cached_rss else None
             else:
@@ -971,7 +961,17 @@ def register_routes(app):
                 _kick_background_refresh(slug, feed_map[slug]['in'])
 
         if cached_rss:
-            cached_rss = _update_cache(slug, cached_rss, lambda text: _at_current_key_state(slug, _stamped(slug, text)))
+            def trusted_now(text):
+                return _update_cache(slug, text, lambda t: _at_current_key_state(slug, _stamped(slug, t)))
+
+            trusted = trusted_now(cached_rss)
+            if trusted is None and not refreshed and _repair_allowed(slug, last_attempt, unmarked=True):
+                # The cache cannot be read safely: one repair attempt, never one per request.
+                refresh_rss_feed(slug, feed_map[slug]['in'], force=True, lock_timeout=RSS_BUILD_LOCK_WAIT_S)
+                cached_rss = storage.get_rss(slug)
+                cached_base = extract_cached_base_url(cached_rss) if cached_rss else None
+                trusted = trusted_now(cached_rss) if cached_rss else None
+            cached_rss = trusted
             if cached_rss is None:
                 feed_logger.warning(f"[{slug}] cached RSS cannot be trusted, not served until it is re-rendered")
                 busy = Response('', status=503)
