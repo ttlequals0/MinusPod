@@ -2163,6 +2163,17 @@ components:
         - type: object
           properties:
             resync: { type: boolean, description: 'True when a cursor is older than the retention period. The client replaces its local copy and does not send back items that the server does not have.' }
+            progress:
+              type: array
+              description: Each position is converted to the current cut. processedVersion is then the current media version.
+              items:
+                allOf:
+                  - { $ref: '#/components/schemas/ListeningProgress' }
+                  - type: object
+                    properties:
+                      converted: { type: boolean, description: 'True when positionSeconds is valid on the current cut. False when it was saved on an earlier cut with no originalPositionSeconds, and it is then returned as stored.' }
+                      approximate: { type: boolean, description: 'True for a position that was saved on the publisher''s audio.' }
+                      originalPositionSeconds: { type: number, minimum: 0, description: 'The same point on the original audio, when the server knows it.' }
             sessions:
               type: object
               required: [cursor, sessions, hasMore]
