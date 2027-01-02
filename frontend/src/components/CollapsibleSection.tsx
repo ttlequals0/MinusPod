@@ -155,9 +155,8 @@ function CollapsibleSection({
     // section for a frame when the search clears.
     if (!searching && openState && maxHeight !== 'none') {
       const el = contentRef.current;
-      if (el) {
-        setMaxHeight(`${el.scrollHeight}px`);
-      }
+      // Functional so a queued settle to 'none' (the open timer) is never overwritten by this stale re-measure.
+      if (el) setMaxHeight((prev) => (prev === 'none' ? prev : `${el.scrollHeight}px`));
     }
   });
 
