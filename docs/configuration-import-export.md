@@ -48,7 +48,7 @@ System One tuning profiles are imported as partial field updates.
 
 See [System One](system-one.md#independent-tuning-profiles).
 
-Each feed exports its processing mode flags, including `direct_enabled` for [Direct mode](workflows.md#processing-modes), and `device_added`, the marker of a feed that a paired device added. `added_by_profile_id` is not exported, and neither are follows.
+Each feed exports its processing mode flags, including `direct_enabled` for [Direct mode](workflows.md#processing-modes), and `device_added`, the marker of a feed that a paired device added. Follows are not exported.
 
 - Import sets `direct_enabled` like the other mode flags. Only a subscribed feed can be direct, and any other feed type stops the import.
 - A feed with `device_added` set is created with the marker, so it retains the public-only fetch rules. See [Feeds that a paired device adds](security-and-storage.md#feeds-that-a-paired-device-adds).
