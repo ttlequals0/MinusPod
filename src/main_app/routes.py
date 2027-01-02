@@ -42,6 +42,8 @@ from ad_chapters import served_chapters_body
 from database.downloads import capture_request
 from database.podcasts import has_upstream_audio, is_youtube_feed
 from database.queue import compute_queue_priority
+from feed_key_state import has_keyed_links, rekey_cached_feed
+from storage import RssBuildLockTimeout
 from rss_parser import (
     RSS_RENDER_VERSION,
     extract_cached_base_url,
@@ -168,9 +170,38 @@ def _repair_allowed(slug: str, last_attempt: str | None) -> bool:
     return attempted is None or (datetime.now(timezone.utc) - attempted).total_seconds() >= REPAIR_MIN_GAP_SECONDS
 
 
-def _key_state_is_current(cached_rss: str) -> bool:
-    """True when the cached feed was rendered with the feed key state in force now."""
-    return extract_cached_feed_key_id(cached_rss) == feed_key_id(active_feed_key(db))
+def _own_bases() -> set[str]:
+    return {get_base_url().rstrip('/'), served_base_url().rstrip('/')}
+
+
+def _at_current_key_state(cached_rss: str) -> str | None:
+    """The cached feed with its links set to the feed key state in force now; None when the cache cannot be trusted."""
+    active = active_feed_key(db)
+    base = extract_cached_base_url(cached_rss)
+    if base is None:
+        # No marker: safe only when no key is in force and none is in the feed.
+        return cached_rss if not active and not has_keyed_links(cached_rss) else None
+    if extract_cached_feed_key_id(cached_rss) == feed_key_id(active):
+        return cached_rss
+    if base.rstrip('/') not in _own_bases():
+        return None
+    return rekey_cached_feed(cached_rss, active)
+
+
+def _serve_at_current_key_state(slug: str, cached_rss: str) -> str | None:
+    """_at_current_key_state, saving a re-keyed feed as the new cache when the build lock is free."""
+    fixed = _at_current_key_state(cached_rss)
+    if fixed is None or fixed == cached_rss:
+        return fixed
+    try:
+        with storage.rss_build_lock(slug, timeout=2):
+            latest = storage.get_rss(slug) or cached_rss
+            fixed = _at_current_key_state(latest)
+            if fixed is not None and fixed != latest:
+                storage.save_rss(slug, fixed)
+    except RssBuildLockTimeout:
+        pass  # served re-keyed, saved by a later request
+    return fixed
 
 
 def _personalize_rss_for_subscriber(cached_rss: str) -> str:
@@ -871,9 +902,6 @@ def register_routes(app):
             elif cached_base != get_base_url():
                 # Issue #193: a BASE_URL change since the cache was written.
                 repair = f"BASE_URL mismatch ({cached_base} != {get_base_url()})"
-            elif not _key_state_is_current(cached_rss):
-                # An enable, disable or rotation of the feed auth key.
-                repair = "feed-auth key state mismatch"
             if repair and _repair_allowed(slug, last_attempt):
                 should_refresh = True
                 force_refresh = True
@@ -916,12 +944,13 @@ def register_routes(app):
                     f"[{slug}] Serving cached RSS, refresh kicked to background")
                 _kick_background_refresh(slug, feed_map[slug]['in'])
 
-        if cached_rss and not _key_state_is_current(cached_rss):
-            # Never serve links keyed for a key state that no longer applies; the repair above is still pending.
-            feed_logger.warning(f"[{slug}] cached RSS key state is out of date, not served until it is re-rendered")
-            busy = Response('', status=503)
-            busy.headers['Retry-After'] = str(RSS_BUSY_RETRY_AFTER_S)
-            return busy
+        if cached_rss:
+            cached_rss = _serve_at_current_key_state(slug, cached_rss)
+            if cached_rss is None:
+                feed_logger.warning(f"[{slug}] cached RSS cannot be trusted, not served until it is re-rendered")
+                busy = Response('', status=503)
+                busy.headers['Retry-After'] = str(RSS_BUSY_RETRY_AFTER_S)
+                return busy
         if cached_rss:
             feed_logger.info(f"[{slug}] Serving RSS feed")
             personalized = _personalize_rss_for_subscriber(cached_rss)

@@ -17,7 +17,14 @@ from culvert_status import State  # noqa: E402
 from main_app import app, db, storage  # noqa: E402
 from tests.helper_fake_culvert import FakeRelay, _no_proxy, running_client, wait_state  # noqa: E402,F401
 from tests.unit.test_culvert_client import frames_until_end, req  # noqa: E402
+from base_url import get_base_url  # noqa: E402
+from rss_parser import RSS_RENDER_VERSION, render_marker, strip_render_marker  # noqa: E402
 from utils.episode_paths import episode_relative_path  # noqa: E402
+
+def _marked(rss):
+    prologue = f'\n<!-- minuspod-rss-render-version:{RSS_RENDER_VERSION} -->\n{render_marker(get_base_url(), None)}\n'
+    return rss.replace('<rss', prologue + '<rss', 1)
+
 
 SLUG_KEY = 'ab' * 32
 KEY = 'c' * 64
@@ -46,7 +53,7 @@ def world():
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(AUDIO)
     with patch('main_app.routes.get_feed_map', return_value={SLUG: {'in': f'local://{SLUG}', 'out': f'/{SLUG}'}}), \
-         patch('main_app.feeds.refresh_rss_feed', side_effect=lambda slug, url, force=False, lock_timeout=None: storage.save_rss(slug, RSS)), \
+         patch('main_app.feeds.refresh_rss_feed', side_effect=lambda slug, url, force=False, lock_timeout=None: storage.save_rss(slug, _marked(RSS))), \
          patch.object(config, 'URL_PREFIX', ''):
         yield
     db.delete_podcast(SLUG)
@@ -72,7 +79,8 @@ def test_hashed_feed_path_matches_a_direct_request():
     res, body, _ = relayed(f'/{slug_hash(SLUG_KEY, SLUG)}', f'key={KEY}')
     direct = app.test_client().get(f'/{SLUG}?key={KEY}')
     assert res['status'] == direct.status_code == 200
-    assert body == direct.data and body.startswith(b'<?xml')
+    # Only the local-address marker differs: a relayed copy does not name the local address.
+    assert body == strip_render_marker(direct.get_data(as_text=True)).encode() and body.startswith(b'<?xml')
 
 
 def test_ranged_audio_matches_a_direct_request_and_is_chunked():

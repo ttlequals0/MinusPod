@@ -23,7 +23,7 @@ from database.episodes import NOT_AWAITING_APPROVAL
 from database.settings import feed_itunes_block_enabled
 from feed_build_support import active_feed_key, db, rss_parser, storage
 from lookup_cache import invalidate_episode_lookup_cache
-from rss_parser import ITUNES_BLOCK_LINE, RSS_RENDER_VERSION, content_encoded_line, effective_channel_text, episode_type_line, item_body_html, render_marker, strip_marker_lookalikes
+from rss_parser import ITUNES_BLOCK_LINE, RSS_RENDER_VERSION, content_encoded_line, effective_channel_text, episode_type_line, item_body_html, render_marker
 from utils.episode_paths import episode_public_url, published_episode_version
 from utils.feed_guid import compute_feed_guid
 from utils.json_fields import load_json_list
@@ -360,7 +360,7 @@ def build_local_feed_xml(podcast: dict, episodes: list[dict], *, storage, db,
 
     lines.append('</channel>')
     lines.append('</rss>')
-    return strip_marker_lookalikes('\n'.join(lines))
+    return '\n'.join(lines)
 
 
 def _fetch_local_feed_episodes(db_, podcast_id: int, limit: int | None,

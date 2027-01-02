@@ -369,10 +369,10 @@ def content_encoded_line(raw, *, slug, episode_id, cuts, notes, replacement_dura
     return f'  <content:encoded><![CDATA[{RSSParser._escape_cdata(html)}]]></content:encoded>'
 _RENDER_VERSION_RE = re.compile(r'<!-- minuspod-rss-render-version:(\d+) -->')
 # Only the server-written prologue is trusted: XML declaration, version comment, then the marker.
+_LEGACY_PROLOGUE = r'\A<\?xml[^>]*\?>\s*<!-- minuspod-rss-render-version:\d+ -->\s*'
+_LEGACY_PROLOGUE_RE = re.compile(_LEGACY_PROLOGUE)
 _PROLOGUE_RE = re.compile(
-    r'\A<\?xml[^>]*\?>\s*<!-- minuspod-rss-render-version:\d+ -->\s*'
-    r'(?P<marker><!-- minuspod-rss-render: base=(?P<base>\S+) key=(?P<key>none|[0-9a-f]{16}) -->)\s*')
-_MARKER_LOOKALIKE_RE = re.compile(r'<!--\s*minuspod-rss-render:(?:(?!-->).)*-->', re.DOTALL)
+    _LEGACY_PROLOGUE + r'(?P<marker><!-- minuspod-rss-render: base=(?P<base>\S+) key=(?P<key>none|[0-9a-f]{16}) -->)\s*')
 
 
 def feed_key_id(key: str | None) -> str:
@@ -386,13 +386,6 @@ def render_marker(base_url: str, feed_auth_key: str | None) -> str:
     return f'<!-- minuspod-rss-render: base={base} key={feed_key_id(feed_auth_key)} -->'
 
 
-def strip_marker_lookalikes(rss: str) -> str:
-    """The rendered feed with any marker-shaped comment after the prologue removed, so publisher text cannot forge one."""
-    found = _PROLOGUE_RE.match(rss)
-    head = found.group(0) if found else ''
-    return head + _MARKER_LOOKALIKE_RE.sub('', rss[len(head):])
-
-
 def extract_cached_base_url(cached_rss: str) -> str | None:
     """The base address a cached feed was rendered with, from its prologue marker only; None without one.
 
@@ -400,6 +393,16 @@ def extract_cached_base_url(cached_rss: str) -> str | None:
     """
     m = _PROLOGUE_RE.match(cached_rss)
     return unquote(m.group('base')) if m else None
+
+
+def with_render_marker(rss: str, base_url: str, feed_auth_key: str | None) -> str | None:
+    """The feed with its prologue marker set to this base and key state, added if absent; None without a server prologue."""
+    marker = render_marker(base_url, feed_auth_key)
+    found = _PROLOGUE_RE.match(rss)
+    if found:
+        return rss[:found.start('marker')] + marker + rss[found.end('marker'):]
+    legacy = _LEGACY_PROLOGUE_RE.match(rss)
+    return rss[:legacy.end()] + marker + '\n' + rss[legacy.end():] if legacy else None
 
 
 def strip_render_marker(rss: str) -> str:
@@ -1535,7 +1538,7 @@ class RSSParser:
         lines.append('</rss>')
 
         total_episodes = len(included_episode_ids) + appended_count
-        modified_rss = strip_marker_lookalikes('\n'.join(lines))
+        modified_rss = '\n'.join(lines)
         logger.info(f"[{slug}] Modified RSS feed with {total_episodes} episodes ({appended_count} appended from DB)")
         _log_suppressed_upstream(slug, suppressed_upstream_duplicates)
         return modified_rss

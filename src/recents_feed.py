@@ -62,7 +62,7 @@ def build_recents_feed_xml(podcast: dict, episodes: list[dict], *, storage, db) 
                                        ep.get('source_review_links_in_notes'), review_default),
                                    processing_summary=_processing_summary_for(ep, processing_summary_default))
     lines += ['</channel>', '</rss>']
-    return local_feed_builder.strip_marker_lookalikes('\n'.join(lines))
+    return '\n'.join(lines)
 
 
 def rebuild_recents_feed(podcast: dict | None = None) -> bool:

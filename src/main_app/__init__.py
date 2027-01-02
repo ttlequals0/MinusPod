@@ -161,6 +161,7 @@ from audio_analysis import AudioAnalyzer
 from sponsor_service import SponsorService
 from status_service import StatusService
 from pattern_service import PatternService
+from feed_key_state import stamp_cached_feeds
 from secrets_crypto import ensure_generated_key, migrate_plaintext_secrets
 from utils.subprocess_registry import terminate_all
 
@@ -842,6 +843,10 @@ def _startup():
         processing_queue.reconcile_dead_owners()
         reset_stuck_processing_episodes()
         reconcile_startup_state(db)
+        try:
+            stamp_cached_feeds(db, storage)
+        except Exception as exc:
+            logger.warning("Cached feed markers not added: %s", type(exc).__name__)
         community_outbox.release_stranded(db)
         announce_generated_setup_token(db)
     else:
