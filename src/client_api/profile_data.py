@@ -12,7 +12,6 @@ from client_api.shapes import ms
 from utils.app_version import APP_VERSION
 from utils.opml import podcast_title
 from utils.publisher_data import clean_url
-from utils.source_guid import address_is_public, listed_public_hosts
 from utils.time import now_ms
 
 logger = logging.getLogger('podcast.client')
@@ -25,12 +24,12 @@ def _source_id(podcast: dict) -> str:
     return show_key(podcast) or podcast['slug']
 
 
-def _show(podcast: dict, follow: dict | None, public: bool) -> dict:
-    """A show of the format; a private feed has no address."""
+def _show(podcast: dict, follow: dict | None) -> dict:
+    """A show of the format, with the publisher's address even for a private feed."""
     out = {'sourceId': _source_id(podcast), 'title': podcast_title(podcast)}
     if show_key(podcast):
         out['podcastGuid'] = show_key(podcast)
-    address = clean_url(podcast.get('source_url')) if public else None
+    address = clean_url(podcast.get('source_url'))
     if address:
         out['feedUrl'] = address
     if podcast.get('author'):
@@ -41,13 +40,13 @@ def _show(podcast: dict, follow: dict | None, public: bool) -> dict:
     return out
 
 
-def _episode(entry: dict | None, stored: dict | None, show_id: str, episode_id: str, public: bool) -> dict:
+def _episode(entry: dict | None, stored: dict | None, show_id: str, episode_id: str) -> dict:
     """An episode of the format from its progress entry and episode row, each optional."""
     out = {'sourceId': f'{show_id}/{episode_id}', 'showSourceId': show_id}
     if stored:
         if stored.get('title'):
             out['title'] = stored['title']
-        address = clean_url(stored.get('original_url')) if public else None
+        address = clean_url(stored.get('original_url'))
         if address:
             out['enclosureUrl'] = address
         published = ms(stored.get('published_at'))
@@ -77,24 +76,22 @@ def build_export(db, profile: dict, exported_at: int) -> dict:
     for slug in dict.fromkeys(e['slug'] for e in [*progress, *up_next]):
         if slug not in by_slug:
             by_slug[slug] = db.get_podcast_row(slug)
-    public_hosts = listed_public_hosts(db)
-    public = {slug: address_is_public(p, public_hosts) for slug, p in by_slug.items()}
     followed = {f['podcast_id']: f for f in follows}
     ordered = [podcasts[f['podcast_id']] for f in follows if f['podcast_id'] in podcasts]
     ordered += [p for p in by_slug.values() if p['id'] not in followed]
     # Feeds that share a show key are one show of the format; the first, a followed one, stands.
-    shows = list({_source_id(p): _show(p, followed.get(p['id']), public[p['slug']]) for p in reversed(ordered)}.values())[::-1]
+    shows = list({_source_id(p): _show(p, followed.get(p['id'])) for p in reversed(ordered)}.values())[::-1]
     stored = db.get_client_episodes_by_keys([(by_slug[e['slug']]['id'], e['episodeId']) for e in [*progress, *up_next]])
     episodes: dict[str, dict] = {}
     for entry in progress:
         podcast = by_slug[entry['slug']]
         episode = _episode(entry, stored.get((podcast['id'], entry['episodeId'])), _source_id(podcast),
-                           entry['episodeId'], public[entry['slug']])
+                           entry['episodeId'])
         episodes[episode['sourceId']] = episode
     for ref in up_next:
         podcast = by_slug[ref['slug']]
         episode = _episode(None, stored.get((podcast['id'], ref['episodeId'])), _source_id(podcast),
-                           ref['episodeId'], public[ref['slug']])
+                           ref['episodeId'])
         episodes.setdefault(episode['sourceId'], episode)
     out = {'format': FORMAT, 'version': FORMAT_VERSION,
            'source': {'app': 'minuspod', 'appVersion': APP_VERSION, 'exportedAt': exported_at},
