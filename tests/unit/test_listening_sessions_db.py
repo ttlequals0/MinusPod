@@ -250,6 +250,17 @@ def test_a_session_that_is_already_stored_is_not_listed_as_refused(db):
         reset_limit(db)
 
 
+def test_the_same_new_id_twice_while_over_the_limit_refuses_both_and_a_stored_id_is_ignored(db):
+    sync(db, sessions=block(session(SESSION_A)))
+    over_the_limit(db)
+    try:
+        reply = sync(db, sessions=block(session(SESSION_B), session(SESSION_B, wallSeconds=30), session(SESSION_A)))
+        assert reply['statisticsRejected'] == {'sessions': [0, 1]}
+        assert [r['session_id'] for r in rows(db, 'listening_sessions')] == [SESSION_A]
+    finally:
+        reset_limit(db)
+
+
 def test_a_refused_session_block_leaves_the_counters_open(db):
     over_the_limit(db)
     try:

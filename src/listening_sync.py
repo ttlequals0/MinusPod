@@ -443,7 +443,6 @@ def fit_sessions(db, conn, sessions: list[dict], *, profile_id: int) -> tuple[li
         if entry['sessionId'] in known:
             fit.append(entry)
         else:
-            known.add(entry['sessionId'])
             rejected.append(index)
     return fit, rejected
 
