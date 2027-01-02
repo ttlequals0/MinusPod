@@ -488,3 +488,27 @@ def test_an_own_audio_feed_at_the_limit_serves_the_original_and_counts_nothing(c
         assert not start.called and len(ledger(db)) == 1
     finally:
         db.delete_podcast('own-audio')
+
+
+# --- prepare follows the audio route's retry gate ----------------------------------
+
+def _mark(db, ident, status, retry_count, age_seconds=0, **extra):
+    """Put an episode in a failed-like state whose last change is age_seconds old."""
+    db.get_connection().execute(
+        "UPDATE episodes SET status = ?, retry_count = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?) "
+        "WHERE podcast_id = ? AND episode_id = ?",
+        (status, retry_count, f'-{age_seconds} seconds', db.get_podcast_row(SLUG)['id'], ident))
+    for column, value in extra.items():
+        db.get_connection().execute(
+            f"UPDATE episodes SET {column} = ? WHERE podcast_id = ? AND episode_id = ?",  # noqa: S608
+            (value, db.get_podcast_row(SLUG)['id'], ident))
+    db.get_connection().commit()
+
+
+@pytest.mark.parametrize('status,retries', [('failed', 1), ('failed', 4), ('streamed', 1), ('streamed', 4)])
+def test_prepare_does_not_queue_an_episode_the_audio_route_would_refuse(client, db, device, status, retries):
+    _mark(db, IDS[0], status, retries)
+    response = prepare(client, device(), {'episodes': keys(db, IDS[0])})
+    assert response.status_code == 202
+    assert status_of(db, IDS[0]) == status and ledger(db) == []
+    assert db.get_episode(SLUG, IDS[0])['retry_count'] == retries

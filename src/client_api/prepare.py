@@ -13,7 +13,7 @@ from client_api.playback import client_episodes, compute_playback, resolve_show_
 from config import episode_matches_feed_filters
 from database.client_settings import client_limit
 from database.podcasts import has_upstream_audio, is_youtube_feed
-from episode_gate import failed_retry_refusal
+from episode_gate import start_refusal
 from utils.constants import EpisodeStatus
 from utils.time import utc_now_iso
 from youtube import settings as yt_settings
@@ -83,15 +83,14 @@ def _resolve(db, body) -> list[tuple[dict, dict]]:
 
 
 def _can_queue(db, podcast: dict, episode: dict, playback: dict) -> bool:
-    """Whether the bulk process action would take this episode: its state allows a run and no feed rule stops it."""
+    """Whether a run may start: the audio route's start gate allows it, the state allows a run, and no feed rule stops it."""
+    if start_refusal(episode, published_exists=bool(episode.get('processed_file'))):
+        return False
     state = playback['state']
-    if state == 'failed':
-        if not playback['retryable'] or failed_retry_refusal(episode):
-            return False
-    elif state == 'passthrough':
+    if state == 'passthrough':
         if episode['status'] != EpisodeStatus.DISCOVERED:
             return False
-    elif state not in ('not_requested', 'audio_removed'):
+    elif state not in ('not_requested', 'audio_removed', 'failed'):
         return False
     if is_youtube_feed(podcast) and not yt_settings.enabled(db):
         return False
