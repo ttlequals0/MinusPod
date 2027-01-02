@@ -1,4 +1,6 @@
 """Client episode list and playback routes, the rate limit groups, and the media version header."""
+from unittest.mock import patch
+
 import pytest
 from werkzeug.security import generate_password_hash
 
@@ -12,7 +14,7 @@ bootstrap('client_episodes_', secret_key='client-episodes-secret', passphrase='c
 import database  # noqa: E402
 import main_app.feeds as feeds_mod  # noqa: E402
 import main_app.routes as routes_mod  # noqa: E402
-from api import limiter  # noqa: E402
+from api import get_status_service, limiter  # noqa: E402
 from main_app import app  # noqa: E402
 
 PW = 'correct-password-123456'
@@ -237,8 +239,10 @@ def test_the_first_plain_cut_is_served_as_version_zero(client, db):
 def test_errors_carry_no_media_version(client, db):
     assert MEDIA_VERSION_HEADER not in client.get(f'/episodes/{SLUG}/{EPISODES[1][0]}.vtt').headers
     assert MEDIA_VERSION_HEADER not in client.get(f'/episodes/{SLUG}/{EPISODES[1][0]}/chapters.json').headers
-    pending = client.get(f'/episodes/{SLUG}/{EPISODES[2][0]}.mp3')
+    with patch('main_app.processing.start_background_processing', return_value=(True, 'started')):
+        pending = client.get(f'/episodes/{SLUG}/{EPISODES[2][0]}.mp3')
     assert pending.status_code in (503, 404) and MEDIA_VERSION_HEADER not in pending.headers
+    assert get_status_service().get_status().current_job is None
 
 
 def test_the_admin_episode_list_and_detail_state_the_media_version(client, db):
