@@ -337,33 +337,25 @@ def run_cleanup():
     except Exception as e:
         refresh_logger.error(f"Auth failure cleanup failed: {e}")
 
-    # Listening deletion markers past the change feed retention; read each run so a changed setting applies.
+    # Client data past the change feed retention; it is read each run so a changed setting applies.
     try:
         days = client_limit(db, 'eventRetentionDays')
-        removed = db.listening_purge_markers(now_ms(), days)
-        if removed:
-            refresh_logger.info(f"Cleanup: removed {removed} listening deletion marker(s)")
     except Exception as e:
-        refresh_logger.error(f"Listening marker cleanup failed: {e}")
-        db.clear_leaked_transaction(refresh_logger, 'listening marker cleanup')
-
-    # Processing request ledger rows past the same retention.
-    try:
-        removed = db.purge_client_requests(client_limit(db, 'eventRetentionDays'))
-        if removed:
-            refresh_logger.info(f"Cleanup: removed {removed} processing request record(s)")
-    except Exception as e:
-        refresh_logger.error(f"Processing request cleanup failed: {e}")
-        db.clear_leaked_transaction(refresh_logger, 'processing request cleanup')
-
-    # Change feed events past the same retention; the purge records its horizon for resync.
-    try:
-        removed = db.purge_client_events(client_limit(db, 'eventRetentionDays'))
-        if removed:
-            refresh_logger.info(f"Cleanup: removed {removed} change feed event(s)")
-    except Exception as e:
-        refresh_logger.error(f"Change feed cleanup failed: {e}")
-        db.clear_leaked_transaction(refresh_logger, 'change feed cleanup')
+        refresh_logger.error(f"Client data cleanup could not read its retention: {e}")
+    else:
+        # The events purge records its horizon for resync.
+        for noun, cleanup, purge in (
+            ('listening deletion marker', 'listening marker cleanup', lambda: db.listening_purge_markers(now_ms(), days)),
+            ('processing request record', 'processing request cleanup', lambda: db.purge_client_requests(days)),
+            ('change feed event', 'change feed cleanup', lambda: db.purge_client_events(days)),
+        ):
+            try:
+                removed = purge()
+                if removed:
+                    refresh_logger.info(f"Cleanup: removed {removed} {noun}(s)")
+            except Exception as e:
+                refresh_logger.error(f"{cleanup.capitalize()} failed: {e}")
+                db.clear_leaked_transaction(refresh_logger, cleanup)
 
     # Download history: drop rows past retention (geo lookup runs on the 5-minute tick).
     if time.time() - _DOWNLOAD_STATE['last_prune'] > DOWNLOAD_PRUNE_INTERVAL_SECONDS:
