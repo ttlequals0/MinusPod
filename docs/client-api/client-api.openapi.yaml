@@ -1975,7 +1975,7 @@ components:
         queuePosition: { type: [integer, 'null'], minimum: 0 }
         stage: { type: [string, 'null'] }
         progress: { type: [number, 'null'], minimum: 0, maximum: 1 }
-        waitReason: { type: [string, 'null'], enum: [service_offline, rate_limited, sponsorblock, null] }
+        waitReason: { type: [string, 'null'], enum: [service_offline, rate_limited, sponsorblock, paused, outside_schedule, null] }
         waitUntil: { type: [integer, 'null'], minimum: 0 }
         retryable: { type: [boolean, 'null'], description: 'On failed. False for a permanent failure.' }
         publisherAudioUrl: { type: [string, 'null'], format: uri }
