@@ -880,6 +880,8 @@ paths:
       operationId: clientStatsSummary
       summary: All-time totals and streaks
       security: [{ deviceToken: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/utcOffsetMinutes' }
       responses:
         '200':
           description: OK. Totals are the rollup rows plus the stored sessions, so they never decrease.
@@ -926,6 +928,7 @@ paths:
       security: [{ deviceToken: [] }]
       parameters:
         - { name: year, in: path, required: true, schema: { type: integer, minimum: 2000, maximum: 2100 } }
+        - { $ref: '#/components/parameters/utcOffsetMinutes' }
       responses:
         '200':
           description: OK. The app draws the cards.
@@ -1724,6 +1727,7 @@ components:
     importId: { name: importId, in: path, required: true, schema: { type: string } }
     pageLimit: { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
     pageCursor: { name: cursor, in: query, required: false, schema: { type: string }, description: 'nextCursor from the previous page.' }
+    utcOffsetMinutes: { name: utcOffsetMinutes, in: query, required: false, schema: { type: integer, minimum: -840, maximum: 840 }, description: 'The listener''s offset from UTC now, in minutes. It decides which day is today. Without it the server uses the offset of the profile''s latest session, then its own time zone.' }
 
   headers:
     MediaVersion:
