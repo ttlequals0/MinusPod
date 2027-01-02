@@ -52,6 +52,10 @@ def wipe(d):
     conn.execute("DELETE FROM podcasts")
     conn.commit()
     shutil.rmtree(Path(d.data_dir) / listening_rollup.ARCHIVE_DIR, ignore_errors=True)
+    shutil.rmtree(profile_data.export_dir(d.data_dir), ignore_errors=True)
+    shutil.rmtree(Path(d.data_dir) / 'export-test', ignore_errors=True)
+    for lock in Path(d.data_dir).glob('.export-*.lock'):
+        lock.unlink()
 
 
 @pytest.fixture
@@ -225,7 +229,9 @@ def item_change(db, kind):
 def export(client, headers):
     response = client.get(EXPORT, headers=headers)
     assert response.status_code == 200, response.get_data(as_text=True)
-    return response.get_json()
+    body = response.get_json()
+    response.close()
+    return body
 
 
 def test_both_routes_need_a_device_token(client, db):
@@ -239,7 +245,9 @@ def test_both_routes_need_a_device_token(client, db):
 def test_an_export_validates_against_the_import_schema(client, db, device, seeded):
     body = export(client, device())
     assert list(Draft202012Validator(SCHEMA).iter_errors(body)) == []
-    assert_response_conforms('get', '/client/me/export', client.get(EXPORT, headers=device()))
+    conforming = client.get(EXPORT, headers=device())
+    assert_response_conforms('get', '/client/me/export', conforming)
+    conforming.close()
 
 
 def test_an_export_holds_the_stored_values_of_every_part(client, db, device, seeded):
@@ -425,7 +433,9 @@ def test_export_has_sessions_and_rollups_and_validates_against_the_schema(client
     owner, _ = seeded
     body = export(client, device())
     assert list(Draft202012Validator(SCHEMA).iter_errors(body)) == []
-    assert_response_conforms('get', '/client/me/export', client.get(EXPORT, headers=device()))
+    conforming = client.get(EXPORT, headers=device())
+    assert_response_conforms('get', '/client/me/export', conforming)
+    conforming.close()
     stored = db.get_connection().execute(
         "SELECT * FROM listening_sessions WHERE profile_id = ? ORDER BY started_at, session_id", (owner,)).fetchall()
     assert body['sessions'] == [export_session(r) for r in stored] and len(stored) == 2
@@ -513,32 +523,40 @@ def add_many_sessions(db, profile_id, count):
         db.listening_add_sessions(conn, rows, profile_id=profile_id, device_id='phone')
 
 
-def test_a_stream_holds_one_page_of_sessions_and_equals_the_in_memory_export(db, device, monkeypatch):
+def spooled(db, profile, page_size=100):
+    """The export written to a file in a scratch folder; the folder is removed with the file."""
+    directory = Path(db.data_dir) / 'export-test'
+    path = profile_data.spool_export(db, profile, NOW, directory, page_size=page_size)
+    try:
+        return path.read_bytes()
+    finally:
+        path.unlink()
+        directory.rmdir()
+
+
+def test_the_spool_holds_one_page_of_sessions_and_equals_the_in_memory_export(db, device, monkeypatch):
     seed_shows(db)
     seed_sessions(db, db.first_profile_id())
     add_many_sessions(db, db.first_profile_id(), 2500)
     profile = db.get_profile(db.first_profile_id())
-    fetched, seen, pages = [], [0], []
+    fetched = []
     real = db.listening_export_sessions_page
+    folder = Path(db.data_dir) / 'export-test'
 
     def counted(conn, **kwargs):
-        assert seen[0] == sum(fetched), 'a page was read before the previous one was written'
+        written = sum(f.read_bytes().count(b'"startedAt"') for f in folder.glob('export-*.json'))
+        assert written == sum(fetched), 'a page was read before the previous one was written'
         rows = real(conn, **kwargs)
         fetched.append(len(rows))
-        pages.append(len(rows))
         return rows
 
     monkeypatch.setattr(db, 'listening_export_sessions_page', counted)
-    chunks = []
-    for chunk in profile_data.stream_export(db, profile, NOW, page_size=100):
-        chunks.append(chunk)
-        seen[0] += chunk.count(b'"startedAt"')
+    streamed = spooled(db, profile)
     monkeypatch.undo()
-    assert max(pages) == 100 and len(pages) == 26
-    streamed = b''.join(chunks)
+    assert max(fetched) == 100 and len(fetched) == 26
+    assert not db.get_connection().in_transaction
     text = codecs.getincrementaldecoder('utf-8')()
-    small = ''.join(text.decode(streamed[i:i + 7]) for i in range(0, len(streamed), 7))
-    body = json.loads(small)
+    body = json.loads(''.join(text.decode(streamed[i:i + 7]) for i in range(0, len(streamed), 7)))
     assert body == profile_data.build_export(db, profile, NOW)
     assert len(body['sessions']) == 2502 and list(Draft202012Validator(SCHEMA).iter_errors(body)) == []
     expected = [r['session_id'] for r in db.get_connection().execute(
@@ -548,39 +566,82 @@ def test_a_stream_holds_one_page_of_sessions_and_equals_the_in_memory_export(db,
     assert REMOVED_KEY in {s['sourceId'] for s in body['shows']}
 
 
-def test_the_export_route_streams_a_valid_document(client, db, device, seeded):
+def leftovers(db):
+    return list(profile_data.export_dir(db.data_dir).glob('export-*.json'))
+
+
+def test_the_route_sends_the_file_and_removes_it_when_the_response_ends(client, db, device, seeded):
     response = client.get(EXPORT, headers=device())
-    assert response.is_streamed and response.mimetype == 'application/json'
-    assert json.loads(response.get_data())['profile'] == {'username': 'owner'}
+    assert response.mimetype == 'application/json' and response.is_streamed
+    data = response.get_data()
+    assert int(response.headers['Content-Length']) == len(data)
+    assert json.loads(data)['profile'] == {'username': 'owner'}
+    response.close()
+    assert leftovers(db) == []
+    assert oct(profile_data.export_dir(db.data_dir).stat().st_mode & 0o777) == '0o700'
 
 
-def test_closing_the_stream_midway_releases_the_snapshot(db, device):
-    seed_shows(db)
-    add_many_sessions(db, db.first_profile_id(), 50)
-    profile = db.get_profile(db.first_profile_id())
-    stream = profile_data.stream_export(db, profile, NOW, page_size=10)
-    next(stream)
-    next(stream)
-    conn = db.get_connection()
-    assert conn.in_transaction
-    stream.close()
-    assert not conn.in_transaction
+def test_an_abandoned_response_removes_the_file_and_frees_the_profile(client, db, device, seeded):
+    response = client.get(EXPORT, headers=device())
+    assert len(leftovers(db)) == 1
+    next(response.iter_encoded())
+    response.close()
+    assert leftovers(db) == []
+    second = client.get(EXPORT, headers=device())
+    assert second.status_code == 200
+    second.close()
 
 
-def test_a_sync_during_the_export_does_not_change_the_file(db, device):
+def test_a_second_export_of_the_profile_is_429_while_one_runs_and_another_profile_is_not(client, db, device, seeded):
+    owner, other = seeded
+    first = client.get(EXPORT, headers=device())
+    busy = client.get(EXPORT, headers=device())
+    assert busy.status_code == 429 and busy.headers['Retry-After'] == '10'
+    assert busy.get_json()['pollAfter'] == 10
+    assert_response_conforms('get', '/client/me/export', busy, status=429)
+    assert client.get(EXPORT, headers=device('tablet', other)).status_code == 200
+    first.close()
+    assert len(leftovers(db)) == 1
+    again = client.get(EXPORT, headers=device())
+    assert again.status_code == 200
+    again.close()
+
+
+def test_a_failed_write_is_500_with_no_file_and_no_lock_left(client, db, device, seeded, monkeypatch):
+    def broken(*_args, **_kwargs):
+        yield b'{"format":'
+        raise OSError(28, 'No space left on device')
+
+    monkeypatch.setattr(profile_data, '_pieces', broken)
+    response = client.get(EXPORT, headers=device())
+    assert response.status_code == 500 and 'could not be written' in response.get_json()['error']
+    assert leftovers(db) == []
+    monkeypatch.undo()
+    ok = client.get(EXPORT, headers=device())
+    assert ok.status_code == 200
+    ok.close()
+
+
+def test_the_snapshot_ends_when_the_spool_is_written_and_ignores_a_write_during_it(db, device, monkeypatch):
     seed_shows(db)
     owner = db.first_profile_id()
     add_many_sessions(db, owner, 30)
-    stream = profile_data.stream_export(db, db.get_profile(owner), NOW, page_size=10)
-    chunks = [next(stream)]
+    real = db.listening_export_sessions_page
+    state = {'calls': 0}
 
-    def write():
-        add_many_sessions(db, owner, 40)
+    def writing(conn, **kwargs):
+        rows = real(conn, **kwargs)
+        state['calls'] += 1
+        if state['calls'] == 1:
+            writer = threading.Thread(target=add_many_sessions, args=(db, owner, 40))
+            writer.start()
+            writer.join(timeout=30)
+            assert not writer.is_alive()
+        return rows
 
-    writer = threading.Thread(target=write)
-    writer.start()
-    writer.join(timeout=30)
-    assert not writer.is_alive()
-    chunks.extend(stream)
-    assert len(json.loads(b''.join(chunks))['sessions']) == 30
+    monkeypatch.setattr(db, 'listening_export_sessions_page', writing)
+    body = json.loads(spooled(db, db.get_profile(owner), page_size=10))
+    monkeypatch.undo()
+    assert len(body['sessions']) == 30
     assert db.listening_session_count(db.get_connection(), profile_id=owner) == 40
+    assert not db.get_connection().in_transaction

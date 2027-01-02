@@ -1,10 +1,16 @@
 """Client routes for a profile's export in the MinusPod import format and for the erase of its data."""
+import contextlib
+import fcntl
 import json
 import logging
+import os
+import tempfile
+import time
+from pathlib import Path
 
 from flask import Response, g, request
 
-from api import get_database
+from api import get_database, retry_after_response
 from client_api import client
 from client_api.auth import client_error
 from client_api.limits import library_limit
@@ -22,6 +28,10 @@ logger = logging.getLogger('podcast.client')
 FORMAT = 'minuspod-import'
 FORMAT_VERSION = 1
 EXPORT_PAGE = 1000  # sessions read and written at a time
+EXPORT_DIR = 'export-tmp'
+EXPORT_RETRY_SECONDS = 10
+CHUNK_BYTES = 64 * 1024
+STALE_SECONDS = 86_400  # a spooled file this old belongs to a crashed worker
 
 
 def _source_id(podcast: dict) -> str:
@@ -180,8 +190,8 @@ def _dump(value) -> str:
     return json.dumps(value, separators=(',', ':'))
 
 
-def stream_export(db, profile: dict, exported_at: int, page_size: int = EXPORT_PAGE):
-    """The export as JSON bytes in pieces, read inside one snapshot; closing the generator ends the snapshot."""
+def _pieces(db, profile: dict, exported_at: int, page_size: int):
+    """The export as JSON bytes in pieces, read inside one short snapshot that ends with the generator."""
     conn = db.get_connection()
     if conn.in_transaction:
         conn.rollback()
@@ -198,10 +208,78 @@ def stream_export(db, profile: dict, exported_at: int, page_size: int = EXPORT_P
         conn.rollback()
 
 
+def export_dir(data_dir) -> Path:
+    return Path(data_dir) / EXPORT_DIR
+
+
+def spool_export(db, profile: dict, exported_at: int, directory: Path, page_size: int = EXPORT_PAGE) -> Path:
+    """Write the export to a new file (mode 0600) in `directory` and return it; a failed write leaves no file."""
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    cutoff = time.time() - STALE_SECONDS
+    for old in directory.glob('export-*.json'):
+        with contextlib.suppress(OSError):
+            if old.stat().st_mtime < cutoff:
+                old.unlink()
+    fd, name = tempfile.mkstemp(dir=directory, prefix=f"export-{profile['id']}-", suffix='.json')
+    path = Path(name)
+    try:
+        with os.fdopen(fd, 'wb', buffering=0) as out, contextlib.closing(_pieces(db, profile, exported_at, page_size)) as pieces:
+            for piece in pieces:
+                out.write(piece)
+    except BaseException:
+        path.unlink(missing_ok=True)
+        raise
+    return path
+
+
+def _take_export_lock(data_dir, profile_id: int) -> int | None:
+    """Take the profile's one export in flight (a lock file in the data folder); the descriptor, or None while another holds it."""
+    fd = os.open(Path(data_dir) / f'.export-{profile_id}.lock', os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        os.close(fd)
+        return None
+    return fd
+
+
+def _release_export_lock(fd: int) -> None:
+    os.close(fd)
+
+
+def _chunks(handle):
+    while chunk := handle.read(CHUNK_BYTES):
+        yield chunk
+
+
 @client.route('/me/export', methods=['GET'])
 @library_limit
 def export_my_data():
-    return Response(stream_export(get_database(), g.client_profile, now_ms()), mimetype='application/json')
+    db = get_database()
+    profile_id = g.client_profile['id']
+    lock = _take_export_lock(db.data_dir, profile_id)
+    if lock is None:
+        return retry_after_response('An export of this profile is already running; try again shortly', EXPORT_RETRY_SECONDS,
+                                    429, in_body=True, extra={'pollAfter': EXPORT_RETRY_SECONDS})
+    try:
+        path = spool_export(db, g.client_profile, now_ms(), export_dir(db.data_dir))
+        handle = path.open('rb')
+    except BaseException as exc:
+        _release_export_lock(lock)
+        if not isinstance(exc, OSError):
+            raise
+        logger.error('The export of profile %d could not be written: %s', profile_id, exc)
+        return client_error('The export could not be written', 500)
+
+    def finish():
+        handle.close()
+        path.unlink(missing_ok=True)
+        _release_export_lock(lock)
+
+    response = Response(_chunks(handle), mimetype='application/json')
+    response.content_length = path.stat().st_size
+    response.call_on_close(finish)
+    return response
 
 
 @client.route('/me/data', methods=['DELETE'])

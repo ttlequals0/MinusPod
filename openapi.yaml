@@ -18204,7 +18204,7 @@ paths:
       tags: [Client]
       operationId: clientExportProfile
       summary: Everything stored for this profile, as one JSON file
-      description: The profile, the shows that it follows with their routes, its episode progress, Up Next, and shared items, in the MinusPod import format, with every stored listening session and the monthly totals as rollups, which are rows for sessions already rolled up plus one row per show and month for the daily counters that still count. The file is built in memory. It has no reports, because the server stores none. It has no device token, feed key, or limit counter. A followed show includes its feedUrl and the enclosureUrl of its episodes, even when the feed is flagged private. A show that the profile does not follow, but that has progress or Up Next entries, omits both for a private feed.
+      description: The profile, the shows that it follows with their routes, its episode progress, Up Next, and shared items, in the MinusPod import format, with every stored listening session and the monthly totals as rollups, which are rows for sessions already rolled up plus one row per show and month for the daily counters that still count. The file is written to a temporary file inside one short database snapshot, sessions read a page at a time, and then sent from that file, which is deleted when the response ends or the client disconnects; so the file is consistent whatever the client does. A profile has one export at a time, and a second one is refused with 429 and Retry-After. A write that fails, such as a full disk, is a 500 and leaves no file. It has no reports, because the server stores none. It has no device token, feed key, or limit counter. A followed show includes its feedUrl and the enclosureUrl of its episodes, even when the feed is flagged private. A show that the profile does not follow, but that has progress or Up Next entries, omits both for a private feed.
       security: [{ deviceToken: [] }]
       responses:
         '200':
@@ -18220,6 +18220,7 @@ paths:
                   version: { type: integer, enum: [1] }
         '401': { $ref: '#/components/responses/ClientUnauthorized' }
         '429': { $ref: '#/components/responses/ClientRateLimited' }
+        '500': { $ref: '#/components/responses/ServerError' }
 
   /client/me/data:
     delete:
