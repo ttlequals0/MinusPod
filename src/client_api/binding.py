@@ -33,14 +33,15 @@ def _same_link(url: str) -> str:
 def join_same_audio(db, fetched: FetchedFeed) -> dict | None:
     """The existing feed that serves the fetched feed's audio, else None.
 
-    A feed qualifies when JOIN_MATCHES of the fetched feed's latest episodes have its audio link, or every one of them when
-    the fetched feed has fewer. An administrator's feed is preferred, then the oldest. One indexed read, and a second for the
+    A feed qualifies when JOIN_MATCHES distinct audio links of the fetched feed's latest episodes are held by it, or every
+    distinct link when the fetched feed has fewer. An administrator's feed is preferred, then the oldest. One indexed read, and a second for the
     qualifying feeds' rows.
     """
-    links = [_same_link(url) for url in fetched.enclosures]
+    raw = [url for url in fetched.enclosures if url and url.strip()]
+    links = list(dict.fromkeys(_same_link(url) for url in raw))
     if not links:
         return None
-    stored = db.get_podcast_ids_by_enclosures(list(dict.fromkeys([*fetched.enclosures, *links])))
+    stored = db.get_podcast_ids_by_enclosures(list(dict.fromkeys([*raw, *links])))
     matched: dict[int, set[str]] = {}
     for url, podcast_ids in stored.items():
         for podcast_id in podcast_ids:

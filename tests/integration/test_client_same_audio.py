@@ -6,7 +6,7 @@ import pytest
 
 from tests.client_helpers import new_feeds_used_today
 from tests.integration.test_client_library import (  # noqa: F401  (fixtures)
-    BASE, PW, client, db, device, feed_xml, put_show, seed_feed, web,
+    BASE, PW, client, db, device, feed_xml, put_show, second, seed_feed, web,
 )
 
 from client_api.playback import show_key
@@ -147,3 +147,38 @@ def test_an_administrator_adding_the_feed_is_not_joined(client, db, web):
         response = client.post('/api/v1/feeds', json={'sourceUrl': B_URL, 'slug': 'admin-b'}, headers={'X-CSRF-Token': token})
     assert response.status_code == 201
     assert db.get_podcast_row('admin-b')['source_url'] == B_URL and len(podcast_rows(db)) == 2
+
+
+def test_a_link_repeated_in_several_items_counts_once(client, db, device, web):
+    feed_a(db)
+    serve(web, B_URL, [audio(0)] * 9 + [audio(5, 'https://other.example.net/b')])
+    body = put_show(client, derived_guid(B_URL), device(), feedUrl=B_URL).get_json()
+    assert body['slug'] != 'show-a' and len(podcast_rows(db)) == 2
+
+
+def test_a_feed_of_one_distinct_link_repeated_joins_by_the_short_feed_rule(client, db, device, web):
+    feed_a(db)
+    serve(web, B_URL, [audio(0)] * 10)
+    assert put_show(client, derived_guid(B_URL), device(), feedUrl=B_URL).get_json()['slug'] == 'show-a'
+
+
+def test_a_later_follower_joins_an_earlier_device_added_feed_unless_an_administrators_feed_has_the_audio(
+        client, db, device, second, web):
+    feed_a(db, slug='by-device')
+    db.get_connection().execute("UPDATE podcasts SET device_added = 1 WHERE slug = 'by-device'")
+    db.get_connection().commit()
+    serve(web, B_URL, mixed(4))
+    assert put_show(client, derived_guid(B_URL), second, feedUrl=B_URL).get_json()['slug'] == 'by-device'
+    feed_a(db, slug='by-admin')
+    other = 'https://mirror.example.net/c.xml'
+    serve(web, other, mixed(4))
+    assert put_show(client, derived_guid(other), device(), feedUrl=other).get_json()['slug'] == 'by-admin'
+
+
+def test_empty_links_never_match(client, db, device, web):
+    feed_a(db)
+    seed_episodes(db, 'show-a', ['', '', ''])
+    web.feeds[B_URL] = feed_xml('Show', items=[]).replace('</channel>', ''.join(
+        f'<item><title>E{n}</title><guid>g{n}</guid><enclosure url="" type="audio/mpeg" length="1"/></item>' for n in range(3)) + '</channel>')
+    body = put_show(client, derived_guid(B_URL), device(), feedUrl=B_URL).get_json()
+    assert body['slug'] != 'show-a'
