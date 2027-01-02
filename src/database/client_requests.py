@@ -36,7 +36,7 @@ class ClientRequestMixin:
         return self._used_in(self.get_connection(), profile_id, local_day(instance_zone(self)))
 
     def requests_used_today_by_profile(self) -> dict[int, int]:
-        """Counted requests of the current UTC day since each profile's last reset, for profiles that have any."""
+        """Counted requests of the current day in the instance time zone since each profile's last reset, for profiles that have any."""
         rows = self.get_connection().execute(
             f"""SELECT r.profile_id, COUNT(*) AS used FROM client_processing_requests r
                 JOIN profiles p ON p.id = r.profile_id
