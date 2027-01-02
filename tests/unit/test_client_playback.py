@@ -306,7 +306,7 @@ def test_paused_processing_holds_a_queued_episode(db):
     assert 'queuePosition' not in got
 
 
-@pytest.mark.parametrize('reason,resumes,wait_reason', [
+@pytest.mark.parametrize('reason,resumes_in,wait_reason', [
     ('manual_rate_limit', 900, 'rate_limited'),
     ('provider_rate_limit', 900, 'rate_limited'),
     ('provider_account_changed', None, 'rate_limited'),
