@@ -924,6 +924,8 @@ Client routes:
 - `POST /api/v1/client/me/pairing` - Create a pairing code for the profile of the token. The new device is recorded as paired by this device.
 - `POST /api/v1/client/listening/sync` - Exchange listening changes for the profile of the token. See [Listening progress](#listening-progress).
 - `GET /api/v1/client/listening/up-next` - The Up next list of the profile.
+- `GET /api/v1/client/feeds/{slug}/episodes` - The episodes of one show, latest first, in pages of `limit` (default 50, at most 200) with an opaque `cursor`. Each row has its `playback` object and this profile's `progress`. Limited to 60 per minute per device, shared with the other library routes.
+- `GET /api/v1/client/feeds/{slug}/episodes/{episode_id}/playback` - The playback answer for one episode: its `state`, the feed route URLs, `mediaVersion`, and `pollAfter`. Limited to 60 per minute per device, shared with the other status routes.
 - `GET /api/v1/client/capabilities` - The server version, the contract version, the server identity, the enabled features, and the limits.
 
 Admin routes for the client API. They accept a session or an API token unless stated.

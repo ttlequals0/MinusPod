@@ -18163,7 +18163,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ClientError' }
-        '429': { $ref: '#/components/responses/RateLimited' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
 
   /client/listening/up-next:
     get:
@@ -18179,6 +18179,46 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ListeningUpNext' }
         '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+
+  /client/feeds/{slug}/episodes:
+    get:
+      tags: [Client]
+      operationId: clientFeedEpisodes
+      summary: The episodes of one show, latest first
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/slug' }
+        - { $ref: '#/components/parameters/pageLimit' }
+        - { $ref: '#/components/parameters/pageCursor' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientEpisodePage' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+
+  /client/feeds/{slug}/episodes/{episode_id}/playback:
+    get:
+      tags: [Client]
+      operationId: clientPlayback
+      summary: Everything a player requires for one episode
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/slug' }
+        - { $ref: '#/components/parameters/episode_id' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClientEpisode' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
 
   /profiles:
     get:
@@ -18423,6 +18463,17 @@ components:
       description: 'A device token from the pairing claim, sent as Authorization Bearer mpd_... Valid on the client path only. An API token is rejected there, and a device token is rejected on the admin API.'
 
   parameters:
+    pageLimit:
+      name: limit
+      in: query
+      required: false
+      schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+    pageCursor:
+      name: cursor
+      in: query
+      required: false
+      description: nextCursor from the previous page.
+      schema: { type: string }
     correction_id:
       name: correction_id
       in: path
@@ -21825,6 +21876,10 @@ components:
         newDuration:
           type: [number, 'null']
           description: Duration after ad removal in seconds
+        mediaVersion:
+          type: [integer, 'null']
+          minimum: 0
+          description: The version of the published cut as stored, or null when there is none. The audio, transcript and chapter responses of the feed routes state the same number in the Media-Version header.
         adsRemoved:
           type: integer
           description: Rendered cuts in the output audio. Markers merged into one cut count once.
@@ -28449,6 +28504,75 @@ components:
             code: { $ref: '#/components/schemas/ClientErrorCode' }
             resetAt: { type: integer, minimum: 0, description: 'Present with daily_request_limit.' }
 
+    Person:
+      type: object
+      description: The attributes of podcast:person.
+      required: [name]
+      properties:
+        name: { type: string }
+        role: { type: [string, 'null'] }
+        group: { type: [string, 'null'] }
+        img: { type: [string, 'null'] }
+        href: { type: [string, 'null'] }
+
+    PlaybackState:
+      type: string
+      enum: [ready, streaming_preview, queued, processing, waiting, awaiting_approval, failed, not_requested, audio_removed, passthrough, direct]
+      description: What can be played now. A client must treat an unknown value as not playable and must not fail.
+    Playback:
+      type: object
+      required: [state, publisherAudioUrl, pollAfter]
+      properties:
+        state: { $ref: '#/components/schemas/PlaybackState' }
+        mediaVersion: { type: [integer, 'null'], minimum: 0 }
+        provisional: { type: boolean }
+        provisionalReason: { type: [string, 'null'], enum: [preview, known_ads_only, null] }
+        replacesVersion: { type: [integer, 'null'], minimum: 0, description: 'On queued, processing, and waiting, when an earlier cut existed. A copy of that version on the device is still valid to play.' }
+        canRequest: { type: boolean, description: 'On audio_removed.' }
+        audioUrl: { type: [string, 'null'], format: uri, description: 'May be on a different host from the server. A client uses this URL, transcriptUrl, and chaptersUrl as given and never builds one.' }
+        transcriptUrl: { type: [string, 'null'], format: uri }
+        chaptersUrl: { type: [string, 'null'], format: uri }
+        durationSeconds: { type: [number, 'null'], minimum: 0 }
+        adSecondsRemoved: { type: [number, 'null'], minimum: 0 }
+        queuePosition: { type: [integer, 'null'], minimum: 0 }
+        stage: { type: [string, 'null'] }
+        progress: { type: [number, 'null'], minimum: 0, maximum: 1 }
+        waitReason: { type: [string, 'null'], enum: [service_offline, rate_limited, sponsorblock, paused, outside_schedule, null] }
+        waitUntil: { type: [integer, 'null'], minimum: 0 }
+        retryable: { type: [boolean, 'null'], description: 'On failed. False for a permanent failure.' }
+        publisherAudioUrl: { type: [string, 'null'], format: uri }
+        originalUrl: { type: [string, 'null'], format: uri, description: 'The client route for the server''s original, when it is retained.' }
+        pollAfter: { type: integer, minimum: 1, description: 'Seconds to wait before the next status request.' }
+    ClientEpisode:
+      type: object
+      required: [showKey, slug, episodeId, title, playback]
+      properties:
+        showKey: { type: string, format: uuid }
+        slug: { type: string }
+        episodeId: { type: string, pattern: '^[0-9a-f]{12}$' }
+        title: { type: string }
+        showTitle: { type: [string, 'null'] }
+        publishedAt: { type: [integer, 'null'], minimum: 0 }
+        artworkUrl: { type: [string, 'null'], format: uri }
+        description: { type: [string, 'null'] }
+        persons: { type: array, items: { $ref: '#/components/schemas/Person' } }
+        playback: { $ref: '#/components/schemas/Playback' }
+        progress:
+          type: [object, 'null']
+          description: This profile's position, converted to the current cut.
+          properties:
+            positionSeconds: { type: number, minimum: 0 }
+            played: { type: boolean }
+            approximate: { type: boolean }
+            converted: { type: boolean }
+            changedAt: { type: integer, minimum: 0 }
+    ClientEpisodePage:
+      type: object
+      required: [episodes, nextCursor]
+      properties:
+        episodes: { type: array, items: { $ref: '#/components/schemas/ClientEpisode' } }
+        nextCursor: { type: [string, 'null'] }
+
     Username: { type: string, pattern: '^[a-z0-9._-]{5,32}$', description: 'Unique on the server. Compared without regard to case.', example: owner }
 
     ClientPing:
@@ -28646,6 +28770,9 @@ components:
       schema:
         type: integer
         minimum: 1
+    MediaVersion:
+      description: The Media-Version header. The media version that this audio, transcript, or chapter response belongs to. Sent on the feed routes. A response that does not originate from the server may omit it, and a client then uses mediaVersion from the playback object.
+      schema: { type: integer, minimum: 0 }
 
   responses:
     BadRequest:
@@ -28721,6 +28848,20 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/RateLimitError'
+
+    ClientRateLimited:
+      description: The device exceeded the allowance for this group of routes, or polled sooner than pollAfter. Never counted toward the lockout.
+      headers:
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
+      content:
+        application/json:
+          schema:
+            allOf:
+              - { $ref: '#/components/schemas/RateLimitError' }
+              - type: object
+                required: [pollAfter]
+                properties:
+                  pollAfter: { type: integer, minimum: 1, description: 'Seconds, the same value as Retry-After.' }
 
     ClientUnauthorized:
       description: No device token, or one that is unknown or revoked. code is invalid_token.

@@ -169,6 +169,11 @@ def _normalized(url: str) -> str:
     return urlunsplit((parts.scheme, netloc, parts.path, parts.query, ''))
 
 
+def derived_guid(url: str | None) -> str | None:
+    """The guid derived from a feed address, for a feed that has no shareable source guid."""
+    return compute_feed_guid(_normalized(url)) if url else None
+
+
 def declared_guid(raw: str | None) -> str | None:
     """A declared podcast:guid trimmed and lowercased when it is a valid, non-nil UUID."""
     value = (raw or '').strip().lower()
