@@ -14,7 +14,7 @@ release notes.
 
 - The four 2.x listening routes are removed with no alias: `POST /api/v1/listening/sync`, `GET /api/v1/listening/up-next`, `DELETE /api/v1/listening`, and `GET /api/v1/feeds/{slug}/episodes/{episode_id}/listening`. The `listening` field of episode detail is also removed (#1318).
 - Listening sync now requires a paired device. An existing sync client cannot sync again until it is paired, and an API token no longer works for sync.
-- The web player no longer records listening on the server. It retains its resume position in the browser only.
+- The web player no longer records listening on the server. It retains its resume position only in the browser.
 - The listening data of a single feed can no longer be cleared. Clearing removes everything for one profile.
 - A database that 3.0 has migrated cannot be opened by 2.x. To return to 2.x, restore the snapshot that the first 3.0 start took.
 
@@ -33,14 +33,14 @@ release notes.
 - Device management is a Settings category with Profiles, Server, Limits, and Episodes in use sections. Profiles covers profiles, devices, and pairing, and Server covers the server name and the address list. Limits has eleven fields: four for devices and pairing, four for listening data, and three for requests and new feeds.
 - The client API under `/api/v1/client`: ping, pairing claim, devices, capabilities, listening sync, and Up Next. The routes are listed in `openapi.yaml`, and the contract version is 1.
 - `MINUSPOD_CLIENT_PORT` is an optional third port for listening apps. It serves the feed routes and the client path, and everything else on it returns an empty 404. The client path is not served via Culvert.
-- Up Next can be changed with `edits` (`add`, `remove`, `move`, and `clear`) as well as replaced whole. The list is limited to 500 entries.
+- Up Next can be changed with `edits` (`add`, `remove`, `move`, and `clear`) as well as replaced entirely. The list is limited to 500 entries.
 - Items in listening sync have a `schema` number that the app defines. The server stores it unchanged.
 - Deletion markers are removed after the retention period, 30 days by default (`eventRetentionDays`). A device whose cursor is older than a removed marker receives `resync: true` and replaces its local copy.
 - The configuration export stores listening data for each profile. A 2.x export still imports, and its listening data goes to the first profile.
 - **Clear profile listening data** in Settings > Data and security > Data management clears one profile's data after prompting for a profile. Its paired apps learn of this on their next sync.
 - **Clear web player positions** in the same place removes the resume positions that the web player saved in the browser. It changes nothing on the server.
 - A paired device receives a device feed key with its token. The key works on every feed route, is revoked with the device, and cannot sync or read settings. The server stores its secret encrypted so that it can build keyed links.
-- `GET /api/v1/client/feeds/{slug}/episodes` and the playback route return a `playback` object for each episode: its state, file URLs, media version, and `pollAfter`. Up Next items have it too. Each route is limited per device, for example 60 status requests per minute.
+- `GET /api/v1/client/feeds/{slug}/episodes` and the playback route return a `playback` object for each episode: its state, file URLs, media version, and `pollAfter`. Up Next items have it as well. Each route is limited per device, for example 60 status requests per minute.
 - `POST /api/v1/client/episodes/prepare` queues episodes for a paired device. Each profile can request 50 episodes per day by default, and a request over the limit queues nothing and returns 429 with the reset time. The day resets at midnight in the server's time zone.
 - An audio request with a device feed key that would start processing counts against the same daily limit. Settings > Device management > Profiles shows the requests each profile made today and has a **Reset today's requests** action.
 - Device management > Limits has two new fields: **Requests per profile per day** (Default: 50, 1 to 1000) and **Latest episodes per request** (Default: 10, 1 to 50).
@@ -50,12 +50,12 @@ release notes.
 - Retention skips an episode that a profile has in Up Next, has partly played within 30 days, or requested and is still queued or running. `retentionProtectInUse` and `retentionProtectDays` in `GET/PUT /api/v1/settings/client` control this. In Settings > Device management > Episodes in use, **Protect episodes in use from cleanup** and **Partly played within (days)** set the same values.
 - A media address (#1343) moves episode file links in feeds to a proxy or CDN. Set it in Settings > Authenticated feeds or with `MEDIA_BASE_URL`. Feed URLs and GUIDs do not change, and **Test media address** checks that both addresses answer alike.
 - Feed keys remain on the feed address unless **Send feed keys to the media address** is enabled. Changing the address to another host turns the switch off, and a feed that would send a key to the media address otherwise returns 503. A feed's **Media address** row overrides the address for that feed.
-- A profile has a library of followed shows, each with a route of `direct` or `minuspod`. Apps follow, unfollow, and set the route through `/api/v1/client/library`, and each show has a `showKey` that the server returns and the app adopts. Unfollowing never deletes a feed.
-- Direct mode is a new per-feed processing mode. The server lists the feed's episodes and never downloads or processes them, the served feed names the publisher's audio, and the processing actions return 409. It is for subscribed feeds only, each feed in `GET /api/v1/feeds` has a `directModeAllowed` flag, and the web UI offers it in the Processing mode select.
-- `POST /api/v1/client/library/match` follows the shows of an app's local library at the first pairing, up to 500 per request. Shows that the server holds are followed, and new ones are added as direct feeds. Each show receives its own result with a failure category. One match of a profile runs at a time, and a second returns 429 with `Retry-After`.
-- A profile can add 50 new feeds a day by default. `newFeedsPerDay` in `GET/PUT /api/v1/settings/client` and **New feeds per profile per day** in Settings > Device management > Limits change it. A follow over the limit returns 429 with `resetAt`. Each profile also has a lifetime allowance of 500 new feeds that a library match can add outside the limit.
-- A feed that a paired device adds is fetched under public-only rules, whatever `MINUSPOD_ALLOW_PRIVATE_FEED_HOSTS` allows for your own feeds. Changing its source address in the web UI lifts these rules, and a configuration import never does.
-- Discovery routes for apps: podcast search, charts by category and country, YouTube search, a feed preview that stores nothing, search of followed shows, people search, and share links. A share link is `null` unless the feed's address is judged public.
+- A profile has a library of followed shows, each with a route of `direct` or `minuspod`. Apps follow, unfollow, and set the route via `/api/v1/client/library`, and each show has a `showKey` that the server returns and the app adopts. Unfollowing never deletes a feed.
+- Direct mode is a new per-feed processing mode. The server lists the feed's episodes and never downloads or processes them. The served feed names the publisher's audio, and the processing actions return 409. It is available only for subscribed feeds. Each feed in `GET /api/v1/feeds` has a `directModeAllowed` flag, and the web UI offers the mode in the Processing mode select.
+- `POST /api/v1/client/library/match` follows the shows of an app's local library at the first pairing, up to 500 per request. Shows that the server holds are followed, and new shows are added as direct feeds. Each show receives its own result with a failure category. One match of a profile runs at a time, and a second returns 429 with `Retry-After`.
+- A profile can add 50 new feeds per day by default. `newFeedsPerDay` in `GET/PUT /api/v1/settings/client` and **New feeds per profile per day** in Settings > Device management > Limits change it. A follow over the limit returns 429 with `resetAt`. Each profile also has a lifetime allowance of 500 new feeds that a library match can add outside the limit.
+- A feed that a paired device adds is fetched under public-only rules, whatever `MINUSPOD_ALLOW_PRIVATE_FEED_HOSTS` allows for the feeds that an administrator adds. Changing its source address in the web UI lifts these rules, and a configuration import never does.
+- Discovery routes for apps include podcast search, charts by category and country, YouTube search, a feed preview that stores nothing, search of followed shows, people search, and share links. A share link is `null` unless the feed's address is judged public, and `t` (seconds on the original audio) adds a `#t=` position to the episode link.
 - Transcript hits in the client search have `positionSeconds` on the current cut and the `mediaVersion` that it applies to, for up to 10 hits of a request. Library shows and episodes also return the Podcasting 2.0 `persons`, `podroll`, and `funding` fields.
 - Feeds have a follower count, `followerCount` in the API, and the dashboard shows it on each feed. `GET /api/v1/feeds?followers=none` and the **No followers** filter list the feeds that nobody follows.
 - Audio, transcript, and chapters responses have the header `X-MinusPod-Media-Version`, and episode responses have `mediaVersion`, so a client can tell whether it holds the current cut.
@@ -63,7 +63,7 @@ release notes.
 
 ### Fixed
 
-- A feed key could be added to a third-party link inside a feed when the publisher's text contained this server's address. Only the links that MinusPod writes itself now receive a key, and a cached feed records its own address and key state in a comment at the top.
+- A feed key could be added to a third-party link inside a feed when the publisher's text contained this server's address. Only the links that MinusPod writes now receive a key, and a cached feed records its address and key state in a comment at the top.
 - A cached feed that could not be repaired was fetched from the publisher on every request. A repair now waits for the refresh hold and for at least 60 seconds after the last attempt. Turning feed authentication on or off, changing the key, or changing the server or media address now updates a cached feed's links in place without a fetch. Feeds cached by an earlier version are marked at the first request or by a background pass at startup.
 
 ## [2.107.7] - 2027-01-01

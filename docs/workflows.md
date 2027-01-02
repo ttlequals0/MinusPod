@@ -164,8 +164,8 @@ Direct mode lists a feed's episodes and processes nothing. The served feed diffe
 
 - A request to the episode's MinusPod audio address, for example from an older link, receives a 302 redirect to the publisher's audio. The server first checks that address under the feed's fetch rules, and a rejected address returns 404. Nothing is downloaded or queued.
 - A refresh lists new episodes and never queues them, and auto-process does not apply. Transcribing, detecting, cutting, and Streaming JIT are unavailable. Each processing action returns 409 and starts nothing.
-- Processed audio that remains on disk from an earlier mode is not served and is not listed. Retention removes it later. Switching the mode back to Standard or another mode resumes processing for new episodes, and the history of the feed is retained.
-- A paired app reports the `direct` playback state for every episode of the feed and plays `publisherAudioUrl`. A feed that a paired device adds is a direct feed until a device asks for MinusPod processing. See [API and webhooks > The library](api-and-webhooks.md#the-library).
+- Processed audio that remains on disk from an earlier mode is not served and is not listed. Retention removes it later. Switching the mode to Standard or another mode resumes processing for new episodes, and the history of the feed is retained.
+- A paired app reports the `direct` playback state for every episode of the feed and plays `publisherAudioUrl`. A feed that a paired device adds is a direct feed until a device requests MinusPod processing. See [API and webhooks > The library](api-and-webhooks.md#the-library).
 - Subscribers of the MinusPod feed address receive the direct enclosures, so an app that plays them never contacts the server for audio. The server records no download for them.
 
 A single episode can also be set to pass-through, which overrides the feed mode

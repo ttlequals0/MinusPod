@@ -112,7 +112,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **DAI (dynamic ad insertion)** - Ads spliced into the audio by the publisher's server at download time, so every download can have a different ad load. The same episode can run 46 minutes on one fetch and 55 on the next. [How It Works > Cross-Fetch Differential](how-it-works.md#cross-fetch-differential)
 
-**Daily request limit** - The number of processing requests that one profile can make each day, 50 by default. A request over the limit is refused as a whole with 429, and the count resets at midnight in the server's time zone. [API & Webhooks > Requesting processing](api-and-webhooks.md#requesting-processing)
+**Daily request limit** - The number of processing requests that one profile can make each day, 50 by default. A request over the limit is rejected as a whole with 429, and the count resets at midnight in the server's time zone. [API & Webhooks > Requesting processing](api-and-webhooks.md#requesting-processing)
 
 **Defined pattern** - A user-created or AdSieve ad pattern. When its match's category resolves to Keep or Mark, the feed's Known ad patterns override determines what happens instead; by default, it cuts the match. An auto-learned pattern is not defined and follows its category's action like any detection. [How It Works > Pattern Learning](how-it-works.md#pattern-learning)
 
@@ -120,7 +120,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Deno** - The JavaScript runtime that yt-dlp uses to solve YouTube's player challenges. Both images install a pinned, checksum-verified copy. [YouTube Feeds > Troubleshooting](youtube-feeds.md#troubleshooting)
 
-**Device feed key** - The feed credential that a paired device receives with its device token. It is valid for every feed, fetches feeds and their files only, and is revoked when the device is removed. [Security > Device feed keys](security-and-storage.md#device-feed-keys)
+**Device feed key** - The feed credential that a paired device receives with its device token. It is valid for every feed, fetches only feeds and their files, and is revoked when the device is removed. [Security > Device feed keys](security-and-storage.md#device-feed-keys)
 
 **Detections Not Cut** - The episode page section listing regions the detector flagged but left in the audio: rejected by validation, below the confidence threshold, or vetoed by the reviewer. A row with a saved correction includes a Remove correction button. [How It Works > Post-Detection Validation](how-it-works.md#post-detection-validation)
 
@@ -138,7 +138,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Dormant feed** - A feed that no podcast app has fetched for the set number of days, so new episodes are no longer auto-processed until an app fetches it again. Off by default. [Configuration > Dormant feeds](configuration.md#dormant-feeds)
 
-**Direct (processing mode)** - The per-feed preset that lists a feed's episodes and processes nothing. The served feed names the publisher's own audio, so no ad is cut, and every processing action returns 409. Apps that a profile pairs use it for a show that the profile follows with the `direct` route. [Episode Processing Workflows > Processing modes](workflows.md#processing-modes)
+**Direct (processing mode)** - The per-feed preset that lists a feed's episodes and processes nothing. The served feed names the publisher's own audio, so no ad is cut, and every processing action returns 409. A paired app uses it for a show that its profile follows with the `direct` route. [Episode Processing Workflows > Processing modes](workflows.md#processing-modes)
 
 **Download history** - The History page's Downloads tab: one row per client download of episode audio, with time, client IP, optional location, subscriber label or device, and client app. Repeat requests from one client within 15 minutes merge into one row, and rows are pruned after 90 days by default. [Download History](download-history.md)
 
@@ -372,7 +372,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Resurrected** - A detection the validator rejected that the Ad Reviewer overruled and restored to the cut list. [Configuration > Ad Reviewer](configuration.md#ad-reviewer)
 
-**Retention** - How long processed audio is retained before the episode resets to Discovered with an "Audio removed" chip. If a podcast app requests it, it is processed again. Retention skips an episode that a profile has in Up next, partly played, or requested and still queued. The pre-cut original can have a separate shorter window, and any feed can override the entire window on its settings page. [Configuration > Per-feed retention](configuration.md#per-feed-retention)
+**Retention** - How long processed audio is retained before the episode resets to Discovered with an "Audio removed" chip. If a podcast app requests it, it is processed again. Retention skips an episode that is in a profile's Up next, partly played, or requested and still queued. The pre-cut original can have a separate shorter window, and any feed can override the entire window on its settings page. [Configuration > Per-feed retention](configuration.md#per-feed-retention)
 
 **Retired pattern** - A pattern disabled after an approved cleanup suggestion because it has gone unused. Its record is retained, and the approval can be undone if it has not been changed afterward. [Pattern Cleanup > Suggestion kinds](pattern-cleanup.md#suggestion-kinds)
 
@@ -410,7 +410,7 @@ Terms the app uses, in plain words, each linked to the docs that cover it. If a 
 
 **Short ask** - A 2- to 40-second host ask (subscribe, rate, or the host's own promotion) or a sponsor thank-you. The model flags it when Detect short host asks and sponsor thanks is enabled. It retains its segment category and follows that category's action. [Configuration > Segment categories](configuration.md#segment-categories)
 
-**Show key** - The UUID that identifies a show across servers and apps. A feed that an administrator added uses its declared `podcast:guid`, else a key derived from its address. A feed that a device added always uses the key derived from its own address. [API & Webhooks > Show keys](api-and-webhooks.md#show-keys)
+**Show key** - The UUID that identifies a show across servers and apps. A feed that an administrator added uses its declared `podcast:guid` or, if none is declared, a key derived from its address. A feed that a device added always uses the key derived from its own address. [API & Webhooks > Show keys](api-and-webhooks.md#show-keys)
 
 **Silence snap** - Nudges a cut boundary to the nearest silence so the edit falls between words rather than inside one. See Precise cut edges for the global setting that goes further. [Audio Cues > Silence snap](audio-cues.md#silence-snap)
 
