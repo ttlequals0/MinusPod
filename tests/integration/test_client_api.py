@@ -159,7 +159,7 @@ def test_every_client_rule_but_ping_and_claim_needs_a_token(anon):
         assert rule.rule.startswith(BASE + '/')
         if rule.endpoint in EXEMPT_ENDPOINTS:
             continue
-        url = re.sub(r'<[^>]+>', 'x', rule.rule)
+        url = re.sub(r'<[^>]+>', 'x', re.sub(r'<int:[^>]+>', '1', rule.rule))
         for method in rule.methods - {'HEAD', 'OPTIONS'}:
             resp = anon.open(url, method=method)
             assert resp.status_code == 401, f'{method} {rule.rule}'
@@ -532,6 +532,6 @@ def test_capabilities_match_the_contract(db, owner, anon):
     assert body['limits']['syncItemsPerRequest'] == 500 and body['limits']['devicesPerProfile'] == 25
     features = body['features']
     assert features['poke'] == [] and features['feedbackMode'] == 'review'
-    assert {name for name, v in features.items() if v is True} == {'directFeeds', 'deviceCanAddProcessedShow'}
+    assert {name for name, v in features.items() if v is True} == {'directFeeds', 'deviceCanAddProcessedShow', 'sessions'}
     db.set_setting('client_max_devices_per_profile', '7', is_default=False)
     assert anon.get(f'{BASE}/capabilities', headers=_bearer(token)).get_json()['limits']['devicesPerProfile'] == 7

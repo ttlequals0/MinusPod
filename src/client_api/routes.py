@@ -154,7 +154,7 @@ def capabilities():
         'server': server_json(db),
         # A feature is true only when the client path serves it today.
         'features': {
-            'streaming': False, 'sessions': False, 'directFeeds': True,
+            'streaming': False, 'sessions': True, 'directFeeds': True,
             'feedbackMode': db.get_setting('client_feedback_mode') or DEFAULT_FEEDBACK_MODE,
             'sponsorBlockVotes': False, 'poke': [], 'vapidPublicKey': None, 'gpodder': False,
             'deviceCanAddProcessedShow': client_bool_setting(db, 'deviceCanAddProcessedShow'),

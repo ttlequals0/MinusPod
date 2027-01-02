@@ -223,6 +223,8 @@ OWN_TESTS = {
     '/client/library', '/client/feeds/{slug}', '/client/library/latest',
     '/client/podcast-search', '/client/podcast-search/top', '/client/youtube/search', '/client/people/episodes', '/client/search',
     '/client/feeds/{slug}/episodes/{episode_id}/share', '/client/me/export',
+    '/client/listening/stats', '/client/listening/stats/summary', '/client/listening/history',
+    '/client/listening/wrap/{year}', '/client/listening/insights',
 }
 
 UNCOVERED = {
