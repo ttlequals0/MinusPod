@@ -716,3 +716,168 @@ def test_stored_channel_fields_are_cleaned_again_before_they_are_returned(client
     assert show['persons'] == [{'name': 'Ok', 'role': None, 'group': None, 'img': None, 'href': None}]
     assert show['podroll'] == [{'feedGuid': 'g' * 100}]
     assert show['funding'] == [{'url': 'https://donate.example.com/', 'text': 'x' * 200}]
+
+
+SEARCH = '/client/search'
+
+
+def seed_transcript(db, slug, episode_id, text, *, cuts=None, version=None):
+    db.save_episode_details(slug, episode_id, transcript_text=text)
+    db.save_original_transcript(slug, episode_id, text)
+    if cuts is not None:
+        db.save_chapters_and_applied_cuts(slug, episode_id, '{"chapters": []}', cuts)
+    if version is not None:
+        db.upsert_episode(slug, episode_id, status='processed', processed_version=version,
+                          processed_file=f'{slug}/{episode_id}_v{version}.mp3')
+    db.index_episodes([(episode_id, slug)])
+
+
+def timed(*lines):
+    return '\n'.join(f'[00:{int(start) // 60:02d}:{start % 60:06.3f} --> 00:{int(start) // 60:02d}:{start % 60 + 4:06.3f}] {words}'
+                     for start, words in lines)
+
+
+def search_get(client, device, query, **kwargs):
+    return client.get(f'{BASE}/search?{query}', headers=device(), **kwargs)
+
+
+@pytest.fixture
+def library(db):
+    owner = db.first_profile_id()
+    seed_feed(db, 'talk-show', follow_for=owner)
+    seed_feed(db, 'other-show')
+    seed_episode(db, 'talk-show', 'ffffffffff01', '2026-03-01T00:00:00Z', title='Lighthouse keepers')
+    seed_episode(db, 'talk-show', 'ffffffffff02', '2026-02-01T00:00:00Z', title='Gardening')
+    seed_episode(db, 'other-show', 'ffffffffff03', '2026-02-02T00:00:00Z', title='Lighthouse tour')
+    seed_transcript(db, 'talk-show', 'ffffffffff02', timed((0, 'Welcome to the show'), (100, 'Today the lighthouse keeper speaks'),
+                                                          (200, 'Goodbye')),
+                    cuts=[{'start': 50.0, 'end': 80.0, 'replacement_duration': 0.0}], version=3)
+    seed_transcript(db, 'other-show', 'ffffffffff03', timed((10, 'The lighthouse in another show')))
+    return owner
+
+
+def test_a_search_returns_title_hits_and_transcript_hits_with_a_position_on_the_current_cut(client, db, device, library):
+    """GET /client/search: each transcript hit has a position in seconds on the current cut and the media version."""
+    response = search_get(client, device, 'q=lighthouse')
+    assert_response_conforms('get', SEARCH, response)
+    hits = response.get_json()['hits']
+    assert [(h['type'], h['episode']['episodeId']) for h in hits] == [('episode', 'ffffffffff01'), ('transcript', 'ffffffffff02')]
+    spoken = hits[1]
+    assert spoken['positionSeconds'] == 70.0 and spoken['mediaVersion'] == 3
+    assert 'lighthouse' in spoken['snippet'].lower() and '\x02' not in spoken['snippet'] and '<' not in spoken['snippet']
+    assert 'positionSeconds' not in hits[0] and hits[1]['episode']['slug'] == 'talk-show'
+
+
+def test_a_position_inside_a_removed_span_is_the_first_moment_after_it(client, db, device, library):
+    seed_episode(db, 'talk-show', 'ffffffffff04', '2026-01-05T00:00:00Z', title='Tides')
+    seed_transcript(db, 'talk-show', 'ffffffffff04', timed((60, 'the lighthouse keeper is inside the cut')),
+                    cuts=[{'start': 50.0, 'end': 80.0, 'replacement_duration': 0.0}], version=2)
+    hit = next(h for h in search_get(client, device, 'q=lighthouse').get_json()['hits'] if h['episode']['episodeId'] == 'ffffffffff04')
+    assert hit['positionSeconds'] == 50.0 and hit['mediaVersion'] == 2
+
+
+def test_an_episode_with_no_cut_has_a_position_on_the_original_and_no_media_version(client, db, device, library):
+    seed_transcript(db, 'talk-show', 'ffffffffff01', timed((30, 'a lighthouse appears')))
+    hit = next(h for h in search_get(client, device, 'q=lighthouse').get_json()['hits']
+               if h['type'] == 'transcript' and h['episode']['episodeId'] == 'ffffffffff01')
+    assert hit['positionSeconds'] == 30.0 and 'mediaVersion' not in hit
+
+
+def test_a_transcript_without_timing_or_without_a_matching_segment_has_a_hit_without_a_position(client, db, device, library):
+    seed_transcript(db, 'talk-show', 'ffffffffff01', 'plain text about a lighthouse with no timing at all')
+    hits = search_get(client, device, 'q=lighthouse').get_json()['hits']
+    spoken = next(h for h in hits if h['type'] == 'transcript')
+    assert 'positionSeconds' not in spoken and 'mediaVersion' not in spoken
+    assert_response_conforms('get', SEARCH, search_get(client, device, 'q=lighthouse'))
+
+
+def test_a_transcript_search_for_one_profile_returns_no_hit_from_a_show_that_only_another_profile_follows(client, db, device, library):
+    """Transcript search for one profile returns no hit from a show that only another profile follows."""
+    other = db.create_profile('second.user', 'Second')['id']
+    db.follow_show(other, db.get_podcast_row('other-show')['id'], 'minuspod')
+    mine = search_get(client, device, 'q=lighthouse').get_json()['hits']
+    assert {h['episode']['slug'] for h in mine} == {'talk-show'}
+    theirs = client.get(f'{BASE}/search?q=lighthouse', headers=device('tablet', other)).get_json()['hits']
+    assert {h['episode']['slug'] for h in theirs} == {'other-show'}
+
+
+@pytest.mark.parametrize('query', ['a" OR "b', '*', 'NEAR(', 'title:secret', '"unbalanced', 'a AND', '- b', '^x', '(', "it's", 'x" ) OR (y',
+                                   '\\', '%', 'content_type:pattern', '{title body}: lighthouse', 'lighthouse*', '" "'])
+def test_fts_operators_and_quotes_in_a_query_are_text_and_never_an_error(client, db, device, library, query):
+    response = client.get(f'{BASE}/search', query_string={'q': query}, headers=device())
+    assert response.status_code == 200, query
+    assert all(h['episode']['slug'] == 'talk-show' for h in response.get_json()['hits'])
+
+
+def test_an_operator_word_does_not_widen_a_search(client, db, device, library):
+    assert search_get(client, device, 'q=zzzzqx%20OR%20lighthouse').get_json()['hits'] == []
+    assert search_get(client, device, 'q=title%3Alighthouse').get_json()['hits'] == []
+
+
+def test_a_search_needs_a_token_a_query_and_a_valid_limit(client, db, device, library):
+    assert client.get(f'{BASE}/search?q=x').status_code == 401
+    for query in ('', 'q=', 'q=%20%20', 'q=' + 'a' * 201, 'q=x&limit=0', 'q=x&limit=201', 'q=x&limit=abc'):
+        response = search_get(client, device, query)
+        assert response.status_code == 400 and response.get_json()['error'], query
+
+
+def test_the_limit_bounds_the_hits_and_the_transcript_hits_are_capped(client, db, device, library, monkeypatch):
+    for n in range(4):
+        seed_episode(db, 'talk-show', f'ffffffffe{n:03d}', f'2026-01-1{n}T00:00:00Z', title=f'Episode {n}')
+        seed_transcript(db, 'talk-show', f'ffffffffe{n:03d}', timed((5, 'the lighthouse again')))
+    assert len(search_get(client, device, 'q=lighthouse&limit=3').get_json()['hits']) == 3
+    monkeypatch.setattr('client_api.search.TRANSCRIPT_HIT_LIMIT', 2)
+    kinds = [h['type'] for h in search_get(client, device, 'q=lighthouse&limit=50').get_json()['hits']]
+    assert kinds.count('transcript') == 2 and kinds.count('episode') == 1
+
+
+def statements_of(db, call):
+    seen = []
+    conn = db.get_connection()
+    conn.set_trace_callback(lambda sql: seen.append(sql) if sql.lstrip().upper().startswith(('SELECT', 'WITH', 'INSERT', 'UPDATE')) and 'FROM settings' not in sql else None)
+    try:
+        call()
+    finally:
+        conn.set_trace_callback(None)
+    return seen
+
+
+def test_a_search_makes_a_fixed_number_of_queries_and_reads_the_transcripts_in_one(client, db, device, library):
+    owner = library
+
+    def grow(tag, shows, episodes):
+        for n in range(shows):
+            slug = f'grow-{tag}-{n}'
+            seed_feed(db, slug, follow_for=owner)
+            for m in range(episodes):
+                ident = f'{tag}{n:02x}{m:08x}'
+                seed_episode(db, slug, ident, f'2026-01-{m % 28 + 1:02d}T00:00:00Z', title='Lighthouse special')
+                seed_transcript(db, slug, ident, timed((3 * m, 'lighthouse keeper speaks')))
+        search_get(client, device, 'q=lighthouse&limit=200')
+        return statements_of(db, lambda: search_get(client, device, 'q=lighthouse&limit=200'))
+
+    small = grow('a', 2, 3)
+    large = grow('b', 8, 15)
+    assert len(large) == len(small)
+    assert sum('original_transcript_text' in sql for sql in large) == sum('original_transcript_text' in sql for sql in small) == 1
+
+
+def test_a_search_counts_toward_the_search_allowance(client, db, device, library):
+    enable_limits()
+    environ = {'REMOTE_ADDR': '8.8.4.4'}
+    codes = [search_get(client, device, 'q=lighthouse', environ_base=environ).status_code for _ in range(31)]
+    assert codes[:30] == [200] * 30 and codes[30] == 429
+
+
+def test_the_library_list_with_the_new_fields_makes_a_fixed_number_of_queries(client, db, device):
+    owner = db.first_profile_id()
+    extras = {'persons': [{'name': 'Ada', 'role': None, 'group': None, 'img': None, 'href': None}],
+              'podroll': [], 'funding': [{'url': 'https://donate.example.com/x', 'text': 'Help'}]}
+
+    def library_statements(tag, shows):
+        for n in range(shows):
+            seed_feed(db, f'lib-{tag}-{n}', follow_for=owner, channel_extras=extras)
+        client.get(f'{BASE}/library', headers=device())
+        return len(statements_of(db, lambda: client.get(f'{BASE}/library', headers=device())))
+
+    assert library_statements('a', 2) == library_statements('b', 12)

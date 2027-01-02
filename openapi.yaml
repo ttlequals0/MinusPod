@@ -18763,6 +18763,47 @@ paths:
         '401': { $ref: '#/components/responses/ClientUnauthorized' }
         '429': { $ref: '#/components/responses/ClientRateLimited' }
 
+  /client/search:
+    get:
+      tags: [Client]
+      operationId: clientSearch
+      summary: Search episodes and transcripts in the profile's library
+      description: >-
+        Searches the titles and descriptions, and the transcripts, of the episodes of the shows that the profile follows.
+        A hit from another show never appears. Episode hits come first, then transcript hits, up to limit in all, and at most
+        25 transcript hits are returned because the position of each is read from the stored transcript. A transcript hit
+        has positionSeconds, the start of the first transcript segment that matches the query, on the cut that mediaVersion
+        names, and both are left out when the stored transcript has no timing or no segment matches. An episode without a
+        cut has no mediaVersion, and positionSeconds is then a position on the original audio. The snippet is plain text.
+        Counts toward the search allowance of the device.
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string, minLength: 1, maxLength: 200 } }
+        - { $ref: '#/components/parameters/pageLimit' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [hits]
+                properties:
+                  hits:
+                    type: array
+                    items:
+                      type: object
+                      required: [type, episode]
+                      properties:
+                        type: { type: string, enum: [episode, transcript] }
+                        episode: { $ref: '#/components/schemas/ClientEpisode' }
+                        snippet: { type: string }
+                        positionSeconds: { type: number, minimum: 0, description: 'For a transcript hit, on the cut named by mediaVersion.' }
+                        mediaVersion: { type: integer, minimum: 0 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+
   /client/people/episodes:
     get:
       tags: [Client]
