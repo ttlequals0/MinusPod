@@ -2150,6 +2150,7 @@ components:
         originalToPositionSeconds: { type: [number, 'null'], minimum: 0 }
         speed: { type: number, exclusiveMinimum: 0, default: 1 }
         trimSavedSeconds: { type: number, minimum: 0, default: 0 }
+        skippedSeconds: { type: number, minimum: 0, default: 0 }
         endReason: { type: string, enum: [paused, finished, skipped, switched] }
     StoredSession:
       allOf:

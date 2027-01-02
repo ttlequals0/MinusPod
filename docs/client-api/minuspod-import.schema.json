@@ -257,6 +257,11 @@
               "number",
               "null"
             ]
+          },
+          "skippedSeconds": {
+            "type": "number",
+            "minimum": 0,
+            "default": 0
           }
         }
       }
