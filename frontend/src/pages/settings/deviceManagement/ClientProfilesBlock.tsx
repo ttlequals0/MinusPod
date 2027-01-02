@@ -191,7 +191,8 @@ function RenameDialog({ profile, onClose }: { profile: ClientProfile; onClose: (
 type RowDialog = 'pair' | 'rename' | 'delete' | 'removeAll' | 'resetRequests';
 
 function requestsLabel(used: number, limit: number | undefined) {
-  return limit === undefined ? `${used} ${used === 1 ? 'request' : 'requests'} today` : `${used} of ${limit} ${limit === 1 ? 'request' : 'requests'} today`;
+  const unit = (limit ?? used) === 1 ? 'request' : 'requests';
+  return `${limit === undefined ? used : `${used} of ${limit}`} ${unit} today`;
 }
 
 function ProfileRow({ profile, isLast, requestLimit }: { profile: ClientProfile; isLast: boolean; requestLimit?: number }) {

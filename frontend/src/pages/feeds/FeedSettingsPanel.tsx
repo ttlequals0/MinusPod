@@ -35,7 +35,7 @@ import SavedBadge from '../settings/SavedBadge';
 import DraftNumberInput, { parseOptionalNumber } from '../../components/DraftNumberInput';
 import { inputBase, labelBase, selectBase, textareaBase } from '../../components/fieldStyles';
 import { LOW_AD_YIELD_ACTION_LABELS } from '../../utils/lowAdYield';
-import { GlobalOverrideRow, rowLabel, rowLabelTop } from './OverrideRows';
+import { fromTri, GlobalOverrideRow, rowLabel, rowLabelTop, toTri } from './OverrideRows';
 import { SkipPatternsField } from './SkipPatternsField';
 import { UserAgentOverrideField } from './UserAgentOverrideField';
 import { DemoDisabled } from '../../components/DemoDisabled';
@@ -1586,10 +1586,9 @@ function FeedSettingsPanel({ feed, slug }: Props) {
               <GlobalOverrideRow
                 label="Media address"
                 ariaLabel="Media address"
-                value={feed.mediaAddressOverride == null ? null : feed.mediaAddressOverride ? 'on' : 'off'}
-                globalOn={undefined}
+                value={toTri(feed.mediaAddressOverride)}
                 disabled={updateMutation.isPending}
-                onChange={(value) => updateMutation.mutate({ mediaAddressOverride: value === null ? null : value === 'on' })}
+                onChange={(value) => updateMutation.mutate({ mediaAddressOverride: fromTri(value) })}
               >
                 Use the media address for this feed&apos;s episode files if one is set. Off keeps them on the feed address.
               </GlobalOverrideRow>

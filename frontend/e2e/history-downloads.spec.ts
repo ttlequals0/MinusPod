@@ -1,9 +1,7 @@
 import { test, expect } from '@playwright/test';
-import { apiPath, fulfillJson, notMocked } from './fixtures/api-mock';
 import { shoot } from './fixtures/shots';
 import { noOverflow } from './fixtures/settings-section';
-import { settingsFixture } from './fixtures/settings-page';
-import { sharedStub } from './fixtures/stubs';
+import { settingsPageApi } from './fixtures/settings-page-api';
 
 const ROW = {
   id: 1, episodeId: 'a1b2c3d4e5f6', episodeTitle: 'Episode one', podcastSlug: 'example-podcast', podcastTitle: 'Example Podcast',
@@ -14,16 +12,9 @@ const ROW = {
 };
 
 test('downloads tab shows the device and profile without sideways scroll', async ({ page }) => {
-  await page.route('**/api/v1/**', async (route) => {
-    const p = apiPath(route);
-    let body: unknown;
-    if (p === '/history/downloads') body = { downloads: [ROW], total: 1, page: 1, limit: 25 };
-    else if (p === '/settings') body = settingsFixture();
-    else if (p === '/feeds') body = { feeds: [{ slug: 'example-podcast', title: 'Example Podcast' }], lastRefreshCompletedAt: null };
-    else if (p.startsWith('/history')) body = { history: [], total: 0, page: 1, limit: 25, totalPages: 1 };
-    body ??= sharedStub(p);
-    if (body === undefined) return notMocked(route);
-    return fulfillJson(route, 200, body);
+  await settingsPageApi(page, (p) => {
+    if (p === '/history/downloads') return { body: { downloads: [ROW], total: 1, page: 1, limit: 25 } };
+    if (p.startsWith('/history')) return { body: { history: [], total: 0, page: 1, limit: 25, totalPages: 1 } };
   });
   await page.goto('history?tab=downloads');
   // The Subscriber column is hidden below 1024 px in the table; cards (under 768 px) show it.

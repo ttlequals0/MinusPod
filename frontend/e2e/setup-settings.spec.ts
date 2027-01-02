@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { expectNoHorizontalScroll } from './fixtures/no-scroll';
 import { shoot } from './fixtures/shots';
+import { expectTargets } from './fixtures/settings-section';
 import { KEY, baseState, mockSetupApi, type SetupApiOptions, type SetupState } from './fixtures/setup-api';
 
 interface Opts {
@@ -78,19 +79,6 @@ test.describe('Settings > feed address', () => {
 test.describe('Settings > media address', () => {
   const PLACEHOLDER = 'https://media.example.com';
 
-  async function expectTargets(page: Page) {
-    const coarse = await page.evaluate(() => window.matchMedia('(pointer: coarse)').matches);
-    if (!coarse) return;
-    const block = page.locator('#authenticated-feeds');
-    const small: string[] = [];
-    for (const name of ['Media address', 'Send feed keys to the media address', 'Test media address']) {
-      const el = block.getByRole(name.startsWith('Send') ? 'switch' : name.startsWith('Test') ? 'button' : 'textbox', { name });
-      const box = await el.boundingBox();
-      if (!box || box.height < 44) small.push(`${name}: ${box?.height}px`);
-    }
-    expect(small).toEqual([]);
-  }
-
   test('edit, save, test and send keys after a warning', async ({ page }) => {
     const calls = await mockApi(page);
     await openFeeds(page);
@@ -107,7 +95,7 @@ test.describe('Settings > media address', () => {
     await page.getByText('Media address', { exact: true }).first().scrollIntoViewIfNeeded();
     await page.getByRole('heading', { name: 'Media address' }).evaluate((el) => window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 90, behavior: 'instant' }));
     await expectNoHorizontalScroll(page);
-    await expectTargets(page);
+    await expectTargets(page, page.locator('#authenticated-feeds'));
     await shoot(page, `media-address-${page.viewportSize()!.width}`);
     await page.getByRole('switch', { name: 'Send feed keys to the media address' }).click();
     await expect(page.getByText(/receives every feed key in the links it serves/)).toBeVisible();
@@ -126,11 +114,10 @@ test.describe('Settings > media address', () => {
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByRole('heading', { name: 'Send feed keys to cdn.example.org?' })).toBeVisible();
     await expectNoHorizontalScroll(page);
-    const coarse = await page.evaluate(() => window.matchMedia('(pointer: coarse)').matches);
+    await expectTargets(page, dialog);
     for (const name of ['Cancel', 'Save with keys off', 'Send keys']) {
       const box = await dialog.getByRole('button', { name, exact: true }).boundingBox();
       expect(box).not.toBeNull();
-      if (coarse) expect(box!.height).toBeGreaterThanOrEqual(44);
       expect(box!.x + box!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
     }
     await shoot(page, `media-address-host-change-${page.viewportSize()!.width}`);

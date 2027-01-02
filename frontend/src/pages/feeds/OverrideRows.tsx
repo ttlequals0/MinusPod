@@ -15,7 +15,7 @@ export function GlobalOverrideRow({
   ariaLabel: string;
   value: 'on' | 'off' | null | undefined;
   // Undefined until the global settings load; the label then names no value.
-  globalOn: boolean | undefined;
+  globalOn?: boolean;
   disabled: boolean;
   title?: string;
   onChange: (value: 'on' | 'off' | null) => void;

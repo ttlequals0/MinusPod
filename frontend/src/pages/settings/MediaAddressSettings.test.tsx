@@ -107,22 +107,36 @@ describe('MediaAddressSettings', () => {
     expect((input as HTMLInputElement).value).toBe('https://cdn.example.org');
   });
 
-  it('saves without asking for a path-only change, with keys off, or when clearing', async () => {
+  it.each([
+    ['a path-only change', 'https://media.example.com/cdn', { mediaAddress: 'https://media.example.com/cdn' }],
+    ['clearing the address', '', { mediaAddress: null }],
+  ])('saves without asking for %s', async (_name, typed, payload) => {
     mocks.get.mockResolvedValue(state('https://media.example.com', 'saved', true));
-    mocks.save.mockResolvedValue(state('https://media.example.com/cdn', 'saved', true));
+    mocks.save.mockResolvedValue(state(typed || null, 'saved', true));
     const user = userEvent.setup();
     renderIt();
     const input = await screen.findByLabelText('Media address');
     await user.clear(input);
-    await user.type(input, 'https://media.example.com/cdn');
+    if (typed) await user.type(input, typed);
     await user.click(screen.getByRole('button', { name: 'Save media address' }));
-    await waitFor(() => expect(mocks.save).toHaveBeenCalledWith({ mediaAddress: 'https://media.example.com/cdn' }));
-    await user.clear(input);
-    await user.click(screen.getByRole('button', { name: 'Save media address' }));
-    await waitFor(() => expect(mocks.save).toHaveBeenLastCalledWith({ mediaAddress: null }));
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledWith(payload));
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('names the current host when turning the switch on and disables it without an address', async () => {
+  it('saves without asking when keys are off, whatever the host', async () => {
+    mocks.get.mockResolvedValue(state('https://media.example.com', 'saved', false));
+    mocks.save.mockResolvedValue(state('https://cdn.example.org', 'saved', false));
+    const user = userEvent.setup();
+    renderIt();
+    const input = await screen.findByLabelText('Media address');
+    await user.clear(input);
+    await user.type(input, 'https://cdn.example.org');
+    await user.click(screen.getByRole('button', { name: 'Save media address' }));
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledWith({ mediaAddress: 'https://cdn.example.org' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('names the current host when turning the switch on', async () => {
     mocks.get.mockResolvedValue(state('https://media.example.com', 'saved', false));
     const user = userEvent.setup();
     renderIt();

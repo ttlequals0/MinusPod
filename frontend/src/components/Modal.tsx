@@ -193,15 +193,14 @@ interface ConfirmModalProps {
   pending?: boolean;
   confirmDisabled?: boolean;
   // A third choice between Cancel and the confirm button.
-  alternateLabel?: string;
-  onAlternate?: () => void;
+  alternate?: { label: string; onClick: () => void };
   onCancel: () => void;
   onConfirm: () => void;
 }
 
 export function ConfirmModal({
   title, children, confirmLabel = 'Delete', busyLabel = 'Deleting...',
-  destructive = true, pending = false, confirmDisabled = false, alternateLabel, onAlternate, onCancel, onConfirm,
+  destructive = true, pending = false, confirmDisabled = false, alternate, onCancel, onConfirm,
 }: ConfirmModalProps) {
   const titleId = useId();
   return (
@@ -211,7 +210,7 @@ export function ConfirmModal({
         <h2 id={titleId} className="min-w-0 break-words text-lg font-semibold text-foreground">{title}</h2>
       )}
       footer={(
-        <div className="flex w-full flex-wrap justify-end gap-2 max-sm:[&>*]:flex-auto">
+        <div className={`flex w-full ${alternate ? 'flex-wrap ' : ''}justify-end gap-2 max-sm:[&>*]:flex-auto`}>
           <button
             type="button"
             onClick={onCancel}
@@ -220,9 +219,9 @@ export function ConfirmModal({
           >
             Cancel
           </button>
-          {alternateLabel && onAlternate && (
-            <button type="button" onClick={onAlternate} disabled={pending} className={`${dialogFooterBtn} ${btnSecondary}`}>
-              {alternateLabel}
+          {alternate && (
+            <button type="button" onClick={alternate.onClick} disabled={pending} className={`${dialogFooterBtn} ${btnSecondary}`}>
+              {alternate.label}
             </button>
           )}
           <button

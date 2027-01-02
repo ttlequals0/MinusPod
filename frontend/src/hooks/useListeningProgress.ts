@@ -6,7 +6,7 @@ export interface SavedListening {
   durationSeconds: number | null;
   played: boolean;
   // The media version the position was saved on; null or absent (entries saved before 3.0) if it was not known.
-  mediaVersion: number | null;
+  mediaVersion?: number | null;
   savedAt: number;
 }
 
@@ -76,7 +76,7 @@ export function resumePosition(entry: Resumable | null | undefined, duration: nu
 
 // An entry saved before media versions has no number, so it is never stale.
 const isStale = (entry: SavedListening | null, mediaVersion: number | null | undefined) =>
-  Boolean(entry && typeof entry.mediaVersion === 'number' && mediaVersion != null && entry.mediaVersion !== mediaVersion);
+  Boolean(entry && entry.mediaVersion != null && mediaVersion != null && entry.mediaVersion !== mediaVersion);
 
 export function useListeningProgress(
   audioRef: RefObject<HTMLAudioElement | null>,

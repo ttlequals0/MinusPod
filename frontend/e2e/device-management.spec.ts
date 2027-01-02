@@ -19,8 +19,7 @@ const CLIENT_SETTINGS = {
 };
 
 const THREE_PROFILES = [
-  { ...PROFILES[0], requestsToday: 0 },
-  { ...PROFILES[1], requestsToday: 12 },
+  ...PROFILES,
   { id: 3, username: 'sam-r', displayName: 'Sam', createdAt: 1_700_000_000_000, deviceCount: 0, requestsToday: 50 },
 ];
 

@@ -52,6 +52,7 @@ function makeRow(overrides: Partial<DownloadHistoryEntry> = {}): DownloadHistory
     subscriberLabel: 'Phone',
     subscriberKeyId: 'abcdef0123456789',
     subscriberRevoked: false,
+    device: null,
     userAgentBlocked: false,
     lastRequestLine: 'GET /episodes/example-podcast/a1b2c3d4e5f6.mp3?key=[redacted]',
     lastRequestHeaders: { Range: 'bytes=0-' },
