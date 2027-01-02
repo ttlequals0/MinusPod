@@ -186,6 +186,31 @@ def test_last_seen_is_stamped_at_most_every_300_seconds(db, owner, monkeypatch):
     assert last_seen() == '2030-01-01T00:05:00Z'
 
 
+def test_feed_key_stamps_last_seen_at_most_every_300_seconds(db, owner, monkeypatch):
+    issued = _issue(db, owner)
+    clock = {'now': datetime(2030, 1, 1, tzinfo=timezone.utc)}
+    monkeypatch.setattr(device_tokens, 'utc_now', lambda: clock['now'])
+
+    def last_seen():
+        return db.get_connection().execute("SELECT last_seen_at FROM device_tokens").fetchone()[0]
+
+    assert db.verify_device_feed_key(issued['feed_key'])['device_id'] == 'dev-1'
+    assert last_seen() == '2030-01-01T00:00:00Z'
+    clock['now'] += timedelta(seconds=299)
+    db.verify_device_feed_key(issued['feed_key'])
+    assert last_seen() == '2030-01-01T00:00:00Z'
+    clock['now'] += timedelta(seconds=1)
+    db.verify_device_feed_key(issued['feed_key'])
+    assert last_seen() == '2030-01-01T00:05:00Z'
+
+
+def test_a_wrong_feed_key_does_not_stamp_last_seen(db, owner):
+    issued = _issue(db, owner)
+    key_id = issued['feed_key'].split('.')[0]
+    assert db.verify_device_feed_key(f'{key_id}.{"0" * 64}') is None
+    assert db.get_connection().execute("SELECT last_seen_at FROM device_tokens").fetchone()[0] is None
+
+
 def test_revoke_lists_a_device_paired_through_an_already_removed_device(db, owner):
     _issue(db, owner, 't')
     _issue(db, owner, 'r', paired_by='t')

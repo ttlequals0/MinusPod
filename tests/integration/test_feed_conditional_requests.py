@@ -126,7 +126,7 @@ def test_body_change_changes_etag(client):
 
 def test_personalized_body_gets_its_own_tag(client):
     plain = _get(client, f'/{SLUG}')
-    with patch.object(routes_mod, '_personalize_rss_for_subscriber',
+    with patch.object(routes_mod, '_personalize_rss_for_key',
                       side_effect=lambda rss: rss.replace('Cached Title', f'{request_key()}')):
         a = _get(client, f'/{SLUG}?key={SUB_A}')
         b = _get(client, f'/{SLUG}?key={SUB_B}')

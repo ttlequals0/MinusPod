@@ -1,7 +1,8 @@
 """Global and feed-scoped auth for the public feed surface.
 
 With ``feed_auth_enabled`` on, every public feed/asset route requires the
-global feed key or a revocable per-feed subscriber key. Served RSS carries the
+global feed key, a revocable per-feed subscriber key, or a device feed key
+(valid for every feed, revoked with its device). Served RSS carries the
 credential in asset query parameters without changing cached RSS.
 
 The key is 64 lowercase hex chars (``secrets.token_hex(32)``); hex has no
@@ -83,7 +84,7 @@ def extract_key_from_cover_token(token):
 
 
 def feed_key_matches(db, args, kwargs) -> bool:
-    """True when the request carries the global or a valid subscriber key; memoised per request."""
+    """True when the request carries the global, a valid subscriber or a device feed key; memoised per request."""
     signature = (tuple(args), tuple(sorted(kwargs.items())))
     memo = getattr(g, '_feed_key_match', None)
     if memo is not None and memo[0] == signature:
@@ -113,7 +114,21 @@ def _feed_key_matches(db, args, kwargs) -> bool:
     ) or None
     if subscriber_key_id:
         g.subscriber_key_id = subscriber_key_id
-    return global_match or bool(subscriber_key_id)
+    if global_match or subscriber_key_id:
+        return True
+    return _attribute_device_key(db, supplied)
+
+
+def _attribute_device_key(db, supplied) -> bool:
+    """Set the device context when the key is an active device feed key."""
+    if not (supplied and SUBSCRIBER_KEY_RE.fullmatch(supplied)):
+        return False
+    device = db.verify_device_feed_key(supplied)
+    if device is None:
+        return False
+    g.feed_device = device
+    g.feed_profile_id = device['profile_id']
+    return True
 
 
 def refuse_unkeyed_feed_request(db, kwargs):
@@ -128,7 +143,7 @@ def refuse_unkeyed_feed_request(db, kwargs):
 def require_feed_key(f):
     """Route decorator: 401 unless the request carries the active feed key.
 
-    No-op while feed auth is disabled; fails closed when enabled with no key
+    While feed auth is disabled it only attributes a valid device key; fails closed when enabled with no key
     stored. Reads ``?key=`` or, for cover art, the path token kwarg.
     """
 
@@ -136,7 +151,11 @@ def require_feed_key(f):
     def wrapper(*args, **kwargs):
         from main_app import db  # lazy: avoid import cycle at module load
 
-        if feed_auth_enabled(db) and not feed_key_matches(db, args, kwargs):
+        if not feed_auth_enabled(db):
+            # Open feeds ignore keys; a valid device key still attributes the request.
+            if getattr(g, 'feed_device', None) is None:
+                _attribute_device_key(db, request.args.get('key'))
+        elif not feed_key_matches(db, args, kwargs):
             # INFO, not WARNING: directory crawlers and cold clients
             # without the key hit this, so it is expected traffic.
             logger.info(

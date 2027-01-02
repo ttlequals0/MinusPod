@@ -153,7 +153,8 @@ def _on_remote_address(rss: str, cached_base: str | None) -> str:
     return rewrite_feed_links(rss, cached_base or get_base_url(), _remote_address_or_503())
 
 
-def _personalize_rss_for_subscriber(cached_rss: str) -> str:
+def _personalize_rss_for_key(cached_rss: str) -> str:
+    """Re-key the cached feed's MinusPod links with the request's subscriber or device key; 503 if the global key would remain."""
     supplied = request.args.get('key') or ''
     if not SUBSCRIBER_KEY_RE.fullmatch(supplied):
         return cached_rss
@@ -916,7 +917,7 @@ def register_routes(app):
 
         if cached_rss:
             feed_logger.info(f"[{slug}] Serving RSS feed")
-            personalized = _personalize_rss_for_subscriber(cached_rss)
+            personalized = _personalize_rss_for_key(cached_rss)
             served = (_on_remote_address(personalized, cached_base) if is_culvert_request()
                       else _on_served_address(personalized, cached_base))
             return _conditional_feed_response(served, 'application/rss+xml')

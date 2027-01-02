@@ -118,7 +118,7 @@ class DeviceTokenMixin:
         return {**_device_dict(row), 'profile': profile}
 
     def verify_device_feed_key(self, key: str) -> dict | None:
-        """The active device a feed key belongs to, else None."""
+        """The active device a feed key belongs to, else None. Stamps last seen at most every 5 minutes."""
         parsed = parse_subscriber_token(key)
         if parsed is None:
             return None
@@ -129,6 +129,7 @@ class DeviceTokenMixin:
         supplied = hashlib.sha256(secret.encode('ascii')).hexdigest()
         if row is None or not secrets.compare_digest(supplied, row['feed_key_hash']):
             return None
+        self._stamp_device_seen(row['id'], row['last_seen_at'])
         return _device_dict(row)
 
     def _stamp_device_seen(self, row_id: int, last_seen_at: str | None) -> None:
