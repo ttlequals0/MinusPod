@@ -19,8 +19,8 @@ TEST_EPISODES_SCANNED = 20
 
 
 def _view(db) -> dict:
-    return {'mediaAddress': media_address.media_address_state(db),
-            'sendFeedKeys': db.get_setting_bool(media_address.MEDIA_SEND_KEYS_SETTING, False)}
+    state = media_address.media_address_state(db)
+    return {'mediaAddress': state, 'sendFeedKeys': media_address.send_keys_enabled(db, state['value'])}
 
 
 @api.route('/settings/media-address', methods=['GET'])
@@ -39,27 +39,34 @@ def update_media_address():
     if not isinstance(data, dict) or not ({'mediaAddress', 'sendFeedKeys'} & data.keys()):
         return error_response('mediaAddress or sendFeedKeys required', 400)
     db = get_database()
-    address = None
+    current = media_address.media_address_state(db)['value']
+    address = current
     if 'mediaAddress' in data:
         if (os.environ.get(media_address.MEDIA_BASE_URL_ENV) or '').strip():
             return coded_error_response(
                 'MEDIA_BASE_URL is set in the environment; remove it to change the address here', 409, 'media_address_from_env')
         raw = data['mediaAddress']
+        address = None
         if raw is not None and not (isinstance(raw, str) and not raw.strip()):
             address, problem = media_address.normalize_media_address(raw)
             if problem:
                 return error_response(f'mediaAddress {problem}', 400)
-        address = address or ''
     if 'sendFeedKeys' in data and not isinstance(data['sendFeedKeys'], bool):
         return error_response('sendFeedKeys must be a boolean', 400)
+    if data.get('sendFeedKeys') is True and not address:
+        return error_response('sendFeedKeys needs a media address', 400)
     if 'mediaAddress' in data:
         old = db.get_setting(media_address.MEDIA_BASE_URL_SETTING)
-        db.set_setting(media_address.MEDIA_BASE_URL_SETTING, address, is_default=False)
+        db.set_setting(media_address.MEDIA_BASE_URL_SETTING, address or '', is_default=False)
         logger.info("Media address changed from %s to %s by %s", old or '(none)', address or '(none)', request.remote_addr)
     if 'sendFeedKeys' in data:
-        value = 'true' if data['sendFeedKeys'] else 'false'
-        db.set_setting(media_address.MEDIA_SEND_KEYS_SETTING, value, is_default=False)
-        logger.info("Sending feed keys to the media address set to %s by %s", value, request.remote_addr)
+        send = data['sendFeedKeys']
+    else:
+        # Consent belongs to the host it was given for: a new origin starts with keys off.
+        send = media_address.send_keys_enabled(db, current) and media_address.origin_of(address) == media_address.origin_of(current)
+    if 'sendFeedKeys' in data or 'mediaAddress' in data:
+        media_address.record_keys_consent(db, send, address)
+        logger.info("Sending feed keys to the media address set to %s by %s", send, request.remote_addr)
     return json_response(_view(db))
 
 

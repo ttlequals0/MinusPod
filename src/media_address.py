@@ -12,6 +12,7 @@ logger = logging.getLogger(__name__)
 
 MEDIA_BASE_URL_SETTING = 'media_base_url'
 MEDIA_SEND_KEYS_SETTING = 'media_send_feed_keys'
+MEDIA_KEYS_ORIGIN_SETTING = 'media_keys_origin'
 MEDIA_BASE_URL_ENV = 'MEDIA_BASE_URL'
 SOURCE_ENV = 'env'
 SOURCE_SAVED = 'saved'
@@ -84,8 +85,39 @@ class MediaLinks:
         return self.address
 
 
+def origin_of(address: str | None) -> str:
+    """scheme://host[:port] in lowercase with a default port dropped; empty for no address."""
+    if not address:
+        return ''
+    parts = urlsplit(address)
+    scheme, host = parts.scheme.lower(), (parts.hostname or '').lower()
+    host = f'[{host}]' if ':' in host else host
+    port = parts.port
+    shown = f':{port}' if port and port != {'http': 80, 'https': 443}.get(scheme) else ''
+    return f'{scheme}://{host}{shown}'
+
+
+def record_keys_consent(db, send: bool, address: str | None) -> None:
+    """Store the switch and the origin it was given for; a switch without an address is stored off."""
+    send = send and bool(address)
+    db.set_setting(MEDIA_SEND_KEYS_SETTING, 'true' if send else 'false', is_default=False)
+    db.set_setting(MEDIA_KEYS_ORIGIN_SETTING, origin_of(address) if send else '', is_default=False)
+
+
+def send_keys_enabled(db, address: str | None) -> bool:
+    """The switch, valid only for the origin it was given for; a stored consent for another origin is reset."""
+    if not db.get_setting_bool(MEDIA_SEND_KEYS_SETTING, False):
+        return False
+    if address and (db.get_setting(MEDIA_KEYS_ORIGIN_SETTING) or '') == origin_of(address):
+        return True
+    record_keys_consent(db, False, None)
+    logger.info("Feed keys are no longer sent to the media address: it is not the host the switch was enabled for")
+    return False
+
+
 def load_media_links(db) -> MediaLinks:
-    return MediaLinks(media_address_state(db)['value'], db.get_setting_bool(MEDIA_SEND_KEYS_SETTING, False))
+    address = media_address_state(db)['value']
+    return MediaLinks(address, send_keys_enabled(db, address))
 
 
 def move_file_links(rss: str, server: str, links: MediaLinks, overrides: dict) -> str:

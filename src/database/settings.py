@@ -1222,6 +1222,7 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
     'client_addresses': SettingSpec(default='[]', seeded=True),
     'media_base_url': SettingSpec(default='', seeded=True),
     'media_send_feed_keys': SettingSpec(default='false', seeded=True, validator=_one_of('true', 'false')),
+    'media_keys_origin': SettingSpec(default='', seeded=True),
     # YouTube feeds (#898)
     **{db_key: SettingSpec(default=str(yt_settings.DEFAULTS[db_key]), seeded=True, in_youtube_reset=True,
                            validator=_int_in_range(yt_settings.BOUNDS[camel]))

@@ -5,6 +5,7 @@ import pytest
 import requests
 from werkzeug.security import generate_password_hash
 
+import media_address
 from api import get_database, limiter
 from tests.integration.fingerprint_helpers import csrf
 from tests.integration.openapi_conformance import assert_response_conforms
@@ -16,6 +17,8 @@ URL = '/api/v1/settings/media-address'
 SLUG = 'media-settings-feed'
 EP = 'a1b2c3d4e5f6'
 KEY = 'c' * 64
+A = 'https://media.example.com'
+B = 'https://cdn.example.org'
 
 
 @pytest.fixture
@@ -183,7 +186,7 @@ def test_test_compares_status_type_and_length_and_sends_no_key_by_default(app_cl
     assert [u for u, _ in seen] == [f'https://media.example.com/episodes/{SLUG}/{EP}.vtt',
                                     f'https://pods.example.com/episodes/{SLUG}/{EP}.vtt']
     assert all(trust is URLTrust.OPERATOR_CONFIGURED for _, trust in seen)
-    db.set_setting('media_send_feed_keys', 'true', is_default=False)
+    media_address.record_keys_consent(db, True, 'https://media.example.com')
     seen.clear()
     with patch('api.settings.media_address_routes.safe_head', head):
         _post_test(app_client)
@@ -238,3 +241,87 @@ def test_test_never_fetches_a_metadata_address(app_client, db):
     db.set_setting('media_base_url', 'http://169.254.169.254', is_default=False)
     with patch('utils.safe_http._RevalidatingSession.head', side_effect=AssertionError('sent a request')):
         assert _post_test(app_client).get_json() == {'result': 'unreachable', 'unreachable': 'media'}
+
+
+# ---- consent to send feed keys is bound to the origin it was given for ----
+
+def _state(client):
+    return client.get(URL).get_json()
+
+
+def _consented(client):
+    assert _put(client, {'mediaAddress': A, 'sendFeedKeys': True}).get_json()['sendFeedKeys'] is True
+
+
+def test_changing_the_origin_without_an_explicit_switch_turns_keys_off(app_client, db):
+    _consented(app_client)
+    resp = _put(app_client, {'mediaAddress': B})
+    assert resp.get_json() == {'mediaAddress': {'value': B, 'source': 'saved'}, 'sendFeedKeys': False}
+    assert db.get_setting('media_send_feed_keys') == 'false'
+    assert _state(app_client)['sendFeedKeys'] is False
+
+
+def test_an_explicit_true_with_the_new_origin_keeps_keys_on(app_client, db):
+    _consented(app_client)
+    assert _put(app_client, {'mediaAddress': B, 'sendFeedKeys': True}).get_json()['sendFeedKeys'] is True
+    assert _state(app_client)['sendFeedKeys'] is True
+    # The consent now belongs to the new host: moving back without a decision turns keys off.
+    assert _put(app_client, {'mediaAddress': A}).get_json()['sendFeedKeys'] is False
+
+
+@pytest.mark.parametrize('same', [A + '/cdn', A + '/', 'HTTPS://MEDIA.EXAMPLE.COM', 'https://media.example.com:443'])
+def test_a_path_or_spelling_change_keeps_the_origin_and_the_consent(app_client, db, same):
+    _consented(app_client)
+    resp = _put(app_client, {'mediaAddress': same})
+    assert resp.status_code == 200 and resp.get_json()['sendFeedKeys'] is True
+
+
+@pytest.mark.parametrize('other', ['http://media.local', 'https://media.example.com:8443', 'https://media2.example.com'])
+def test_scheme_host_or_port_is_a_new_origin(app_client, db, other):
+    _consented(app_client)
+    assert _put(app_client, {'mediaAddress': other}).get_json()['sendFeedKeys'] is False
+
+
+def test_clearing_the_address_turns_keys_off(app_client, db):
+    _consented(app_client)
+    resp = _put(app_client, {'mediaAddress': None})
+    assert resp.get_json() == {'mediaAddress': {'value': None, 'source': 'none'}, 'sendFeedKeys': False}
+    assert _put(app_client, {'mediaAddress': A}).get_json()['sendFeedKeys'] is False  # the old consent is gone
+
+
+def test_keys_cannot_be_turned_on_without_an_address(app_client, db):
+    assert _put(app_client, {'sendFeedKeys': True}).status_code == 400
+    assert db.get_setting('media_send_feed_keys') != 'true'
+
+
+def test_an_explicit_false_with_a_new_address_is_kept_off(app_client, db):
+    _consented(app_client)
+    assert _put(app_client, {'mediaAddress': B, 'sendFeedKeys': False}).get_json()['sendFeedKeys'] is False
+
+
+def test_a_consent_does_not_follow_an_environment_address_that_changes(app_client, db, monkeypatch):
+    _consented(app_client)
+    monkeypatch.setenv('MEDIA_BASE_URL', B)
+    assert _state(app_client)['sendFeedKeys'] is False
+    assert media_address.load_media_links(db).send_keys is False
+    assert db.get_setting('media_send_feed_keys') == 'false'  # reset, not only hidden
+    monkeypatch.delenv('MEDIA_BASE_URL')
+    assert _state(app_client)['sendFeedKeys'] is False  # returning to the old host does not bring it back
+    monkeypatch.setenv('MEDIA_BASE_URL', A)
+    assert _state(app_client)['sendFeedKeys'] is False
+
+
+def test_an_environment_address_with_a_matching_consent_keeps_keys_on(app_client, db, monkeypatch):
+    _consented(app_client)
+    monkeypatch.setenv('MEDIA_BASE_URL', A + '/')
+    assert _state(app_client)['sendFeedKeys'] is True
+    assert _put(app_client, {'sendFeedKeys': False}).get_json()['sendFeedKeys'] is False
+
+
+def test_an_import_cannot_set_the_address_the_switch_or_the_consent():
+    import config_transfer
+    for key in ('media_base_url', 'media_send_feed_keys', 'media_keys_origin'):
+        assert key in config_transfer.EXCLUDED_SETTINGS
+        doc = {'format': config_transfer.FORMAT, 'formatVersion': config_transfer.FORMAT_VERSION, 'settings': {key: 'true'}}
+        with pytest.raises(config_transfer.ConfigTransferError, match='non-transferable'):
+            config_transfer._validate_document(doc)

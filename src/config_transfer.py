@@ -105,7 +105,7 @@ EXCLUDED_SETTINGS = RUN_STATE_SETTINGS | frozenset({
     # the addresses a client reaches this instance on belong to this instance
     'client_addresses', 'client_poke_allowed_hosts', 'client_poke_access_tokens',
     # the media address and the switch that sends it feed keys belong to this instance's delivery layer
-    'media_base_url', 'media_send_feed_keys',
+    'media_base_url', 'media_send_feed_keys', 'media_keys_origin',
     # proxy URL may embed credentials
     'youtube_proxy_url',
 })

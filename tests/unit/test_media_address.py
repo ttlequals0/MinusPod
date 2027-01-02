@@ -74,7 +74,7 @@ def set_auth(on):
 def set_media(address=MEDIA, send_keys=None):
     db.set_setting('media_base_url', address or '', is_default=False)
     if send_keys is not None:
-        db.set_setting('media_send_feed_keys', 'true' if send_keys else 'false', is_default=False)
+        media_address.record_keys_consent(db, send_keys, address or None)
 
 
 @pytest.fixture(autouse=True)
@@ -210,7 +210,7 @@ def test_with_feed_auth_links_stay_on_the_server_until_the_switch_is_on():
     set_media()
     off = served(key=KEY)
     assert not on(MEDIA, links(off)) and len(on(BASE, file_links(off))) == 6
-    db.set_setting('media_send_feed_keys', 'true', is_default=False)
+    set_media(send_keys=True)
     enabled = served(key=KEY)
     moved = file_links(enabled)
     assert len(on(MEDIA, moved)) == 6
@@ -292,7 +292,7 @@ def test_the_playback_object_follows_the_same_rules_including_a_device_key():
     device, feed_key, profile_id = device_of(db)
     off = playback_of(device, profile_id=profile_id)
     assert all(off[k].startswith(BASE + '/') and feed_key in off[k] for k in ('audioUrl', 'transcriptUrl', 'chaptersUrl'))
-    db.set_setting('media_send_feed_keys', 'true', is_default=False)
+    set_media(send_keys=True)
     enabled = playback_of(device, profile_id=profile_id)
     for name in ('audioUrl', 'transcriptUrl', 'chaptersUrl'):
         assert enabled[name] == off[name].replace(BASE + '/', MEDIA + '/')
@@ -314,7 +314,7 @@ def test_with_the_switch_off_no_media_link_carries_any_kind_of_feed_key(kind):
     assert MEDIA not in chapter_image(key=key)
     assert not any(MEDIA in str(v) for v in playback_of(device, profile_id=profile_id).values())
     # With the switch on, every link that moved carries the key exactly as on the server address.
-    db.set_setting('media_send_feed_keys', 'true', is_default=False)
+    set_media(send_keys=True)
     enabled = served(key=key)
     assert enabled.replace(MEDIA + '/', BASE + '/') == xml
     assert chapter_image(key=key).startswith(MEDIA + '/') and chapter_image(key=key).endswith(f'key={key}')

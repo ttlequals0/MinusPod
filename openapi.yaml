@@ -13217,7 +13217,12 @@ paths:
         path must end with it. It applies on the next feed request, cached feeds included. While
         `sendFeedKeys` is false, a feed whose links carry a feed key keeps its links on the feed address. Rejected
         with 409 while the `MEDIA_BASE_URL` environment variable is set and the body has `mediaAddress`. Session
-        only: an API token gets 403. Limited to 30/hour.
+        only: an API token gets 403. Limited to 30/hour. The switch is bound to the origin (scheme, host and port) it
+        was enabled for: a request that changes the origin, or clears the address, without `sendFeedKeys: true`
+        turns it off, and the answer shows `sendFeedKeys: false`. A path-only change keeps it. `sendFeedKeys: true`
+        needs an address (400 without one). An address set by `MEDIA_BASE_URL` that differs from the origin the
+        switch was enabled for also turns it off, at the next read. Config export and import never carry the
+        address, the switch or its origin.
       operationId: updateMediaAddress
       security:
         - sessionCookie: []
@@ -13240,7 +13245,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/MediaAddressSettings' }
         '400':
-          description: Neither field given, an address that does not validate, or sendFeedKeys not a boolean
+          description: Neither field given, an address that does not validate, sendFeedKeys not a boolean, or sendFeedKeys true with no address
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
