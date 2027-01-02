@@ -38,8 +38,13 @@ class LibraryMixin:
                 "UPDATE client_feed_additions SET added = MAX(added - 1, 0) WHERE profile_id = ? AND day = ?",
                 (profile_id, day))
 
+    def first_match_open(self, profile_id: int) -> bool:
+        """Whether the profile has not yet completed a match in which every address was attempted."""
+        row = self.get_connection().execute("SELECT first_match_at FROM profiles WHERE id = ?", (profile_id,)).fetchone()
+        return row is not None and row['first_match_at'] is None
+
     def claim_first_match(self, profile_id: int) -> bool:
-        """True once per profile: the caller holds the profile's first match, which the daily allowance does not count."""
+        """True once per profile: the caller completes the profile's first match, which the daily allowance does not count."""
         with self.transaction(immediate=True) as conn:
             return conn.execute(
                 "UPDATE profiles SET first_match_at = ? WHERE id = ? AND first_match_at IS NULL",

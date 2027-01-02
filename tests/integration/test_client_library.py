@@ -47,12 +47,13 @@ class FakeWeb:
         self.permanent: dict[str, str] = {}
         self.fetched: list[str] = []
         self.delay = 0.0
+        self.slow_only: str | None = None
         self.lock = threading.Lock()
 
     def __call__(self, url, etag=None, last_modified=None, timeout=30, podcast=None, meta=None, **kwargs):
         with self.lock:
             self.fetched.append(url)
-        time.sleep(self.delay)
+        time.sleep(self.delay if self.slow_only is None or self.slow_only in url else 0)
         meta = {} if meta is None else meta
         meta.clear()
         if url not in self.feeds:
@@ -663,6 +664,72 @@ def test_concurrent_matches_share_one_bound_on_fetches_and_start_none_after_the_
     match('late')
     time.sleep(0.6)
     assert len(started) <= feed_add.MATCH_WORKERS
+
+
+def _post_match(headers, urls):
+    return app.test_client().post(f'{BASE}/library/match', headers=headers, json={'shows': [{'feedUrl': u} for u in urls]})
+
+
+def test_a_second_concurrent_match_of_one_profile_is_429_and_another_profile_is_not_held_up(client, db, device, second, web):
+    web.delay, web.slow_only = 1.0, 'slow-'
+    slow = [f'https://slow-{n}.example.com/f.xml' for n in range(12)]
+    fast = [f'https://fast-{n}.example.com/f.xml' for n in range(2)]
+    for url in fast:
+        web.feeds[url] = feed_xml('Fast')
+    holder = threading.Thread(target=_post_match, args=(device(), slow))
+    holder.start()
+    deadline = time.monotonic() + 5
+    while not web.fetched and time.monotonic() < deadline:
+        time.sleep(0.02)
+    again = _post_match(device(), slow[:1])
+    assert again.status_code == 429 and again.headers['Retry-After'] and again.get_json()['retryAfterSeconds'] >= 1
+    started = time.monotonic()
+    other = _post_match(second, fast)
+    assert time.monotonic() - started < 0.9
+    assert [r['result'] for r in other.get_json()['results']] == ['added_direct', 'added_direct']
+    holder.join(30)
+    assert feed_add._match_slots._value == feed_add.MATCH_WORKERS
+    assert _post_match(device(), slow[:1]).status_code == 200
+
+
+def test_every_match_slot_is_free_after_the_ceiling(client, db, device, web, monkeypatch):
+    monkeypatch.setattr(feed_add, 'MATCH_CEILING_SECONDS', 0.4)
+    monkeypatch.setattr(feed_add, 'MATCH_ITEM_SECONDS', 0.3)
+    web.delay = 1.5
+    response = _post_match(device(), [f'https://stuck-{n}.example.com/f.xml' for n in range(10)])
+    assert response.status_code == 200
+    assert feed_add._match_slots._value == feed_add.MATCH_WORKERS
+
+
+def test_a_plain_follow_is_not_starved_by_matches(client, db, device, web):
+    for _ in range(feed_add.MATCH_WORKERS):
+        assert feed_add._match_slots.acquire(blocking=False)
+    try:
+        url = 'https://follow.example.com/f.xml'
+        web.feeds[url] = feed_xml('Followed')
+        assert put_show(client, derived_guid(url), device(), feedUrl=url).status_code == 200
+    finally:
+        for _ in range(feed_add.MATCH_WORKERS):
+            feed_add._match_slots.release()
+
+
+def test_the_first_match_exemption_survives_a_starved_match_and_is_used_by_a_completed_one(client, db, device, web, monkeypatch):
+    owner = db.first_profile_id()
+    urls = [f'https://first-{n}.example.com/f.xml' for n in range(8)]
+    for url in urls:
+        web.feeds[url] = feed_xml('First')
+    web.delay = 0.3
+    monkeypatch.setattr(feed_add, 'MATCH_CEILING_SECONDS', 0.2)
+    monkeypatch.setattr(feed_add, 'MATCH_PROFILE_SLOTS', 1)
+    starved = _post_match(device(), urls).get_json()['results']
+    assert 'timeout' in {r.get('error') for r in starved} and db.first_match_open(owner)
+    monkeypatch.setattr(feed_add, 'MATCH_CEILING_SECONDS', 60)
+    monkeypatch.setattr(feed_add, 'MATCH_PROFILE_SLOTS', 3)
+    web.delay = 0.0
+    time.sleep(0.5)
+    done = _post_match(device(), urls[:2]).get_json()['results']
+    assert {r['result'] for r in done} <= {'added_direct', 'followed_existing'}
+    assert not db.first_match_open(owner)
 
 
 # --- events ---------------------------------------------------------------------------

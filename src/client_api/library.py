@@ -4,7 +4,7 @@ import threading
 
 from flask import g, request
 
-from api import daily_limit_response, get_database, json_response
+from api import daily_limit_response, get_database, json_response, retry_after_response
 from base_url import served_base_url
 from client_api import client
 from client_api.auth import client_error
@@ -12,7 +12,7 @@ from client_api.episodes import paging
 from client_api.binding import bind_after_fetch, lookup_before_fetch
 from client_api.feed_add import (
     CATEGORY_TEXT, DAILY_LIMIT, INTERNAL, INVALID_URL, FeedAddError, FetchedFeed, check_feed_url, create_feed, default_route,
-    fetch_feed, fetch_many, route_for_feed,
+    NotAttempted, begin_match, end_match, fetch_for_follow, fetch_many, route_for_feed,
 )
 from client_api.limits import library_limit
 from client_api.playback import client_episodes, device_feed_key, resolve_show_key, show_key
@@ -29,6 +29,7 @@ from utils.source_guid import address_is_public, listed_public_hosts
 
 logger = logging.getLogger('podcast.client')
 MAX_MATCH_SHOWS = 500
+MATCH_RETRY_SECONDS = 5
 # One lock for "look the key up, then create the feed", so two addresses of one show end as one feed.
 _create_lock = threading.Lock()
 
@@ -133,7 +134,7 @@ def _add_feed(db, profile_id: int, url: str, requested: str | None):
         return daily_limit_response(db, 'The daily limit of new feeds is reached.')
     added = False
     try:
-        podcast, route, refused, added = _settle(db, profile_id, None, fetch_feed(RSSParser(), url), requested)
+        podcast, route, refused, added = _settle(db, profile_id, None, fetch_for_follow(RSSParser(), url), requested)
     except FeedAddError as exc:
         return _fetch_error_response(exc)
     except Exception as exc:
@@ -242,9 +243,20 @@ def match_library():
     shows = body.get('shows') if body else None
     if not isinstance(shows, list) or len(shows) > MAX_MATCH_SHOWS:
         return client_error(f'shows must be a list of at most {MAX_MATCH_SHOWS}', 400)
+    if not begin_match(profile_id):
+        return retry_after_response('A match of this profile is already running; try again shortly', MATCH_RETRY_SECONDS, 429,
+                                    in_body=True, extra={'pollAfter': MATCH_RETRY_SECONDS})
+    try:
+        return _match(db, profile_id, shows)
+    finally:
+        end_match(profile_id)
+
+
+def _match(db, profile_id: int, shows: list):
+    """The results of a match of the profile's shows; the first match does not count against the daily allowance."""
     items = [_match_item(raw) for raw in shows]
     by_address = db.get_podcast_rows_by_addresses([url for url, _, usable in items if usable])
-    exempt = db.claim_first_match(profile_id)
+    exempt = db.first_match_open(profile_id)
     limit = client_limit(db, 'newFeedsPerDay')
     existing, days, refused = {}, {}, {}
     for index, (url, _, usable) in enumerate(items):
@@ -262,6 +274,8 @@ def match_library():
             else:
                 refused[index] = DAILY_LIMIT
     fetched = fetch_many(RSSParser(), list(dict.fromkeys(items[i][0] for i in days)))
+    if exempt and not any(isinstance(outcome, NotAttempted) for outcome in fetched.values()):
+        db.claim_first_match(profile_id)
     results, podcasts, follows, shown_refused = [], {}, {}, set()
     for index, (url, client_key, usable) in enumerate(items):
         if not usable:
