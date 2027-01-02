@@ -20,7 +20,7 @@ export async function expectTargets(page: Page, section: Locator) {
   const coarse = await page.evaluate(() => window.matchMedia('(pointer: coarse)').matches);
   if (!coarse) return;
   const failures: string[] = [];
-  for (const el of await section.locator('button:visible, [role=switch]:visible, input:visible, select:visible').all()) {
+  for (const el of await section.locator('button:visible, [role=switch]:visible, [role=menuitem]:visible, input:visible, select:visible').all()) {
     if (await el.getAttribute('aria-expanded') !== null) continue;
     const box = await el.boundingBox();
     if (box && box.height < 44) failures.push(`${(await el.innerText().catch(() => '')).trim() || (await el.getAttribute('aria-label')) || (await el.getAttribute('id'))}: ${box.height}px`);
