@@ -2207,6 +2207,12 @@ components:
                 cursor: { type: integer, minimum: 0 }
                 sessions: { type: array, items: { $ref: '#/components/schemas/StoredSession' } }
                 hasMore: { type: boolean }
+            statisticsRejected:
+              type: object
+              description: Rows the server did not store because a limit is in force; everything else in the request was saved.
+              properties:
+                days: { type: array, items: { type: integer, minimum: 0 }, description: 'Indexes into statistics.days of the request.' }
+                sessions: { type: array, items: { type: integer, minimum: 0 }, description: 'Indexes into sessions.sessions of the request.' }
     StatTotals:
       type: object
       required: [listenedSeconds, savedBySpeedSeconds, savedByTrimmingSeconds, skippedSeconds, savedByAdCutsSeconds, sessions, episodesFinished]
