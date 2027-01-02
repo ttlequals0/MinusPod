@@ -48,6 +48,25 @@ class PlaybackMixin:
             [*params, limit])
         return [dict(r) for r in rows]
 
+    def get_client_episodes_by_keys(self, keys: list[tuple[int, str]]) -> dict[tuple[int, str], dict]:
+        """Episode rows as get_client_episode reads them, by (podcast_id, episode_id); missing episodes are absent."""
+        found: dict[tuple[int, str], dict] = {}
+        for chunk in chunked(list(dict.fromkeys(keys)), _PAIR_CHUNK):
+            rows = self.get_connection().execute(
+                f"SELECT e.*, {_PROCESSED_EPISODE_EXISTS_SQL} AS has_been_processed "  # noqa: S608
+                f"FROM episodes e WHERE (e.podcast_id, e.episode_id) IN (VALUES {_pairs(len(chunk))})",
+                [value for key in chunk for value in key])
+            found.update({(r['podcast_id'], r['episode_id']): dict(r) for r in rows})
+        return found
+
+    def get_client_up_next_episodes(self, profile_id: int) -> list[dict]:
+        """The episode rows of a profile's Up Next in list order; an entry whose episode is gone is left out."""
+        rows = self.get_connection().execute(
+            f"SELECT e.*, {_PROCESSED_EPISODE_EXISTS_SQL} AS has_been_processed "  # noqa: S608
+            "FROM listening_up_next u JOIN episodes e ON e.podcast_id = u.podcast_id AND e.episode_id = u.episode_id "
+            "WHERE u.profile_id = ? ORDER BY u.position", (profile_id,))
+        return [dict(r) for r in rows]
+
     def get_podcast_rows_by_ids(self, podcast_ids: list[int]) -> dict[int, dict]:
         """Podcast rows by id, one query."""
         rows: dict[int, dict] = {}

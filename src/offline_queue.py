@@ -51,6 +51,7 @@ def notify_expired_episodes(db, expired) -> None:
             logger.warning(
                 f"Offline queue: history record failed for "
                 f"{episode['podcast_slug']}:{episode['episode_id']}: {hist_err}")
+        db.record_client_event('processing_failed', podcast_id=episode['podcast_id'], episode_id=episode['episode_id'])
         try:
             fire_event(
                 event=EVENT_EPISODE_FAILED,

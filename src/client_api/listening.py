@@ -6,6 +6,7 @@ from api import get_database, json_response
 from client_api import client
 from client_api.auth import client_error
 from client_api.limits import sync_limit
+from client_api.playback import client_episodes
 from utils.time import now_ms
 
 
@@ -29,4 +30,8 @@ def sync_listening():
 @client.route('/listening/up-next', methods=['GET'])
 @sync_limit
 def get_up_next():
-    return json_response(get_database().get_listening_up_next(profile_id=g.client_profile['id']))
+    db, profile_id = get_database(), g.client_profile['id']
+    episodes = db.get_client_up_next_episodes(profile_id)
+    items = client_episodes(db, episodes, profile_id=profile_id, device=g.client_device)
+    return json_response({'changedAt': db.listening_up_next_state(db.get_connection(), profile_id=profile_id)['changedAt'],
+                          'items': items})

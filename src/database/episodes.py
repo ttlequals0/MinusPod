@@ -2224,7 +2224,10 @@ class EpisodeMixin:
             if keep_original:
                 for episode_id in ids_to_reset:
                     freed_bytes += storage.remove_chapter_images(slug, episode_id)
-            self.batch_reset_episodes_to_discovered(slug, ids_to_reset)
+            self.batch_reset_episodes_to_discovered(slug, ids_to_reset, commit=False)
+            self.record_audio_removed(
+                slug, [i for i in ids_to_reset if episodes_by_id[i].get('processed_file')], conn=conn)
+            conn.commit()
 
         freed_mb = freed_bytes / (1024 * 1024)
         return len(ids_to_reset), freed_mb

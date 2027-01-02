@@ -1210,6 +1210,7 @@ SETTINGS_REGISTRY: dict[str, SettingSpec] = {
         validator=_int_in_range((LOCAL_UPLOAD_MAX_MB_MIN, LOCAL_UPLOAD_MAX_MB_MAX)),
         payload_key='localUploadMaxMb', payload_kind='int'),
     'client_server_id': SettingSpec(resettable=False, run_state=True),
+    'client_events_purged_id': SettingSpec(resettable=False, run_state=True),
     'client_server_name': SettingSpec(default=DEFAULT_SERVER_NAME, seeded=True),
     **{key: SettingSpec(default=str(default), seeded=True, validator=_int_in_range((lo, hi)))
        for key, default, lo, hi in (*CLIENT_LIMITS.values(), *CLIENT_INT_SETTINGS.values())},

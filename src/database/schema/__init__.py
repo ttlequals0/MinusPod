@@ -309,6 +309,7 @@ class SchemaMixin(DeferredUpgradeMixin):
         'device_tokens',
         'pairing_codes',
         'client_processing_requests',
+        'client_events',
         'episode_downloads',
         'ip_geo_cache',
         'provider_spend_reservations',

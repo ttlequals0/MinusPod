@@ -121,6 +121,16 @@ class ClientRequestMixin:
             (podcast_id, episode_id)).fetchall()
         return [r['profile_id'] for r in rows]
 
+    def open_requested_episode_keys(self, profile_id: int, limit: int) -> list[tuple[int, str]]:
+        """The (podcast id, episode id) pairs this profile requested that are not finalized since, newest first."""
+        rows = self.get_connection().execute(
+            f"""SELECT r.podcast_id, r.episode_id FROM client_processing_requests r
+                JOIN episodes e ON e.podcast_id = r.podcast_id AND e.episode_id = r.episode_id
+                WHERE r.profile_id = ? AND {_OPEN_SQL}
+                GROUP BY r.podcast_id, r.episode_id ORDER BY MAX(r.requested_at) DESC LIMIT ?""",  # noqa: S608
+            (profile_id, limit)).fetchall()
+        return [(r['podcast_id'], r['episode_id']) for r in rows]
+
     def reset_profile_requests(self, profile_id: int) -> bool:
         """Start the profile's daily count again from now; the ledger rows stay. False when there is no such profile."""
         with self.transaction(immediate=True) as conn:

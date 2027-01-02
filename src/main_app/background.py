@@ -356,6 +356,15 @@ def run_cleanup():
         refresh_logger.error(f"Processing request cleanup failed: {e}")
         db.clear_leaked_transaction(refresh_logger, 'processing request cleanup')
 
+    # Change feed events past the same retention; the purge records its horizon for resync.
+    try:
+        removed = db.purge_client_events(client_limit(db, 'eventRetentionDays'))
+        if removed:
+            refresh_logger.info(f"Cleanup: removed {removed} change feed event(s)")
+    except Exception as e:
+        refresh_logger.error(f"Change feed cleanup failed: {e}")
+        db.clear_leaked_transaction(refresh_logger, 'change feed cleanup')
+
     # Download history: drop rows past retention (geo lookup runs on the 5-minute tick).
     if time.time() - _DOWNLOAD_STATE['last_prune'] > DOWNLOAD_PRUNE_INTERVAL_SECONDS:
         try:

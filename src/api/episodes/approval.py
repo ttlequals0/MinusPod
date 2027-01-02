@@ -31,11 +31,26 @@ def _approval_row(row):
     return out
 
 
+def _record_published(db, slug, episode_id, episode):
+    """The cut is playable now: episode_ready, requested_ready for who asked, and version_changed when it replaced a cut."""
+    try:
+        podcast_id = episode['podcast_id']
+        requesters = db.profiles_awaiting_ready(podcast_id, episode_id)
+        previous, current = db.last_awaiting_versions(podcast_id, episode_id)
+        db.record_episode_ready(slug, episode_id, requesters)
+        if previous is not None and previous != current:
+            db.record_client_event('version_changed', slug=slug, episode_id=episode_id,
+                                   previous_version=previous, current_version=current)
+    except Exception as exc:
+        logger.warning(f"[{slug}:{episode_id}] Could not record change feed events: {exc}")
+
+
 def _approve(db, slug, episode_id, podcast_title):
     """Stamp one approval and fire the Processed event. False when it was not waiting."""
     if not db.approve_episode(slug, episode_id, utc_now_iso()):
         return False
     episode = db.get_episode(slug, episode_id) or {}
+    _record_published(db, slug, episode_id, episode)
     try:
         fire_event(
             event=EVENT_EPISODE_PROCESSED, episode_id=episode_id, slug=slug,

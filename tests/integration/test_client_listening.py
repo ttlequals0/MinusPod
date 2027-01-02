@@ -164,13 +164,16 @@ def test_more_than_500_progress_items_is_400(client, device):
     assert post(client, device, body(progress=items)).status_code == 400
 
 
-def test_up_next_listing_resolves_titles(client, device):
+def test_up_next_listing_has_each_episode_with_its_playback_object(client, device):
     ref = {'slug': SLUG, 'episodeId': EPISODE}
     post(client, device, body(upNext={'changedAt': NOW, 'items': [ref]}))
     resp = client.get(UP_NEXT, headers=device())
     assert_response_conforms('get', '/client/listening/up-next', resp)
     listing = resp.get_json()
-    assert listing['items'] == [{**ref, 'title': 'First episode', 'podcastTitle': 'Listening Example'}]
+    [item] = listing['items']
+    assert (item['slug'], item['episodeId'], item['title'], item['showTitle']) == (
+        SLUG, EPISODE, 'First episode', 'Listening Example')
+    assert item['playback']['pollAfter'] >= 1 and item['showKey']
     assert listing['changedAt'] >= NOW
 
 

@@ -698,6 +698,7 @@ LISTENING_TOTALS_TRIGGERS = {
 
 LISTENING_INDEX_SQL = (
     "CREATE INDEX IF NOT EXISTS idx_listening_progress_seq ON listening_progress(profile_id, seq)",
+    "CREATE INDEX IF NOT EXISTS idx_listening_progress_episode ON listening_progress(podcast_id, episode_id)",
     "CREATE INDEX IF NOT EXISTS idx_listening_statistics_seq ON listening_statistics(profile_id, seq)",
     "CREATE INDEX IF NOT EXISTS idx_listening_items_seq ON listening_items(profile_id, seq)",
 )
@@ -778,7 +779,24 @@ TABLE_DDL['client_processing_requests'] = """CREATE TABLE IF NOT EXISTS client_p
     counted INTEGER NOT NULL DEFAULT 1 CHECK(counted IN (0, 1))
 )"""
 
+TABLE_DDL['client_events'] = """CREATE TABLE IF NOT EXISTS client_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    type TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    podcast_id INTEGER REFERENCES podcasts(id) ON DELETE CASCADE,
+    episode_id TEXT,
+    profile_id INTEGER REFERENCES profiles(id) ON DELETE CASCADE,
+    covers_event_id INTEGER,
+    previous_version INTEGER,
+    current_version INTEGER,
+    year INTEGER
+)"""
+
 CLIENT_IDENTITY_INDEX_SQL = (
+    "CREATE INDEX IF NOT EXISTS idx_client_events_profile ON client_events(profile_id, id)",
+    "CREATE INDEX IF NOT EXISTS idx_client_events_covers ON client_events(covers_event_id) WHERE covers_event_id IS NOT NULL",
+    "CREATE INDEX IF NOT EXISTS idx_client_events_episode ON client_events(podcast_id, episode_id, type)",
+    "CREATE INDEX IF NOT EXISTS idx_client_events_at ON client_events(at)",
     "CREATE INDEX IF NOT EXISTS idx_client_requests_profile_day ON client_processing_requests(profile_id, day, counted)",
     "CREATE INDEX IF NOT EXISTS idx_client_requests_episode ON client_processing_requests(podcast_id, episode_id)",
     "CREATE INDEX IF NOT EXISTS idx_client_requests_requested ON client_processing_requests(requested_at)",
@@ -1549,6 +1567,7 @@ CREATE INDEX IF NOT EXISTS idx_feed_subscriber_keys_podcast
 """ + TABLE_DDL['device_tokens'] + """;
 """ + TABLE_DDL['pairing_codes'] + """;
 """ + TABLE_DDL['client_processing_requests'] + """;
+""" + TABLE_DDL['client_events'] + """;
 """ + ";\n".join(CLIENT_IDENTITY_INDEX_SQL) + """;
 
 """ + TABLE_DDL['episode_downloads'] + """;

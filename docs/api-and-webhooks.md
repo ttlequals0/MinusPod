@@ -741,7 +741,7 @@ Playback apps can store their position per episode and an Up next list on the se
 Listening sync is on the client path. It requires a device token (`mpd_`), and the admin API and API tokens do not reach it. Data is stored per profile: a device reads and writes only the listening data of its own profile. See [Client API](#client-api) for pairing and the two credential types.
 
 - `POST /api/v1/client/listening/sync` - Send one device's changes and receive the other devices' changes. The request and response keep the field names of 2.x. `deviceId` must equal the ID of the paired device, and any other value returns 400. Limited to 120 per minute, counted per device.
-- `GET /api/v1/client/listening/up-next` - The Up next list of the profile with `title` and `podcastTitle` resolved, and `changedAt`.
+- `GET /api/v1/client/listening/up-next` - The Up next list of the profile, each item an episode with its `playback` object, and `changedAt`. An item whose episode no longer exists is left out.
 
 The request body contains `deviceId` (1 to 64 characters), `clientTime` (milliseconds), `since` (the `cursor` from the last response, 0 on the first call), and `progress`.
 
@@ -923,7 +923,8 @@ Client routes:
 - `DELETE /api/v1/client/me/devices/{id}` - Remove one device of the profile, which revokes its token and its feed key and voids a live pairing code that it created. A device can remove itself. With `withPaired=true`, the devices that it paired are removed too. Returns `removed` and `pairedDevices`.
 - `POST /api/v1/client/me/pairing` - Create a pairing code for the profile of the token. The new device is recorded as paired by this device.
 - `POST /api/v1/client/listening/sync` - Exchange listening changes for the profile of the token. See [Listening progress](#listening-progress).
-- `GET /api/v1/client/listening/up-next` - The Up next list of the profile.
+- `GET /api/v1/client/listening/up-next` - The Up next list of the profile, each item with its `playback` object.
+- `GET /api/v1/client/events` - The change feed. Without `since` it returns no events and a cursor for the present. With a cursor it returns up to 100 events, a new opaque `cursor`, `more`, and `pollAfter`. An event about an episode carries the episode with its `playback` object. `resync` is true when the cursor is older than the retention period (`eventRetentionDays`). A malformed cursor returns 400. Limited to 60 per minute per device, shared with the other status routes.
 - `GET /api/v1/client/feeds/{slug}/episodes` - The episodes of one show, latest first, in pages of `limit` (default 50, at most 200) with an opaque `cursor`. Each row has its `playback` object and this profile's `progress`. Limited to 60 per minute per device, shared with the other library routes.
 - `GET /api/v1/client/feeds/{slug}/episodes/{episode_id}/playback` - The playback answer for one episode: its `state`, the feed route URLs, `mediaVersion`, and `pollAfter`. Limited to 60 per minute per device, shared with the other status routes.
 - `GET /api/v1/client/feeds/{slug}/episodes/{episode_id}/original.mp3` - The original audio that the server retains, with range requests and a device token. 404 with `original_not_retained` when it is not retained. `originalUrl` in the playback object is this URL.

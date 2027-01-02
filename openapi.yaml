@@ -18170,14 +18170,38 @@ paths:
       tags: [Client]
       operationId: clientUpNext
       summary: The profile's Up Next list
-      description: The ordered list with episode and podcast titles resolved, and the time of the last change.
+      description: The ordered list, each item with its playback object, and the time of the last change. An item whose episode no longer exists is left out.
       security: [{ deviceToken: [] }]
       responses:
         '200':
-          description: The Up Next list
+          description: OK. Each item also has its playback object.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/ListeningUpNext' }
+              schema:
+                type: object
+                required: [changedAt, items]
+                properties:
+                  changedAt: { type: integer, minimum: 0 }
+                  items: { type: array, items: { $ref: '#/components/schemas/ClientEpisode' } }
+        '401': { $ref: '#/components/responses/ClientUnauthorized' }
+        '429': { $ref: '#/components/responses/ClientRateLimited' }
+
+  /client/events:
+    get:
+      tags: [Client]
+      operationId: clientEvents
+      summary: The change feed
+      description: Responds immediately. The cursor is opaque. Omit since on the first call to receive a cursor for the present with no events.
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { name: since, in: query, required: false, schema: { type: string } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EventPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/ClientUnauthorized' }
         '429': { $ref: '#/components/responses/ClientRateLimited' }
 
@@ -28664,6 +28688,26 @@ components:
       properties:
         episodes: { type: array, items: { $ref: '#/components/schemas/ClientEpisode' } }
         nextCursor: { type: [string, 'null'] }
+
+    Event:
+      type: object
+      required: [type, at]
+      properties:
+        type: { type: string, enum: [episode_ready, requested_ready, version_changed, awaiting_approval, processing_failed, audio_removed, library_changed, wrap_ready], description: 'A client must ignore an unknown type.' }
+        at: { type: integer, minimum: 0 }
+        episode: { $ref: '#/components/schemas/ClientEpisode' }
+        previousVersion: { type: [integer, 'null'], description: 'On version_changed.' }
+        currentVersion: { type: [integer, 'null'], description: 'On version_changed.' }
+        year: { type: [integer, 'null'], description: 'On wrap_ready.' }
+    EventPage:
+      type: object
+      required: [events, cursor, more, pollAfter]
+      properties:
+        events: { type: array, items: { $ref: '#/components/schemas/Event' } }
+        cursor: { type: string, description: 'Opaque. Send as since on the next call.' }
+        more: { type: boolean }
+        resync: { type: boolean, description: 'True when since is older than the retention period. events is then empty, and the client refreshes in full.' }
+        pollAfter: { type: integer, minimum: 1 }
 
     Username: { type: string, pattern: '^[a-z0-9._-]{5,32}$', description: 'Unique on the server. Compared without regard to case.', example: owner }
 

@@ -135,7 +135,7 @@ def test_every_rule_is_blocked_unless_allowlisted_get_head(feed_client):
     ('GET', '/ui/'), ('GET', '/ui'), ('GET', '/'), ('POST', '/api/v1/auth/login'),
     ('GET', '/api/v1/health'), ('GET', '/health'), ('GET', '/api/v1/client/ping'), ('GET', '/api/v1/client/me'),
     ('POST', '/api/v1/client/pair/claim'), ('GET', '/api/v1/client/capabilities'), ('POST', '/api/v1/feeds/x/artwork'),
-    ('GET', '/api/v1/client/feeds/x/episodes/a1b2c3d4e5f6/original.mp3'),
+    ('GET', '/api/v1/client/feeds/x/episodes/a1b2c3d4e5f6/original.mp3'), ('GET', '/api/v1/client/events'),
     ('GET', '/opml/modified.opml'), ('GET', '/opml/original.opml?key=' + 'e' * 64),
     ('GET', '/static/ui/index.html'), ('GET', '/no/such/path'), ('GET', '/favicon.ico'),
     ('GET', '/api/v1/feeds/x/episodes/not-a-valid-id'),

@@ -54,6 +54,35 @@ def _approval_stamp(slug, episode_id, hold_for_approval, podcast_row=None):
     return {'approval_pending_at': None}
 
 
+def _previous_cut_version(slug, episode_id, prior):
+    """Version of the cut a listener could play before this run: a published one, or the preview's, else None."""
+    if prior.get('processed_file') and not prior.get('approval_pending_at'):
+        return prior.get('processed_version') or 0
+    if prior.get('processed_file'):
+        return None
+    run = db.get_stream_run(slug, episode_id)
+    if run and not run.get('retired') and run.get('state') not in ('error', 'cancelled'):
+        return prior.get('processed_version') or 0
+    return None
+
+
+def _record_publication_events(slug, episode_id, prior, approval, version, requesters):
+    """Client change feed events for a cut that was just stored; never raises."""
+    try:
+        previous = _previous_cut_version(slug, episode_id, prior)
+        if approval.get('approval_pending_at'):
+            db.record_client_event('awaiting_approval', slug=slug, episode_id=episode_id,
+                                   previous_version=previous, current_version=version)
+            return
+        if previous is None or not prior.get('processed_file'):
+            db.record_episode_ready(slug, episode_id, requesters)
+        if previous is not None and previous != version:
+            db.record_client_event('version_changed', slug=slug, episode_id=episode_id,
+                                   previous_version=previous, current_version=version)
+    except Exception as exc:
+        audio_logger.warning(f"[{slug}:{episode_id}] Could not record change feed events: {exc}")
+
+
 def _persist_episode_state(slug, episode_id, pass1_cut_count, verification_count,
                             first_pass_count, original_duration, new_duration,
                             processed_version, detection_degraded=None,
@@ -78,6 +107,12 @@ def _persist_episode_state(slug, episode_id, pass1_cut_count, verification_count
         processed_size_bytes = None
     if approval is None:
         approval = _approval_stamp(slug, episode_id, hold_for_approval=False)
+    prior = db.get_episode(slug, episode_id) or {}
+    try:
+        requesters = db.profiles_requesting_episode(prior['podcast_id'], episode_id) if prior else []
+    except Exception as exc:
+        audio_logger.warning(f"[{slug}:{episode_id}] Could not read who requested the episode: {exc}")
+        requesters = []
     mode_kwargs = {'processed_mode': processed_mode} if processed_mode else {}
     db.upsert_episode(slug, episode_id,
         status=EpisodeStatus.PROCESSED.value,
@@ -105,6 +140,7 @@ def _persist_episode_state(slug, episode_id, pass1_cut_count, verification_count
         detection_degraded=detection_degraded,
         **mode_kwargs,
         **approval)
+    _record_publication_events(slug, episode_id, prior, approval, processed_version or 0, requesters)
     streaming_jit.retire_stream(db, slug, episode_id, published=True)
     db.listening_version_changed(slug, episode_id, processed_version or 0)
 

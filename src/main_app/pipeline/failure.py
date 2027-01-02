@@ -328,6 +328,7 @@ def _handle_processing_failure(slug, episode_id, episode_title, podcast_name,
             audio_logger.warning(f"[{slug}:{episode_id}] Failed to record history: {hist_err}")
 
     if new_status == EpisodeStatus.PERMANENTLY_FAILED:
+        db.record_client_event('processing_failed', slug=slug, episode_id=episode_id)
         try:
             fire_event(
                 event=EVENT_EPISODE_FAILED,

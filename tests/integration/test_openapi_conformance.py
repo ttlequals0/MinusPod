@@ -217,7 +217,7 @@ def _spec_paths_with_json_200(method, prefix=''):
 # Routes with their own conformance tests (a generated original, or a device token)
 OWN_TESTS = {
     '/feeds/{slug}/episodes/{episode_id}/peaks', '/streaming/streams',
-    '/client/ping', '/client/me', '/client/me/devices', '/client/capabilities', '/client/listening/up-next',
+    '/client/ping', '/client/me', '/client/me/devices', '/client/capabilities', '/client/listening/up-next', '/client/events',
     '/client/feeds/{slug}/episodes', '/client/feeds/{slug}/episodes/{episode_id}/playback',
 }
 
