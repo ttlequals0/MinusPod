@@ -23,6 +23,7 @@ export function sharedStub(p: string, patternTotal = 1): unknown {
     case '/community-patterns/network-sponsors': return { status: 'sync_off', fetchedAt: null, sponsors: [] };
     case '/community-patterns/network-stats': return { status: 'sync_off', fetchedAt: null, stats: null };
     case '/settings/culvert': return culvertOff;
+    case '/settings/media-address': return { mediaAddress: { value: null, source: 'none' }, sendFeedKeys: false };
     case '/status': return { currentJob: null, queueLength: 0, queuedEpisodes: [], feedRefreshes: [], lastUpdated: 1 };
     default: return undefined;
   }
@@ -140,7 +141,6 @@ export const settingsPageStubs: Record<string, unknown> = {
   '/system/status': systemStatus,
   '/settings/youtube': youtubeSettings,
   '/settings/gpodder': gpodderSettings,
-  '/settings/media-address': { mediaAddress: { value: null, source: 'none' }, sendFeedKeys: false },
   '/settings/notifications/email': emailSettings,
   '/settings/notifications/timezone': { timezone: 'UTC' },
   '/settings/replacement-audio': replacementAudio,

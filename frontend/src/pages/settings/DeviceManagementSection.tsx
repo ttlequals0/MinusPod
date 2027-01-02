@@ -28,25 +28,25 @@ function DeviceManagementSection() {
       <DeviceSection
         title="Profiles"
         anchorId="device-profiles"
-        subtitle="Listeners, their devices, and how many requests each has used."
+        subtitle="Listeners and their devices"
         render={(enabled) => <ClientProfilesBlock enabled={enabled} />}
       />
       <DeviceSection
         title="Server"
         anchorId="device-server"
-        subtitle="The name and addresses apps use to reach this server."
+        subtitle="Server name and addresses"
         render={(enabled) => <ClientServerBlock enabled={enabled} />}
       />
       <DeviceSection
         title="Limits"
         anchorId="device-limits"
-        subtitle="Caps on profiles, devices, stored data, and requests."
+        subtitle="Caps on profiles, devices, stored data, and requests"
         render={(enabled) => <ClientLimitsBlock enabled={enabled} />}
       />
       <DeviceSection
         title="Episodes in use"
         anchorId="device-episodes-in-use"
-        subtitle="Episodes that listeners still need, kept out of cleanup."
+        subtitle="Which episodes cleanup retains"
         render={(enabled) => <ClientRetentionBlock enabled={enabled} />}
       />
     </>
