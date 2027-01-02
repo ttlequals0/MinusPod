@@ -1017,3 +1017,20 @@ def test_the_share_route_is_in_the_library_allowance(client, db, device, shared)
              for _ in range(61)]
     assert codes[:60] == [200] * 60 and codes[60] == 429
     assert client.get(f'{BASE}/library', headers=device(), environ_base=environ).status_code == 429
+
+
+def test_a_preview_of_a_second_address_of_a_show_the_server_has_reports_it_on_the_server(client, db, device, served):
+    db.create_podcast('held-show', 'https://other.example.com/held.xml', 'Held', follow=False)
+    for i in range(3):
+        db.upsert_episode('held-show', f'held-{i}', title=f'E{i}', original_url=f'https://cdn.example.com/{i}.mp3')
+    served.feeds[FEED_URL] = FakeResponse(feed_xml())
+    body = post_preview(client, device, FEED_URL).get_json()
+    assert body['onServer'] is True and body['showKey'] == derived_guid('https://other.example.com/held.xml')
+
+
+def test_a_preview_sharing_fewer_than_three_links_does_not_report_the_show(client, db, device, served):
+    db.create_podcast('held-show', 'https://other.example.com/held.xml', 'Held', follow=False)
+    for i in range(2):
+        db.upsert_episode('held-show', f'held-{i}', title=f'E{i}', original_url=f'https://cdn.example.com/{i}.mp3')
+    served.feeds[FEED_URL] = FakeResponse(feed_xml())
+    assert post_preview(client, device, FEED_URL).get_json()['onServer'] is False
