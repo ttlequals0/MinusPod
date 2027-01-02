@@ -405,6 +405,24 @@ def test_the_claim_rate_limit_is_429_with_retry_after_and_is_not_counted_toward_
         limiter.enabled = False
 
 
+@pytest.mark.parametrize('path', ['/ping', '/me', '/capabilities'])
+def test_a_client_route_in_no_rate_group_is_limited_by_the_server_wide_per_ip_default(db, owner, anon, path):
+    # No client rate group covers these routes: only the default of 200 per minute per IP (per route) applies.
+    token = _pair(db, anon, owner['id'], 'phone-1')
+    limiter.enabled = True
+    limiter.reset()
+    environ = {'REMOTE_ADDR': PUBLIC_IP}
+    try:
+        statuses = [anon.get(f'{BASE}{path}', headers=_bearer(token), environ_base=environ).status_code
+                    for _ in range(201)]
+        assert statuses[:200] == [200] * 200 and statuses[200] == 429
+        other_ip = anon.get(f'{BASE}{path}', headers=_bearer(token), environ_base={'REMOTE_ADDR': '8.8.8.8'})
+        assert other_ip.status_code == 200
+    finally:
+        limiter.reset()
+        limiter.enabled = False
+
+
 # ---- me, devices, pairing ----
 
 def test_me_and_the_device_list(db, owner, anon):
