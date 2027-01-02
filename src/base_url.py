@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 from flask import has_request_context, request
 
 import config
+from utils.sources import SOURCE_ENV, SOURCE_SAVED
 from utils.trusted_proxy import parse_peer
 from utils.url import URL_CREDENTIALS, URL_INVALID, URL_NO_HOST, URL_QUERY, url_structure_problem
 
@@ -16,8 +17,6 @@ logger = logging.getLogger(__name__)
 
 BASE_URL_SETTING = 'base_url'
 DEFAULT_BASE_URL = 'http://localhost:8000'
-SOURCE_ENV = 'env'
-SOURCE_SAVED = 'saved'
 SOURCE_APP = 'app'
 SOURCE_DEFAULT = 'default'
 

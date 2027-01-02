@@ -27,6 +27,7 @@ from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
 from utils.db_backup import snapshot_database
 from utils.paths import resolve_data_dir
+from utils.sources import SOURCE_ENV, SOURCE_NONE
 
 logger = logging.getLogger(__name__)
 
@@ -80,9 +81,7 @@ SECRET_SETTING_KEYS = frozenset(
 )
 
 PASSPHRASE_ENV = "MINUSPOD_MASTER_PASSPHRASE"
-SOURCE_ENV = "env"
 SOURCE_GENERATED = "generated"
-SOURCE_NONE = "none"
 KEY_FILE_NAME = ".encryption_key"
 _KEY_LOCK_NAME = ".encryption_key.lock"
 KEY_BACKUP_ACK_SETTING = "encryption_key_backup_acknowledged"

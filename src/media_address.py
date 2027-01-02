@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 
 import config
 from utils.address import normalize_address
+from utils.sources import SOURCE_ENV, SOURCE_NONE, SOURCE_SAVED
 
 logger = logging.getLogger(__name__)
 
@@ -14,9 +15,6 @@ MEDIA_BASE_URL_SETTING = 'media_base_url'
 MEDIA_SEND_KEYS_SETTING = 'media_send_feed_keys'
 MEDIA_KEYS_ORIGIN_SETTING = 'media_keys_origin'
 MEDIA_BASE_URL_ENV = 'MEDIA_BASE_URL'
-SOURCE_ENV = 'env'
-SOURCE_SAVED = 'saved'
-SOURCE_NONE = 'none'
 _PATH_SEGMENT_TRICKS = re.compile(r'(^|/)(\.|\.\.|%2e|%2e\.|\.%2e|%2e%2e)(/|$)', re.IGNORECASE)
 _warned: set[str] = set()
 
@@ -73,11 +71,7 @@ class MediaLinks:
     send_keys: bool
 
     def base(self, feed_override, has_key: bool) -> str | None:
-        """The address for one link of a feed, or None to stay on the server address.
-
-        The only place the key switch is enforced, decided from the link itself: a link that holds a
-        feed key stays on the server address unless the operator allowed keys to leave it.
-        """
+        """The address for one link, or None to stay on the server address; a keyed link moves only when the operator allowed keys to leave."""
         if not self.address or (feed_override is not None and not feed_override):
             return None
         if has_key and not self.send_keys:
@@ -125,11 +119,7 @@ class KeyWouldReachMedia(Exception):
 
 
 def move_file_links(rss: str, server: str, links: MediaLinks, overrides: dict) -> str:
-    """Point the episode file links and channel cover on `server` at the media address, link by link.
-
-    `overrides` maps a feed slug to its media_address_override; a feed not listed inherits. The same pass
-    raises KeyWouldReachMedia when a link on the media address, moved or already there, holds a key the switch forbids.
-    """
+    """Move file links on `server` to the media address by each feed's override; raise KeyWouldReachMedia if a forbidden key would land there."""
     media = links.address
     if not media:
         return rss
