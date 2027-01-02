@@ -103,6 +103,11 @@ def has_upstream_audio(podcast) -> bool:
     return (podcast or {}).get('feed_type', 'subscribed') not in ('local', 'recents', 'youtube')
 
 
+def direct_mode_allowed(podcast) -> bool:
+    """True when the feed may be set to direct mode: one whose audio can be fetched from the source."""
+    return has_upstream_audio(podcast)
+
+
 def is_recents_feed(podcast: dict | None) -> bool:
     return bool(podcast) and podcast.get('feed_type') == 'recents'
 

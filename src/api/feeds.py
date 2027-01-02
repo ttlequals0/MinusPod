@@ -74,7 +74,7 @@ from utils.paths import RECENTS_ARTWORK_PATH
 from utils.text import truncate
 from api.episodes.core import _episode_base_json
 from api.episodes.common import _job_state
-from database.podcasts import (EPISODE_STATUSES, display_dai_platform, BUILTIN_FEED_SLUGS, MAX_NETWORK_ID_CHARS, RECENTS_SLUG, PodcastMixin, normalize_network_id, has_upstream, has_upstream_audio, is_local_feed,
+from database.podcasts import (EPISODE_STATUSES, display_dai_platform, BUILTIN_FEED_SLUGS, MAX_NETWORK_ID_CHARS, RECENTS_SLUG, PodcastMixin, normalize_network_id, direct_mode_allowed, has_upstream, has_upstream_audio, is_local_feed,
                                is_oneoffs_feed, is_recents_feed, oneoffs_title_prefix_enabled,
                                owns_episode_rows, bulk_delete_removes_episodes, is_youtube_feed, recents_cutoff)
 import local_feed_builder
@@ -1031,6 +1031,7 @@ def _podcast_base_json(podcast, feed_url, db, feed_auth_key, global_actions=None
         'segmentOverrideActions': _deserialize_json_map(
             podcast.get('segment_override_actions')),
         'processingMode': resolve_feed_processing_mode(podcast),
+        'directModeAllowed': direct_mode_allowed(podcast),
         'cueOnlySafety': podcast.get('cue_only_safety'),
         **_cue_override_fields(podcast),
         'sourceUrl': podcast['source_url'],
@@ -2359,7 +2360,7 @@ def update_feed(slug):
             ok, why = _cue_only_templates_ok(db, podcast)
             if not ok:
                 return error_response(why, 400)
-        if data['processingMode'] == PROCESSING_MODE_DIRECT and not has_upstream_audio(podcast):
+        if data['processingMode'] == PROCESSING_MODE_DIRECT and not direct_mode_allowed(podcast):
             return error_response(_DIRECT_SUBSCRIBED_ONLY, 400)
         updates.update(mode_updates)
 

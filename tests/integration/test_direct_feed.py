@@ -18,8 +18,10 @@ import main_app.feeds as feeds_mod  # noqa: E402
 import main_app.processing as processing  # noqa: E402
 import main_app.routes as routes_mod  # noqa: E402
 from api import limiter  # noqa: E402
+from api.feeds import _DIRECT_SUBSCRIBED_ONLY  # noqa: E402
 from client_api.playback import show_key  # noqa: E402
 from config import LANE_MAIN, PROCESSING_MODE_COLUMN_UPDATES  # noqa: E402
+from database.podcasts import direct_mode_allowed  # noqa: E402
 from main_app import app, db as app_db  # noqa: E402
 
 DIRECT = 'direct-example'
@@ -264,6 +266,23 @@ def test_direct_is_for_subscribed_feeds_only(db, admin):
         assert db.get_podcast_row('direct-local')['direct_enabled'] in (0, None)
     finally:
         db.delete_podcast('direct-local')
+
+
+@pytest.mark.parametrize('feed_type,allowed', [('subscribed', True), ('local', False), ('recents', False), ('youtube', False)])
+def test_direct_mode_allowed_is_reported_for_each_feed_kind_and_matches_the_patch(db, admin, feed_type, allowed):
+    slug = f'kind-{feed_type}'
+    db.create_podcast(slug, f'https://example.com/{slug}.xml', 'Kind', feed_type=feed_type, follow=False)
+    try:
+        listed = next(f for f in admin.get('/api/v1/feeds', headers=admin.csrf).get_json()['feeds'] if f['slug'] == slug)
+        detail = admin.get(f'/api/v1/feeds/{slug}', headers=admin.csrf).get_json()
+        assert listed['directModeAllowed'] is allowed and detail['directModeAllowed'] is allowed
+        assert direct_mode_allowed(db.get_podcast_row(slug)) is allowed
+        response = admin.patch(f'/api/v1/feeds/{slug}', json={'processingMode': 'direct'}, headers=admin.csrf)
+        assert (response.status_code == 200) is allowed
+        if not allowed and feed_type != 'recents':
+            assert response.get_json()['error'] == _DIRECT_SUBSCRIBED_ONLY
+    finally:
+        db.delete_podcast(slug)
 
 
 def test_a_feed_can_be_added_as_direct(db, admin):

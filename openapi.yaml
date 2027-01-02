@@ -22035,6 +22035,9 @@ components:
             - cue_only
             - direct
           description: Effective processing mode resolved from the per-feed flags, with precedence direct > passthrough > skip_detection > keep_content > cue_only > standard. Writable. PATCHing it sets the underlying flags canonically. Cannot be combined with passthroughEnabled, skipAdDetection, or detectionMode in one request. cue_only requires at least one enabled ad_break_start and one enabled ad_break_end template on the feed.
+        directModeAllowed:
+          type: boolean
+          description: True when the server accepts processingMode direct for this feed, which is the case for a subscribed feed and not for a local, recents or YouTube feed. The same check decides the PATCH.
         cueTemplateScoreOverride:
           type:
             - number
