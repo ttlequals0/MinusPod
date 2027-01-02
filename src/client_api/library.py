@@ -133,8 +133,13 @@ def _add_feed(db, profile_id: int, url: str, requested: str | None):
     if day is None:
         return daily_limit_response(db, 'The daily limit of new feeds is reached.')
     added = False
+
+    def created():
+        nonlocal added
+        added = True
+
     try:
-        podcast, route, refused, added = _settle(db, profile_id, None, fetch_for_follow(RSSParser(), url), requested)
+        podcast, route, refused, _ = _settle(db, profile_id, None, fetch_for_follow(RSSParser(), url), requested, created)
     except FeedAddError as exc:
         return _fetch_error_response(exc)
     except Exception as exc:
@@ -281,8 +286,13 @@ def _match(db, profile_id: int, shows: list):
             results.append(_failed(url, client_key, refused[index]))
             continue
         added = False
+
+        def created():
+            nonlocal added
+            added = True
+
         try:
-            podcast, route, is_refused, added = _settle(db, profile_id, existing.get(index), fetched.get(url))
+            podcast, route, is_refused, _ = _settle(db, profile_id, existing.get(index), fetched.get(url), None, created)
         except FeedAddError as exc:
             results.append(_failed(url, client_key, exc.category))
         except Exception as exc:
@@ -303,8 +313,9 @@ def _match(db, profile_id: int, shows: list):
     return json_response({'results': results})
 
 
-def _settle(db, profile_id: int, podcast: dict | None, outcome, requested: str | None = None) -> tuple[dict, str, bool, bool]:
-    """Follow a feed, creating it from its fetch when the server lacks it; (row, route, refused, added)."""
+def _settle(db, profile_id: int, podcast: dict | None, outcome, requested: str | None = None,
+            on_created=None) -> tuple[dict, str, bool, bool]:
+    """Follow a feed, creating it from its fetch when the server lacks it; (row, route, refused, added). on_created runs once the feed row exists, before the follow write."""
     if podcast is None:
         if not isinstance(outcome, FetchedFeed):
             raise outcome if isinstance(outcome, FeedAddError) else FeedAddError(INTERNAL)
@@ -312,6 +323,8 @@ def _settle(db, profile_id: int, podcast: dict | None, outcome, requested: str |
             podcast = bind_after_fetch(db, outcome)
             if podcast is None:
                 podcast, route, refused = create_feed(db, outcome, requested)
+                if on_created is not None:
+                    on_created()
                 _record_follow(db, profile_id, podcast, route)
                 return podcast, route, refused, True
     return (podcast, *_follow(db, profile_id, podcast, requested), False)

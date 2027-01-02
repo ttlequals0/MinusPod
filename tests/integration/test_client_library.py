@@ -19,7 +19,7 @@ import database  # noqa: E402
 import main_app.feeds as feeds_mod  # noqa: E402
 import rss_parser  # noqa: E402
 from api import limiter  # noqa: E402
-from client_api import feed_add  # noqa: E402
+from client_api import feed_add, library  # noqa: E402
 from main_app import app  # noqa: E402
 from database.client_requests import next_reset  # noqa: E402
 from database.settings import instance_zone  # noqa: E402
@@ -1520,3 +1520,55 @@ def test_two_profiles_following_one_new_address_at_once_make_one_feed(db, device
     for t in threads:
         t.join(30)
     assert statuses == [200, 200] and db.get_connection().execute('SELECT COUNT(*) FROM podcasts').fetchone()[0] == 1
+
+
+# --- a created feed keeps its reservation ------------------------------------------
+
+def _follow_write_fails(*args, **kwargs):
+    raise RuntimeError('follow write failed')
+
+
+def feed_count(db):
+    return db.get_connection().execute('SELECT COUNT(*) FROM podcasts').fetchone()[0]
+
+
+def test_a_follow_write_failing_after_the_feed_exists_keeps_the_daily_count(client, db, device, web, monkeypatch):
+    url = 'https://example.com/made.xml'
+    web.feeds[url] = feed_xml('Made')
+    monkeypatch.setattr(library, '_record_follow', _follow_write_fails)
+    assert put_show(client, derived_guid(url), device(), feedUrl=url).status_code == 500
+    assert feed_count(db) == 1
+    assert new_feeds_used_today(db, db.first_profile_id()) == 1
+
+
+def test_a_follow_write_failing_after_a_match_feed_exists_keeps_the_allowance(client, db, device, web, monkeypatch):
+    url = 'https://example.com/made-match.xml'
+    web.feeds[url] = feed_xml('Made Match')
+    db.get_connection().execute('UPDATE profiles SET match_allowance_remaining = 3')
+    db.get_connection().commit()
+    monkeypatch.setattr(library, '_record_follow', _follow_write_fails)
+    result = client.post(f'{BASE}/library/match', headers=device(), json={'shows': [{'feedUrl': url}]}).get_json()['results']
+    assert result[0]['result'] == 'failed' and feed_count(db) == 1
+    remaining = db.get_connection().execute('SELECT match_allowance_remaining FROM profiles').fetchone()[0]
+    assert remaining == 2
+    assert new_feeds_used_today(db, db.first_profile_id()) == 0
+
+
+def test_a_match_failure_before_the_feed_exists_still_gives_the_allowance_back(client, db, device, web, monkeypatch):
+    url = 'https://example.com/never-made.xml'
+    web.feeds[url] = feed_xml('Never Made')
+    db.get_connection().execute('UPDATE profiles SET match_allowance_remaining = 3')
+    db.get_connection().commit()
+    monkeypatch.setattr(library, 'create_feed', _follow_write_fails)
+    client.post(f'{BASE}/library/match', headers=device(), json={'shows': [{'feedUrl': url}]})
+    assert feed_count(db) == 0
+    assert db.get_connection().execute('SELECT match_allowance_remaining FROM profiles').fetchone()[0] == 3
+
+
+def test_a_failure_before_the_feed_exists_still_gives_the_daily_count_back(client, db, device, web, monkeypatch):
+    url = 'https://example.com/not-made.xml'
+    web.feeds[url] = feed_xml('Not Made')
+    monkeypatch.setattr(library, 'create_feed', _follow_write_fails)
+    assert put_show(client, derived_guid(url), device(), feedUrl=url).status_code == 500
+    assert feed_count(db) == 0
+    assert new_feeds_used_today(db, db.first_profile_id()) == 0
