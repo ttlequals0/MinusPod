@@ -1,7 +1,7 @@
 """Listening positions across audio versions: original-timeline points and conversion to the current cut."""
 import json
 
-from utils.time import adjust_timestamp, parse_applied_cuts, unadjust_timestamp
+from utils.time import merge_cut_spans, parse_applied_cuts, shift_for_merged_cuts, unadjust_timestamp
 
 CHAPTER_TOLERANCE = 0.5  # seconds between a saved chapter start and the matching start on the cut
 
@@ -20,8 +20,14 @@ def to_original(position: float, cuts: list[dict]) -> float:
 
 
 def to_cut(original: float, cuts: list[dict]) -> float:
-    """A point on the original as the point on the cut audio; a point inside a cut maps to where the cut was."""
-    return original if not cuts else adjust_timestamp(original, cuts, _replacement_default(cuts))
+    """A point on the original as the point on the cut audio; a point inside a cut maps to the first moment after it."""
+    if not cuts:
+        return original
+    merged = merge_cut_spans(cuts, default_replacement=_replacement_default(cuts))
+    for start, end, _n_spans, replacement in merged:
+        if start <= original < end:
+            return shift_for_merged_cuts(start, merged) + replacement  # past the replacement audio, if any
+    return shift_for_merged_cuts(original, merged)
 
 
 def chapter_starts(chapters_json) -> list[float]:

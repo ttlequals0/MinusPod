@@ -17,6 +17,10 @@ def cut(start, end):
     return {'start': start, 'end': end, 'replacement_duration': 0.0}
 
 
+def beep_cut(start, end, beep=2.0):
+    return {'start': start, 'end': end, 'replacement_duration': beep}
+
+
 def chapters(*starts):
     return {'version': '1.2.0', 'chapters': [{'startTime': s, 'title': f'c{s}'} for s in starts]}
 
@@ -73,6 +77,23 @@ def test_to_cut_with_a_cut_at_zero(original, expected):
     assert to_cut(original, [cut(0, 30)]) == expected
 
 
+@pytest.mark.parametrize('original,expected', [
+    (99.9, 99.9), (100, 102), (101, 102), (130, 102), (159.9, 102), (160, 102), (160.1, 102.1), (200, 142),
+    (299.9, 241.9), (300, 244), (315, 244), (330, 244), (331, 245), (1000, 914)])
+def test_a_point_inside_a_cut_maps_to_the_end_of_its_replacement(original, expected):
+    assert to_cut(original, [beep_cut(100, 160), beep_cut(300, 330)]) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize('original,expected', [(99.9, 99.9), (100, 100), (130, 100), (160, 100), (160.1, 100.1)])
+def test_a_point_inside_a_cut_without_a_replacement_maps_to_where_the_cut_was(original, expected):
+    assert to_cut(original, [cut(100, 160)]) == pytest.approx(expected)
+
+
+def test_a_point_inside_merged_overlapping_cuts_maps_past_every_replacement():
+    cuts = [beep_cut(100, 160), beep_cut(150, 200, 3.0)]
+    assert to_cut(155, cuts) == pytest.approx(105) and to_cut(200, cuts) == pytest.approx(105)
+
+
 def test_to_cut_with_no_cuts_is_unchanged():
     assert to_cut(123.5, []) == 123.5 and to_original(123.5, []) == 123.5
 
@@ -100,6 +121,19 @@ def test_position_on_an_earlier_version_converts_through_the_original():
 
 def test_a_point_inside_a_cut_lands_where_the_cut_was():
     assert convert_progress(row(version=1, original=120.0), 2, CONTEXT)['positionSeconds'] == 100.0
+
+
+def test_a_point_inside_a_cut_with_a_replacement_lands_after_it():
+    beeped = (json.dumps([beep_cut(100, 160)]), None)
+    assert convert_progress(row(version=1, original=120.0), 2, beeped)['positionSeconds'] == 102.0
+
+
+def test_the_chapter_rule_still_applies_after_a_point_inside_a_cut_moves_past_the_replacement():
+    beeped = (json.dumps([beep_cut(100, 160)]), json.dumps(chapters(0, 50, 102)))
+    done = convert_progress(row(version=1, original=120.0, chapter=30.0), 2, beeped)
+    assert done['positionSeconds'] == 0.0
+    done = convert_progress(row(version=1, original=120.0, chapter=120.0), 2, beeped)
+    assert done['positionSeconds'] == 102.0
 
 
 def test_earlier_version_without_an_original_position_cannot_convert():
