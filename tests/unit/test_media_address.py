@@ -466,3 +466,70 @@ def test_a_relayed_feed_from_a_stale_keyed_cache_holds_no_media_link():
         assert resp.status == 200 and MEDIA not in xml and storage.get_rss(SLUG) == cached
     finally:
         db.set_setting('culvert_enabled', 'false', is_default=False)
+
+
+# ---- the override of the feed a link belongs to ----
+
+def _recents():
+    db.create_podcast('recents', 'local://recents', title='Recents', feed_type='recents')
+    for slug in (SLUG, OTHER):
+        db.upsert_episode(slug, EP, published_at='2099-01-01T00:00:00Z')
+    assert recents_feed.rebuild_recents_feed(db.get_podcast_by_slug('recents'))
+    invalidate_feed_cache()
+
+
+def test_a_recents_feed_uses_the_override_of_each_source_feed():
+    _recents()
+    set_media()
+    db.update_podcast(OTHER, media_address_override=0)
+    xml = served('recents')
+    mine = [u for u in file_links(xml) if f'/episodes/{SLUG}/' in u]
+    theirs = [u for u in file_links(xml) if f'/episodes/{OTHER}/' in u]
+    assert mine and theirs
+    assert all(u.startswith(MEDIA + '/') for u in mine)
+    assert all(u.startswith(BASE + '/') for u in theirs)
+    db.update_podcast(OTHER, media_address_override=None)
+    db.update_podcast(SLUG, media_address_override=0)
+    xml = served('recents')
+    assert not [u for u in file_links(xml) if f'/episodes/{SLUG}/' in u and u.startswith(MEDIA)]
+    assert [u for u in file_links(xml) if f'/episodes/{OTHER}/' in u and u.startswith(MEDIA + '/')]
+
+
+def test_a_recents_feed_through_culvert_has_no_media_links_whatever_the_overrides():
+    db.set_setting('culvert_enabled', 'true', is_default=False)
+    try:
+        set_auth(True)
+        _recents()
+        identity = reset_identity(db).identity
+        set_media(send_keys=True)
+        db.update_podcast(OTHER, media_address_override=0)
+        resp = cd.dispatch(app, db, identity.slug_key, 'GET', '/recents', f'key={KEY}', {}, IP)
+        xml = b''.join(resp).decode()
+        assert resp.status == 200 and MEDIA not in xml and culvert_urls.remote_address(db).base in xml
+    finally:
+        db.set_setting('culvert_enabled', 'false', is_default=False)
+
+
+def test_the_playback_answer_of_an_opted_out_feed_stays_on_the_server():
+    set_media()
+    db.update_podcast(OTHER, media_address_override=0)
+    assert playback_of(slug=SLUG)['audioUrl'].startswith(MEDIA + '/')
+    opted_out = playback_of(slug=OTHER)
+    assert all(opted_out[k].startswith(BASE + '/') for k in ('audioUrl', 'transcriptUrl', 'chaptersUrl'))
+
+
+def test_a_chapters_file_uses_the_override_of_its_feed():
+    set_media()
+    db.update_podcast(OTHER, media_address_override=0)
+    assert chapter_image(slug=SLUG).startswith(MEDIA + '/')
+    assert chapter_image(slug=OTHER).startswith(BASE + '/')
+
+
+def test_overrides_are_read_in_one_query_for_any_number_of_links():
+    _recents()
+    set_media()
+    calls = []
+    original = db.get_media_address_overrides
+    with patch.object(type(db), 'get_media_address_overrides', lambda self: (calls.append(1), original())[1]):
+        served('recents')
+    assert len(calls) == 1
